@@ -1,0 +1,3768 @@
+(() => {
+  'use strict';
+  const root = document.getElementById('app');
+  if (!root || root.dataset.started) return;
+  root.dataset.started = 'yes';
+  const languages = { ar: 'العربية', en: 'English', hi: 'हिन्दी' };
+  let language = document.documentElement.lang;
+  let messages;
+  const tr = (key, params) => {
+    const text = language === 'ar' ? key : (messages?.[key]?.[language === 'en' ? 0 : 1] ?? key);
+    return params ? text.replace(/\{(\w+)\}/g, (_, name) => params[name]) : text;
+  };
+  const locale = () => ({ ar: 'ar-SA-u-ca-gregory-nu-latn', en: 'en-GB', hi: 'hi-IN' })[language];
+  async function loadMessages(target) {
+    if (target === 'ar' || messages) return;
+    const files = await Promise.all(
+      ['main', 'reports', 'forms'].map(async (name) => {
+        const r = await fetch('/i18n/' + name + '.json');
+        if (!r.ok) throw Error('Dictionary unavailable');
+        return r.json();
+      }),
+    );
+    messages = Object.assign({}, ...files);
+  }
+  function languageOptions(selected) {
+    return Object.entries(languages)
+      .map(
+        ([code, name]) =>
+          `<option value="${code}" lang="${code}" dir="${code === 'ar' ? 'rtl' : 'ltr'}" ${code === selected ? 'selected' : ''}>${name}</option>`,
+      )
+      .join('');
+  }
+  function languagePicker() {
+    return `<label class="language-picker">
+ <svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>
+ <select id="language" aria-label="${tr('اللغة')}" class="select-top">${languageOptions(language)}</select></label>`;
+  }
+  const entryLanguage = () => tr('لغة الإدخال') + ' · ' + languages[language];
+  const translationHint = () =>
+    tr('يُحدّث تعديل النص الأصلي الترجمات الآلية فقط. تحفظ التصحيحات اليدوية للغة المختارة.');
+  function originLabel(origin) {
+    if (origin === 'source') return tr('نص أصلي');
+    if (origin === 'auto') return tr('ترجمة آلية قابلة للتعديل');
+    if (origin === 'manual') return tr('نص محفوظ يدويًا');
+    return '';
+  }
+
+  async function switchLanguage(select) {
+    const target = select.value;
+    if (loading || (target === language && !select.dataset.userLanguage) || !Object.hasOwn(languages, target)) {
+      select.value = language;
+      return;
+    }
+    const login = root.querySelector('.login-card form');
+    loading = true;
+    root.inert = true;
+    try {
+      await loadMessages(target);
+      // Stage the translated view before saving. A failed save leaves the
+      // current language, data and drafts intact.
+      const view = user && state ? await loadView(target) : null;
+      if (user) {
+        const saved = await api('language', { method: 'POST', body: { language: target } });
+        user.language = saved.language;
+        const ownRow = view?.accounts.find((account) => account.username === user.username);
+        if (ownRow) ownRow.language = saved.language;
+      }
+      const restore = view && captureWorkspace();
+      rememberLanguage(target);
+      document.querySelector('.toast')?.remove();
+      if (login) {
+        // Preserve drafts only in memory while rebuilding the current step.
+        loginScreen(login.dataset.step, '', Number(login.dataset.resendAt));
+        const next = document.getElementById(login.id);
+        for (const input of login.querySelectorAll('input')) {
+          next.elements.namedItem(input.name).value = input.value;
+        }
+        syncLoginIdentifier(next);
+      } else if (view) {
+        showView(view);
+        restore();
+      } else await initial();
+    } catch (err) {
+      select.value = select.dataset.userLanguage ? (user?.language ?? '') : language;
+      toast(tr('تعذر تغيير اللغة. حاول مرة أخرى.'), true);
+    } finally {
+      loading = false;
+      root.inert = false;
+      document.getElementById('language')?.focus({ preventScroll: true });
+    }
+  }
+
+  // Events contain no user data. Re-read the signed-in account and its
+  // authorized view, including on reconnect, and never POST in response.
+  let stopLanguageUpdates;
+  function watchLanguage() {
+    stopLanguageUpdates?.();
+    if (!user) return;
+    const account = user;
+    let source,
+      timer,
+      stopped = false,
+      running = false,
+      pending = false,
+      requested = 0,
+      applied = 0;
+    function invalidateView() {
+      requested++;
+      schedule();
+    }
+    window.addEventListener('online', invalidateView);
+    stopLanguageUpdates = () => {
+      stopped = true;
+      window.removeEventListener('online', invalidateView);
+      clearTimeout(timer);
+      source?.close();
+    };
+    function schedule(delay = 0) {
+      if (stopped) return;
+      clearTimeout(timer);
+      timer = setTimeout(sync, delay);
+    }
+    function connect() {
+      if (!window.EventSource) return schedule(2000);
+      source = new EventSource('/api/language-events?tenant=' + encodeURIComponent(account.tenant));
+      // The initial message arrives after the database listener is ready.
+      // Cover edits between the first view request and subscription, and any
+      // edits missed while this tab was disconnected.
+      let initial = true;
+      source.onmessage = () => {
+        if (initial) invalidateView();
+        else schedule();
+        initial = false;
+      };
+      if (owner()) source.addEventListener('subscription', invalidateView);
+      source.addEventListener('translations', ({ data }) => {
+        if (data === mode || data === 'global') invalidateView();
+      });
+      source.addEventListener('user-languages', () => {
+        if (owner() && page === 'settings') schedule();
+      });
+      source.onerror = () => {
+        const wasConnected = !initial;
+        initial = true;
+        schedule(wasConnected ? 0 : 2000);
+      };
+    }
+    async function sync() {
+      if (stopped || user !== account) return;
+      if (running) {
+        pending = true;
+        return;
+      }
+      if (loading || refreshing || !state) return schedule(100);
+      running = true;
+      let retry;
+      try {
+        const revision = requested;
+        const offline = !source || source.readyState !== EventSource.OPEN;
+        const shell = root.querySelector('.shell');
+        const session = await api('session');
+        if (stopped || user !== account) return;
+        if (session.user?.tenant !== account.tenant || session.user?.username !== account.username) {
+          endSession();
+          toast(tr('تغيّرت الجلسة. سجّل الدخول من جديد.'), true);
+          return;
+        }
+        if (source && source.readyState === EventSource.CLOSED) connect();
+        const target = Object.hasOwn(languages, session.user.language) ? session.user.language : language;
+        let view, listing;
+        if (target !== language || revision !== applied || offline) {
+          await loadMessages(target);
+          view = await loadView(target);
+        } else if (owner() && page === 'settings' && !translationView) {
+          listing = (await api('users')).users;
+        } else return;
+        if (stopped || user !== account) return;
+        // Navigation, a submission or a newer notification takes priority.
+        if (pending || revision !== requested || loading || refreshing || !shell?.isConnected) {
+          retry = 80;
+          return;
+        }
+        if (listing) return syncUserLanguageRows(listing);
+        if (target !== language || viewChanged(view)) {
+          const restore = captureWorkspace();
+          if (target !== language) {
+            account.language = target;
+            rememberLanguage(target);
+          }
+          showView(view);
+          restore();
+        }
+        applied = revision;
+      } catch {
+        retry = 2000;
+      } finally {
+        running = false;
+        if (pending) retry = 0;
+        pending = false;
+        if (retry !== undefined) schedule(retry);
+        else if (!source || source.readyState !== EventSource.OPEN) schedule(2000);
+      }
+    }
+    connect();
+  }
+  function endSession() {
+    stopLanguageUpdates?.();
+    stopLanguageUpdates = undefined;
+    user = null;
+    state = null;
+    users = [];
+    audit = [];
+    renewalLog = null;
+    renewalExport?.controller.abort();
+    renewalExport = null;
+    translationView = null;
+    page = 'dashboard';
+    mode = 'live';
+    month = today().slice(0, 7);
+    reportTab = 'cost';
+    flockFilter = '';
+    search = '';
+    ledgerAccount = '';
+    document.querySelector('.toast')?.remove();
+    loginScreen();
+  }
+
+  // Capture at the last moment so typing during a fetch is included. Keep the
+  // actual input nodes (including partially typed numbers) out of serialized HTML.
+  function captureWorkspace() {
+    const previousLanguage = language;
+    const dialog = root.querySelector('dialog[open]');
+    const dialogScroll = dialog?.scrollTop;
+    const editor = dialog?.querySelector('#translation-form');
+    const active = document.activeElement;
+    const selection =
+      active?.selectionStart != null
+        ? [active.selectionStart, active.selectionEnd, active.selectionDirection]
+        : null;
+    const controls = [
+      ...root.querySelectorAll(':is(#settings-form, dialog[open] form) :is(input,textarea,select)'),
+    ].map((field) => ({
+      field,
+      formId: field.form.id,
+      focused: active === field,
+    }));
+    const query = root.querySelector('#search, #translation-search');
+    const confirmed = root.querySelector('#closeConfirm')?.checked;
+    const y = window.scrollY;
+    return () => {
+      const latest = editor && translationView?.rows.find((row) => translationKey(row) === editor.dataset.record);
+      if (latest && !latest.locked) {
+        openDialog('edit-translation', editor.dataset.record, latest);
+        // Untouched fields show the new values. A draft still belongs to the
+        // original version and must pass the server's concurrency check.
+        if (
+          editor.dataset.version !== latest.version &&
+          controls.some(({ field, formId }) => formId === 'translation-form' && field.value !== field.defaultValue)
+        ) {
+          const next = document.getElementById('translation-form');
+          next.dataset.version = editor.dataset.version;
+          next.querySelector('.form-error').textContent = tr(
+            'عدّل مستخدم آخر هذا النص. انسخ مسودتك ثم أعد فتح المحرّر لمراجعة التعديل.',
+          );
+        }
+      } else dialog?.reopen();
+      let focus = active?.id && !active.form ? document.getElementById(active.id) : null;
+      for (const { field, formId, focused } of controls) {
+        const next = document.getElementById(formId)?.elements.namedItem(field.name);
+        if (!next) continue;
+        if (focused) focus = next;
+        if (formId === 'input-text-form' || (formId === 'settings-form' && field.name === 'name')) {
+          // The loaded value belongs to a different language. Keep drafts only
+          // for the lifetime of this editor, including when a session switches remotely.
+          const drafts = field.languageDrafts ?? new Map();
+          if (field.value !== field.defaultValue) drafts.set(previousLanguage, field.value);
+          else drafts.delete(previousLanguage);
+          next.languageDrafts = drafts;
+          if (drafts.has(language)) next.value = drafts.get(language);
+        } else if (field.tagName === 'SELECT') {
+          next.value = field.value;
+        } else if (field.value !== field.defaultValue || field.validity.badInput || field.name === 'ref') {
+          field.setCustomValidity('');
+          next.replaceWith(field);
+          if (focused) focus = field;
+        }
+      }
+      if (query) {
+        const input = document.getElementById(query.id);
+        if (input) input.value = query.value;
+      }
+      if (focus) {
+        focus.focus({ preventScroll: true });
+        if (selection && focus.selectionStart != null) focus.setSelectionRange(...selection);
+      }
+      if (confirmed) root.querySelector('#closeConfirm').checked = true;
+      if (dialog) {
+        dailyPreview();
+        document.getElementById('dialog').scrollTop = dialogScroll;
+      }
+      window.scrollTo(0, y);
+    };
+  }
+
+  function rememberLanguage(target) {
+    setLanguage(target);
+    document.cookie = 'farmLanguage=' + language + '; Path=/; Max-Age=31536000; SameSite=Lax';
+  }
+
+  async function useAccount(account) {
+    stopLanguageUpdates?.();
+    user = account;
+    if (!user?.language || user.language === language) return;
+    try {
+      await loadMessages(user.language);
+      rememberLanguage(user.language);
+    } catch {
+      // A missing dictionary must never overwrite the stored preference.
+      toast(tr('تعذر تغيير اللغة. حاول مرة أخرى.'), true);
+    }
+  }
+
+  const E = (x) =>
+    String(x ?? '').replace(
+      /[&<>"']/g,
+      (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
+    );
+  const F = (v, d = 0) =>
+    v == null ? '—' : Number(v).toLocaleString(locale(), { minimumFractionDigits: d, maximumFractionDigits: d });
+  const N = (v, d = 0) => `<span class="num">${E(F(v, d))}</span>`;
+  const M = (v) => (v == null ? '—' : N(v / 100, 2)),
+    Q = (v) => (v == null ? '—' : N(v / 1000, Number(v) % 1000 ? 3 : 0)),
+    SR = (v) => `${M(v)} <span class="caption">${tr('ر.س')}</span>`;
+  const today = () =>
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Riyadh',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+  const endMonth = (m) => {
+    const [y, n] = m.split('-').map(Number);
+    return new Date(Date.UTC(y, n, 0)).toISOString().slice(0, 10);
+  };
+  const nextDay = (d) => new Date(Date.parse(d + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10);
+  const monthName = (m) =>
+    new Intl.DateTimeFormat(locale(), { year: 'numeric', month: 'long', timeZone: 'UTC' }).format(
+      new Date(m + '-01T00:00:00Z'),
+    );
+  const icons = {
+    languages: 'M3 5h12M9 2v3M6 8c1 3 4 6 7 7M13 5c-1 5-5 10-10 12M13 21l4-11 4 11M14.5 17h5',
+    mail: 'M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM3 6l9 7 9-7',
+    edit: 'm14 5 5 5M4 20l5-1L21 7l-4-4L5 15Z',
+    sparkle: 'M10 4 12 10 18 12 12 14 10 20 8 14 2 12 8 10ZM19 2v5M16.5 4.5h5',
+    search: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6',
+    refresh: 'M20 10a8 8 0 0 0-14-3L3 10m0-6v6h6m-5 4a8 8 0 0 0 14 3l3-3m0 6v-6h-6',
+    egg: 'M12 3c-4 0-8 7-8 12a8 8 0 1 0 16 0c0-5-4-12-8-12Z M8 15l3-3 3 2 3-4',
+    dashboard: 'M3 3h8v8H3z M14 3h7v5h-7z M3 14h8v7H3z M14 11h7v10h-7z',
+    barn: 'M3 10 12 3l9 7v11H3z M9 21v-8h6v8 M8 8h8',
+    bird: 'M16 7h3l2 2-3 1c0 5-3 9-8 9H4l3-4-3-4 6 1 2-5c1-2 3-2 4 0Z M9 19l-1 2 M13 19l1 2',
+    stock: 'M3 6 12 2l9 4v12l-9 4-9-4z M3 6l9 4 9-4 M12 10v12 M7 4l10 4',
+    daily: 'M8 4H5v17h14V4h-3 M8 2h8v5H8z M8 11h8 M8 15h8 M8 18h5',
+    sale: 'M4 3h16v18l-4-2-4 2-4-2-4 2z M8 8h8 M8 12h8 M8 16h4',
+    wallet: 'M3 6h18v15H3z M3 6V4l15-2v4 M15 12h6v5h-6z',
+    chart: 'M3 3v18h18 M7 16v-4 M12 16V7 M17 16V4',
+    settings:
+      'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M12 2v3 M12 19v3 M2 12h3 M19 12h3 M5 5l2 2 M17 17l2 2 M5 19l2-2 M17 7l2-2',
+    audit: 'M8 3h9l4 4v14H4V3z M8 10h9 M8 14h9 M8 18h6',
+    plus: 'M12 5v14 M5 12h14',
+    download: 'M12 3v12 M7 10l5 5 5-5 M4 16v5h16v-5',
+    check: 'M4 12l5 5L20 6',
+    alert: 'M12 3 2 21h20L12 3Z M12 9v5 M12 17h.01',
+    arrow: 'M6 4l8 8-8 8',
+    logout: 'M11 4H4v16h7 M10 12h11 M17 8l4 4-4 4',
+    calendar: 'M4 5h16v16H4z M4 10h16 M8 3v4 M16 3v4 M8 15l3 3 5-5',
+    clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18 M12 7v6l4 2',
+    calculator: 'M5 2h14v20H5z M8 5h8v4H8z M8 13h1 M15 13h1 M8 17h1 M15 17h1',
+    close: 'M6 6l12 12 M18 6 6 18',
+    box: 'M3 8h18v13H3z M2 3h20v5H2z M9 12h6',
+    cash: 'M2 5h20v14H2z M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M5 12h.01 M19 12h.01',
+    user: 'M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M4 21v-2a8 8 0 0 1 16 0v2',
+    help: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20 M9 8a3 3 0 1 1 4 3c-1 1-1 2-1 3 M12 17h.01',
+  };
+  const I = (k) =>
+    `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${icons[k] || icons.box}"/></svg>`;
+
+  let TYPE, COST, GROUP, ROLE, navigation;
+  function setLanguage(next) {
+    language = next;
+    document.documentElement.lang = language;
+    document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr';
+    document.title = tr('بيّاض') + ' | ' + tr('إدارة وتكاليف المزرعة');
+    document
+      .querySelector('meta[name="description"]')
+      ?.setAttribute('content', tr('إدارة مزارع الدجاج البياض ومتابعة الإنتاج والتكاليف'));
+    TYPE = {
+      capital: tr('تمويل المالك'),
+      draw: tr('مسحوبات المالك'),
+      asset: tr('شراء أصل / إنشاء'),
+      asset_add: tr('تكلفة إنشاء إضافية'),
+      asset_ready: tr('اعتماد أصل جاهز'),
+      flock: tr('استلام قطيع'),
+      ready: tr('بدء الإنتاج'),
+      mortality: tr('نفوق في التربية'),
+      daily: tr('إنتاج يومي ونفوق'),
+      purchase: tr('شراء مواد'),
+      consume: tr('استهلاك فعلي'),
+      transfer: tr('نقل مخزني'),
+      waste: tr('تلف مواد'),
+      adjust: tr('جرد مادة'),
+      egg_waste: tr('تلف بيض مخزن'),
+      expense: tr('استحقاق مصروف'),
+      sale: tr('فاتورة بيع'),
+      dispose: tr('استبعاد كامل القطيع'),
+      pay: tr('سداد مستحق'),
+      receive: tr('قبض فاتورة'),
+      open_cash: tr('افتتاح النقدية'),
+      open_stock: tr('افتتاح مادة'),
+      open_flock: tr('افتتاح قطيع'),
+      open_egg: tr('افتتاح بيض'),
+      open_asset: tr('افتتاح أصل'),
+      open_due: tr('افتتاح ذمة'),
+    };
+    COST = {
+      feed: tr('الأعلاف'),
+      medicine: tr('الأدوية'),
+      packing: tr('التعبئة'),
+      other: tr('مواد أخرى'),
+      wages: tr('الأجور'),
+      services: tr('الخدمات'),
+      depreciation: tr('إهلاك الأصول'),
+      flockLoad: tr('تحميل تهيئة القطيع'),
+      chicks: tr('شراء الصيصان ونقلها'),
+      opening: tr('رصيد تربية افتتاحي'),
+    };
+    GROUP = { feed: tr('أعلاف'), medicine: tr('أدوية'), packing: tr('تعبئة'), other: tr('مواد أخرى') };
+    ROLE = {
+      owner: tr('مالك / مدير'),
+      accountant: tr('محاسب'),
+      warehouse: tr('أمين مستودع'),
+      worker: tr('عامل حظيرة'),
+    };
+    navigation = [
+      ['dashboard', tr('لوحة التحكم'), 'dashboard'],
+      ['assets', tr('الحظائر والأصول'), 'barn'],
+      ['flocks', tr('القطعان'), 'bird'],
+      ['inventory', tr('المشتريات والمخزون'), 'stock'],
+      ['daily', tr('الإنتاج اليومي'), 'daily'],
+      ['sales', tr('المبيعات'), 'sale'],
+      ['accounts', tr('المحاسبة'), 'wallet'],
+      ['reports', tr('التقارير والإقفال'), 'chart'],
+      ['audit', tr('السجل والتدقيق'), 'audit'],
+      ['subscription', tr('اشتراك المزرعة'), 'calendar'],
+      ['settings', tr('الإعدادات'), 'settings'],
+    ];
+  }
+  let user = null,
+    state = null,
+    mode = 'live',
+    month = today().slice(0, 7),
+    page = 'dashboard',
+    reportTab = 'cost',
+    flockFilter = '',
+    ledgerAccount = '',
+    search = '',
+    audit = [],
+    users = [],
+    renewalLog = null,
+    renewalExport = null,
+    translationView = null,
+    toastTimer = null,
+    refreshing = 0,
+    loading = false;
+  const finance = () => user && ['owner', 'accountant'].includes(user.role);
+  const owner = () => user?.role === 'owner';
+  const wh = () => finance() || user?.role === 'warehouse';
+  const eventTypes = () =>
+    finance()
+      ? Object.keys(TYPE)
+      : wh()
+        ? ['daily', 'mortality', 'consume', 'egg_waste', 'purchase', 'transfer', 'waste', 'adjust']
+        : ['daily', 'mortality', 'consume', 'egg_waste'];
+  const btn = (label, action, value = '', kind = '', ico = '') =>
+    `<button type="button" class="btn ${E(kind)}" ${action === 'logout' ? 'aria-label="' + tr('تسجيل الخروج') + '"' : ''} data-action="${E(action)}" data-value="${E(value)}">${ico ? I(ico) : ''}${E(label)}</button>`;
+  const eventBtn = (t, label = TYPE[t], kind = '', ico = 'plus') =>
+    eventTypes().includes(t) ? btn(label, 'event', t, kind, ico) : '';
+  const pill = (label, cls = 'neutral') => `<span class="pill ${cls}">${E(label)}</span>`;
+  const panel = (title, sub, body, actions = '') =>
+    `<section class="panel"><div class="panel-header"><div><h2>${E(title)}</h2>${sub ? `<p>${E(sub)}</p>` : ''}</div>${actions ? `<div class="actions">${actions}</div>` : ''}</div>${body}</section>`;
+  const header = (title, sub, actions = '') =>
+    `<header class="page-head"><div><h1>${E(title)}</h1><p>${E(sub)}</p></div><div class="actions">${actions}</div></header>`;
+  const empty = (msg = tr('لا توجد حركات في الفترة'), hint = tr('أضف حركة جديدة من الأزرار أعلاه.')) =>
+    `<div class="empty">${I('box')}<strong>${E(msg)}</strong>${E(hint)}</div>`;
+  const table = (heads, rows, options = {}) =>
+    rows.length
+      ? `<div class="table-wrap"><table class="${options.compact ? 'compact' : ''}"><thead><tr>${heads.map((h) => `<th scope="col">${E(h)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c ?? '—'}</td>`).join('')}</tr>`).join('')}${options.total ? `<tr class="total">${options.total.map((c) => `<td>${c}</td>`).join('')}</tr>` : ''}</tbody></table></div>`
+      : empty(options.empty, options.hint);
+  const list = (rows) =>
+    `<div class="summary-list">${rows.map(([l, v]) => `<div><span>${E(l)}</span><strong>${v}</strong></div>`).join('')}</div>`;
+  const periodRows = (a) => (a ?? []).filter((x) => x.date?.slice(0, 7) === month);
+  const selectedRows = () => state.report.flocks.filter((r) => !flockFilter || r.flock === flockFilter);
+  const selectedEvents = (types) => periodRows(state.events).filter((e) => types.includes(e.type));
+  const itemName = (c) => state.items.find((x) => x.code === c)?.name ?? c;
+  const barnName = (c) => state.barns.find((x) => x.code === c)?.name ?? c;
+  const locName = (c) => state.locations.find((x) => x.code === c)?.name ?? c;
+  const refText = (x) => `<span class="table-ref">${E(x)}</span>`;
+  const resultClass = (x) => (x < 0 ? 'bad' : 'good');
+  async function api(path, { method = 'GET', body, lang = language } = {}) {
+    // If another tab has signed in to a different farm, the shared session
+    // cookie may have changed. The server checks this against its session.
+    const account = user;
+    const u = path.includes('?')
+      ? path + '&mode=' + encodeURIComponent(mode)
+      : path + '?mode=' + encodeURIComponent(mode);
+    let r, j;
+    try {
+      r = await fetch('/api/' + u, {
+        method,
+        credentials: 'same-origin',
+        headers: {
+          'X-Farm-Language': lang,
+          ...(account ? { 'X-Farm-Tenant': account.tenant } : {}),
+          ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}),
+        },
+        body: method === 'POST' ? JSON.stringify(body ?? {}) : undefined,
+        cache: 'no-store',
+      });
+      j = await r.json();
+    } catch {
+      throw new Error(tr('تعذر الاتصال'));
+    }
+    if (account !== user) throw new Error(tr('تغيّرت الجلسة. سجّل الدخول من جديد.'));
+    if (!r.ok) {
+      if (r.status === 401 && account) endSession();
+      throw Object.assign(new Error(j.error || tr('تعذر الاتصال')), { status: r.status });
+    }
+    if (r.headers.has('X-Farm-Translation')) j.translationStatus = r.headers.get('X-Farm-Translation');
+    return j;
+  }
+  function toast(msg, error = false) {
+    document.querySelector('.toast')?.remove();
+    const x = document.createElement('div');
+    x.className = 'toast' + (error ? ' error' : '');
+    x.setAttribute('role', 'status');
+    x.textContent = msg;
+    document.body.append(x);
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => x.remove(), 5500);
+  }
+  async function loadView(lang) {
+    const data = await api('state?month=' + encodeURIComponent(month), { lang });
+    const accounts = page === 'settings' && owner() ? (await api('users', { lang })).users : [];
+    const entries = page === 'audit' && finance() ? (await api('audit', { lang })).audit : [];
+    const translations = translationView && finance() ? (await api('translations', { lang })).rows : null;
+    return { data, accounts, entries, translations };
+  }
+  function viewChanged(view) {
+    // A correction in another language often leaves this entire view intact.
+    const differs = (a, b) => JSON.stringify(a) !== JSON.stringify(b);
+    return (
+      differs(state, view.data) ||
+      (page === 'settings' && owner() && differs(users, view.accounts)) ||
+      (page === 'audit' && differs(audit, view.entries)) ||
+      (translationView && differs(translationView.rows, view.translations))
+    );
+  }
+  function showView(view) {
+    const previous = state?.subscription;
+    state = view.data;
+    if (state.userName) user.name = state.userName;
+    users = view.accounts;
+    audit = view.entries;
+    if (translationView && view.translations) translationView.rows = view.translations;
+    if (flockFilter && !state.report.flocks.some((f) => f.flock === flockFilter)) flockFilter = '';
+    draw();
+    const sub = state.subscription;
+    if (previous && sub?.decisionUnread && (!previous.decisionUnread || previous.renewal?.id !== sub.renewal.id)) {
+      // The owner may be working far below the notice at the top of the page.
+      toast(renewalLabel(sub.renewal), sub.renewal.status === 'declined');
+    }
+  }
+  async function refresh() {
+    refreshing++;
+    try {
+      const view = await loadView(language);
+      // Saving one record on the settings page must not discard an unfinished
+      // farm name in another language, or a pending change to the start date.
+      const restore = page === 'settings' && state?.mode === mode ? captureWorkspace() : null;
+      showView(view);
+      restore?.();
+    } finally {
+      refreshing--;
+    }
+  }
+  // These are only display preferences. A private browser can block storage
+  // without affecting registration or session authentication.
+  function farmPreference(key, value) {
+    try {
+      const storage = key === 'farmTenant' ? localStorage : sessionStorage;
+      const name = key === 'farmTenant' ? key : key + ':' + user.tenant + ':' + user.username;
+      if (value === undefined) return storage.getItem(name);
+      storage.setItem(name, value);
+    } catch {
+      return null;
+    }
+  }
+  function initialMonth() {
+    return mode === 'demo' && user.legacyDemo ? '2026-06' : today().slice(0, 7);
+  }
+  async function enterFarm(account, resume = false) {
+    await useAccount(account);
+    if (user !== account) return;
+    farmPreference('farmTenant', account.tenant);
+    mode = resume && farmPreference('farmMode') === 'demo' ? 'demo' : 'live';
+    farmPreference('farmMode', mode);
+    month = initialMonth();
+    page = 'dashboard';
+    try {
+      await refresh();
+    } catch (error) {
+      // Registration has already succeeded. Retrying must resume the saved
+      // session without posting the owner and farm details a second time.
+      if (user === account) initializationError(error);
+      return;
+    }
+    watchLanguage();
+  }
+  function initializationError(e) {
+    user = null;
+    root.innerHTML = `<main class="loading"><div class="login-card"><div class="login-tools">${languagePicker()}</div><h2>${tr('تعذر تهيئة النظام')}</h2><p>${E(e.message)}</p><button class="btn primary" data-action="retry">${tr('إعادة المحاولة')}</button></div></main>`;
+  }
+  async function initial() {
+    try {
+      await loadMessages(language);
+    } catch {
+      language = 'ar';
+    }
+    setLanguage(language);
+    try {
+      const s = await api('session');
+      if (s.user) await enterFarm(s.user, true);
+      else loginScreen(s.setup ? 'register' : 'login');
+    } catch (e) {
+      initializationError(e);
+    }
+  }
+  const emailField = () => ({
+    name: 'email',
+    label: tr('البريد الإلكتروني'),
+    type: 'email',
+    autocomplete: 'email',
+    full: true,
+  });
+  const emailPurpose = () => tr('استخدم بريدك لتسجيل الدخول واستعادة كلمة المرور.');
+
+  function syncLoginIdentifier(form) {
+    if (form?.dataset.step !== 'login') return;
+    const { username, tenant } = form.elements;
+    const byEmail = username.value.includes('@');
+    tenant.disabled = byEmail;
+    tenant.closest('.field').hidden = byEmail;
+  }
+  function loginFields(register) {
+    const tenant = field({
+      name: 'tenant',
+      label: tr('رمز المزرعة'),
+      value: register ? '' : farmPreference('farmTenant') || 'main',
+      autocomplete: 'off',
+      maxLength: 40,
+      help: register
+        ? tr(
+            'اختر رمزًا فريدًا للدخول من 3 إلى 40 حرفًا إنجليزيًا صغيرًا أو رقمًا. يمكنك استخدام الشرطة بين الكلمات.',
+          )
+        : tr('للحسابات السابقة استخدم الرمز main.'),
+    });
+    const username = field({
+      name: 'username',
+      label: register ? tr('اسم المستخدم (بالإنجليزية)') : tr('البريد الإلكتروني أو اسم المستخدم'),
+      autocomplete: 'username',
+      maxLength: register ? 40 : 254,
+      inputMode: register ? 'text' : 'email',
+    });
+    const password = field({
+      name: 'password',
+      label: tr('كلمة المرور') + (register ? ' ' + tr('(10 أحرف على الأقل)') : ''),
+      type: 'password',
+      autocomplete: register ? 'new-password' : 'current-password',
+    });
+    const profile = register
+      ? field({ name: 'farmName', label: tr('اسم المزرعة'), autocomplete: 'organization' }) +
+        tenant +
+        `<div class="login-owner">${field({ name: 'name', label: tr('اسم المالك'), autocomplete: 'name', maxLength: 80 })}${username}</div>` +
+        field({ ...emailField(), help: emailPurpose() })
+      : username + tenant;
+    return profile + password;
+  }
+
+  function recoveryFields(reset) {
+    if (!reset) return field(emailField());
+    return (
+      field({ ...emailField(), readOnly: true }) +
+      btn(tr('تعديل البريد الإلكتروني'), 'forgot-password', '', 'small ghost auth-link') +
+      field({
+        name: 'code',
+        label: tr('رمز الاستعادة (8 أرقام)'),
+        autocomplete: 'one-time-code',
+        inputMode: 'numeric',
+        maxLength: 8,
+      }) +
+      field({
+        name: 'password',
+        type: 'password',
+        label: tr('كلمة المرور الجديدة (10 أحرف على الأقل)'),
+        autocomplete: 'new-password',
+      }) +
+      field({
+        name: 'confirm',
+        type: 'password',
+        label: tr('تأكيد كلمة المرور الجديدة'),
+        autocomplete: 'new-password',
+      })
+    );
+  }
+
+  function resendCountdown(form, deadline) {
+    form.dataset.resendAt = String(deadline);
+    const button = form.querySelector('[data-action="resend-code"]');
+    function tick() {
+      if (!button.isConnected) return;
+      const seconds = Math.ceil((deadline - Date.now()) / 1000);
+      button.disabled = seconds > 0;
+      button.textContent =
+        seconds > 0 ? tr('إعادة الإرسال بعد {seconds} ث', { seconds }) : tr('إعادة إرسال الرمز');
+      if (seconds > 0) setTimeout(tick, 1000);
+    }
+    tick();
+  }
+
+  function loginScreen(step = 'login', email = '', resendAt = 0) {
+    const register = step === 'register';
+    const reset = step === 'reset-password';
+    const recovering = reset || step === 'forgot-password';
+    const [title, description, submit] = {
+      login: [
+        tr('تسجيل الدخول'),
+        tr('أدخل بريدك الإلكتروني، أو استخدم اسم المستخدم مع رمز المزرعة.'),
+        tr('دخول إلى النظام'),
+      ],
+      register: [
+        tr('إنشاء مزرعة جديدة'),
+        tr('أنشئ حساب المالك وأضف فريقك لاحقًا. لكل مزرعة سجلاتها ومستخدموها.'),
+        tr('إنشاء المزرعة والدخول'),
+      ],
+      'forgot-password': [
+        tr('استعادة كلمة المرور'),
+        tr('أدخل البريد الإلكتروني المرتبط بحسابك لطلب رمز الاستعادة.'),
+        tr('إرسال رمز الاستعادة'),
+      ],
+      'reset-password': [
+        tr('تعيين كلمة مرور جديدة'),
+        tr('إذا كان البريد مرتبطًا بحسابك فسيصلك رمز صالح لمدة 10 دقائق.'),
+        tr('حفظ كلمة المرور الجديدة'),
+      ],
+    }[step];
+    root.innerHTML = `<main class="login-screen">
+      <section class="login-art">
+        <div class="brandmark">${I('egg')}</div>
+        <h1>${tr('بيّاض')}<span>${tr('إدارة وتكاليف المزرعة')}</span></h1>
+        <p>${tr('سجّل الواقع مرة واحدة، واعرف تكلفة البيضة والطبق، من التربية إلى الإنتاج والمبيعات.')}</p>
+      </section>
+      <section class="login-form">
+        <div class="login-card">
+          <div class="login-tools"><a class="admin-login-link" href="/admin">${I('settings')}${tr('إدارة النظام')}</a>${languagePicker()}</div>
+          <h2>${title}</h2>
+          <p>${description}</p>
+          <form id="${recovering ? step : 'login'}-form" data-step="${step}" data-register="${register ? 'yes' : 'no'}">
+            ${recovering ? recoveryFields(reset) : loginFields(register)}
+            ${step === 'login' ? btn(tr('نسيت كلمة المرور؟'), 'forgot-password', '', 'small ghost auth-link') : ''}
+            <div class="form-error" role="alert"></div>
+            <button type="submit" class="btn primary">${submit} ${I('arrow')}</button>
+            ${reset ? btn(tr('إعادة إرسال الرمز'), 'resend-code', '', 'ghost') : ''}
+          </form>
+          <div class="foot">
+            ${
+              recovering
+                ? btn(tr('العودة لتسجيل الدخول'), 'login', '', 'ghost')
+                : register
+                  ? tr('لديك حساب في مزرعة؟') + btn(tr('تسجيل الدخول'), 'login', '', 'ghost')
+                  : tr('تريد إضافة مزرعتك؟') + btn(tr('إنشاء مزرعة جديدة'), 'register', '', 'ghost', 'plus')
+            }
+          </div>
+        </div>
+      </section>
+    </main>`;
+    const form = root.querySelector('.login-card form');
+    if (recovering) form.elements.email.value = email;
+    if (reset) resendCountdown(form, resendAt);
+    if (step === 'login') {
+      if (email) form.elements.username.value = email;
+      syncLoginIdentifier(form);
+    }
+  }
+
+  function initialLetter(name) {
+    if (!Intl.Segmenter) return Array.from(name)[0];
+    return new Intl.Segmenter(language).segment(name).containing(0)?.segment;
+  }
+  function navItems() {
+    return navigation.filter(([id]) =>
+      id === 'subscription'
+        ? owner()
+        : finance() || ['dashboard', 'flocks', 'inventory', 'daily', 'settings'].includes(id),
+    );
+  }
+  // Native month inputs follow the browser's language instead of the app's.
+  function periodPicker() {
+    const year = Number(month.slice(0, 4));
+    const first = state.start.slice(0, 7);
+    const last = mode === 'live' ? today().slice(0, 7) : '2099-12';
+    const names = new Intl.DateTimeFormat(locale(), { month: 'long', timeZone: 'UTC' });
+    const months = Array.from({ length: 12 }, (_, i) => {
+      const value = year + '-' + String(i + 1).padStart(2, '0');
+      return `<option value="${value}" ${month === value ? 'selected' : ''} ${value < first || value > last ? 'disabled' : ''}>${names.format(Date.UTC(year, i, 1))}</option>`;
+    });
+    const years = [];
+    for (let y = Number(first.slice(0, 4)); y <= Number(last.slice(0, 4)); y++) {
+      years.push(`<option value="${y}" ${y === year ? 'selected' : ''}>${y}</option>`);
+    }
+    return `<div class="period-picker">
+      <select id="month" class="select-top" aria-label="${tr('شهر التقرير')}">${months.join('')}</select>
+      <select id="year" class="select-top" aria-label="${tr('سنة التقرير')}">${years.join('')}</select>
+    </div>`;
+  }
+  function draw() {
+    if (!user || !state) return;
+    if (!navItems().some((n) => n[0] === page)) page = 'dashboard';
+    const nav = navItems();
+    const navButtons = nav
+      .map(
+        ([id, l, ic]) =>
+          `<button type="button" class="${page === id ? 'active' : ''}" data-action="nav" data-value="${id}" ${page === id ? 'aria-current="page"' : ''}>${I(ic)}${E(l)}</button>`,
+      )
+      .join('');
+    if (page !== 'subscription') renewalLog = null;
+    const decision = page !== 'subscription' && owner() ? latestRenewal(state.subscription, false) : '';
+    const body =
+      decision +
+      {
+        dashboard,
+        assets,
+        flocks,
+        inventory,
+        daily,
+        sales,
+        accounts,
+        reports,
+        auditPage,
+        subscription: subscriptionPage,
+        settings,
+      }[page === 'audit' ? 'auditPage' : page]();
+    const farmControls =
+      page === 'subscription'
+        ? ''
+        : `<label class="screen-reader-only" for="mode">${tr('وضع العمل')}</label><select id="mode" class="select-top"><option value="demo" ${mode === 'demo' ? 'selected' : ''}>${tr('وضع التدريب')}</option><option value="live" ${mode === 'live' ? 'selected' : ''}>${tr('مزرعتي الفعلية')}</option></select>${periodPicker()}`;
+    root.innerHTML = `<div class="shell"><aside class="sidebar"><div class="brand"><div class="brandmark">${I('egg')}</div><div><b>${tr('بيّاض')}</b><small>${tr('إدارة وتكاليف المزرعة')}</small></div></div><div class="nav-label">${tr('مساحة العمل')}</div><nav class="nav">${navButtons}</nav><div class="side-bottom"><strong>${tr('رمز المزرعة')} <bdi id="tenant-code" dir="ltr">${E(user.tenant)}</bdi></strong><bdi>${E(user.name)}</bdi> · ${E(ROLE[user.role])}</div></aside><div class="content"><div class="app-controls"><div class="topbar"><div class="titleline"><div class="brandmark" style="display:none">${I('egg')}</div>${E(state.name)}</div><div class="top-actions">${languagePicker()}${farmControls}<bdi class="mobile-tenant" dir="ltr" title="${tr('رمز المزرعة')} · ${E(user.tenant)}">${E(user.tenant)}</bdi><div class="userbox"><div class="avatar">${E(initialLetter(user.name))}</div><span class="caption">${E(ROLE[user.role])}</span></div>${btn('', 'logout', '', 'icon-only ghost', 'logout')}</div></div><nav class="mobile-nav">${navButtons}</nav></div><main class="workspace">${subscriptionAlert()}${body}<footer class="footer">${tr('بيّاض · التقارير إدارية وليست قوائم نظامية معتمدة.')}</footer></main></div></div><dialog id="dialog" class="dialog"></dialog>`;
+    // Submission and decisions update the subscription version. Reading a
+    // notification or changing the UI language reuses the same history.
+    if (page === 'subscription') {
+      if (renewalLog?.version !== state.subscription.version) loadRenewalLog(renewalLog?.number);
+      else updateRenewalControls();
+    }
+  }
+  function metrics(items) {
+    return `<div class="metrics">${items.map(([label, value, unit, ic, cls = '']) => `<div class="metric"><div class="metric-head"><span>${E(label)}</span><span class="metric-icon">${I(ic)}</span></div><div class="value ${cls}">${E(value)}</div><div class="unit">${E(unit)}</div></div>`).join('')}</div>`;
+  }
+  function currentStatus() {
+    return state.closedThrough && state.closedThrough >= endMonth(month)
+      ? pill(tr('مقفل'), 'closed')
+      : pill(tr('تكلفة مبدئية'), 'open');
+  }
+  function demoNote() {
+    return mode === 'demo'
+      ? `<div class="hero-note">${I('help')}<span><strong>${tr('وضع التدريب')} ·</strong> ${tr('جرّب تسجيل الحركات هنا دون التأثير على سجلات المزرعة الفعلية.')}</span></div>`
+      : `<div class="hero-note" style="background:#f0f6ee;border-color:#d7e4d4;color:#41654d">${I('check')}<span><strong>${tr('بيانات فعلية')} ·</strong> ${tr('تُحفظ العمليات في قاعدة مزرعتك. راجع المستندات قبل اعتماد التكلفة.')}</span></div>`;
+  }
+  function costBars(rows) {
+    const costs = {};
+    for (const r of rows) for (const [k, v] of Object.entries(r.costs ?? {})) costs[k] = (costs[k] ?? 0) + v;
+    const pairs = Object.entries(costs)
+      .filter(([, v]) => v > 0)
+      .sort((a, b) => b[1] - a[1]);
+    const total = pairs.reduce((s, x) => s + x[1], 0);
+    return total
+      ? `${pairs.map(([k, v], i) => `<div class="barline"><span>${E(COST[k] ?? k)}</span><div class="track"><span ${i === 0 ? 'class="accent"' : ''} style="width:${Math.max(1, (v / total) * 100)}%"></span></div><span class="num">${F(v / 100, 2)}</span></div>`).join('')}<div class="total-row"><span>${tr('إجمالي تكلفة الإنتاج')}</span><span>${SR(total)}</span></div>`
+      : empty(tr('لا توجد تكاليف إنتاج'), tr('تظهر التكاليف بعد تسجيل الاستهلاك والمصروفات.'));
+  }
+  function trend() {
+    const ds = periodRows(state.dailyRecords);
+    if (!ds.length) return empty(tr('لا يوجد إنتاج مسجل'), tr('ابدأ بتسجيل يومية القطيع.'));
+    const by = {};
+    for (const r of ds) by[r.date] = (by[r.date] ?? 0) + r.good;
+    const days = Number(endMonth(month).slice(8));
+    const vals = Array.from({ length: days }, (_, i) => by[month + '-' + String(i + 1).padStart(2, '0')] ?? null);
+    const max = Math.max(1, ...vals.filter((v) => v !== null)) * 1.15;
+    const pts = vals.map((v, i) => (v === null ? null : [32 + i * (340 / (days - 1)), 124 - (v / max) * 97]));
+    let segments = [],
+      seg = [];
+    for (const p of pts) {
+      if (p) seg.push(p);
+      else if (seg.length) {
+        segments.push(seg);
+        seg = [];
+      }
+    }
+    if (seg.length) segments.push(seg);
+    return `<svg class="chart" viewBox="0 0 400 150" role="img" aria-label="${tr('اتجاه عدد البيض الصالح خلال الشهر')}"><g stroke="#e3e9e0" stroke-width="1">${[27, 59, 92, 124].map((y) => `<line x1="32" x2="372" y1="${y}" y2="${y}"/>`).join('')}</g>${segments.map((a) => `<path d="M${a[0][0]},124 L${a.map((p) => p.join(',')).join(' L')} L${a.at(-1)[0]},124Z" fill="#e8f0e7"/><polyline points="${a.map((p) => p.join(',')).join(' ')}" fill="none" stroke="#3d7958" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"/>${a.length === 1 ? `<circle cx="${a[0][0]}" cy="${a[0][1]}" r="4" fill="#3d7958"/>` : ''}`).join('')}<g font-size="10" fill="#73867a" font-family="Arial" direction="ltr"><text x="29" y="20">${F(max, 0)}</text><text x="32" y="142">1</text><text x="190" y="142">15</text><text x="360" y="142">${days}</text></g></svg><div class="caption">${tr('البيض الصالح يوميًا · الأيام غير المسجلة تظهر كفراغ.')}</div>`;
+  }
+  function alerts(onlyCurrent = true) {
+    const ws = state.warnings.filter((w) =>
+      onlyCurrent ? w.month === month : !state.closedThrough || endMonth(w.month) > state.closedThrough,
+    );
+    if (!ws.length)
+      return `<div class="callout">${I('check')} ${tr('لا توجد تنبيهات آلية على اكتمال اليومية والعلف في {period}. يظل الجرد ومراجعة المستندات مطلوبين.', { period: onlyCurrent ? tr('الشهر المحدد') : tr('الفترات غير المقفلة') })}</div>`;
+    return (
+      ws
+        .slice(0, 20)
+        .map(
+          (w) =>
+            `<div class="callout warning"><strong>${E(w.flock)} · ${E(monthName(w.month))}</strong><p>${E(w.message)}${
+              w.dates
+                ? ` — ${E(
+                    w.dates
+                      .slice(0, 6)
+                      .map((x) => x.slice(8))
+                      .join(language === 'ar' ? '، ' : ', '),
+                  )}${w.dates.length > 6 ? '…' : ''}`
+                : ''
+            }</p></div>`,
+        )
+        .join('') + (ws.length > 20 ? `<p class="caption">${ws.length - 20} ${tr('تنبيهات إضافية.')}</p>` : '')
+    );
+  }
+  function gettingStarted() {
+    const house = state.barns.find((item) => item.code === 'H01');
+    const setup = `<div class="farm-start">
+      <section>
+        <span class="metric-icon">${I('settings')}</span>
+        <h3>${tr('حدد تاريخ البداية')}</h3>
+        <p>${refText(state.start)} · ${tr('إن كنت تبدأ من منتصف الدورة، اختر تاريخ الأرصدة الافتتاحية.')}</p>
+        ${btn(tr('فتح الإعدادات'), 'nav', 'settings', 'small')}
+      </section>
+      <section>
+        <span class="metric-icon">${I('barn')}</span>
+        <h3>${tr('عرّف الحظائر والأصناف')}</h3>
+        <p>${house ? tr('الحظيرة H01 جاهزة. يمكنك تغيير اسمها وإضافة حظائر أخرى.') : tr('رمز مستقل لكل حظيرة ولكل صنف.')}</p>
+        ${house ? editTextButton('barn', house.code) : btn(tr('إضافة حظيرة'), 'master', 'barn', 'small', 'plus')}
+      </section>
+      <section>
+        <span class="metric-icon">${I('bird')}</span>
+        <h3>${tr('سجّل قطيعك الأول')}</h3>
+        <p>${tr('الرمز F01 اقتراح قابل للتعديل. يظهر القطيع في السجلات بعد إدخال بياناته وحفظها.')}</p>
+        <div class="actions">${
+          state.barns.length
+            ? eventBtn('flock', tr('استلام قطيع'), 'small primary') +
+              eventBtn('open_flock', tr('قطيع افتتاحي'), 'small')
+            : tr('أضف الحظيرة أولًا.')
+        }</div>
+      </section>
+    </div>`;
+    return panel(tr('ابدأ إعداد مزرعتك'), tr('لا توجد حركات فعلية بعد.'), setup);
+  }
+  function dashboard() {
+    const r = state.report,
+      rows = r.flocks;
+    const unit = finance() && r.produced ? r.productionCost / r.produced / 100 : null;
+    const k = [
+      [tr('الطيور في نهاية الشهر'), F(r.birds), tr('طائر'), 'bird'],
+      [tr('الإنتاج الصالح'), F(r.produced), tr('بيضة خلال الشهر'), 'egg'],
+    ];
+    if (finance())
+      k.push(
+        [tr('تكلفة البيضة'), F(unit, 4), tr('ريال / متوسط الإنتاج'), 'calculator'],
+        [tr('تكلفة الطبق'), F(unit === null ? null : unit * 30, 2), tr('ريال / 30 بيضة'), 'box'],
+        [tr('مبيعات البيض'), F(r.sales / 100, 2), tr('ريال · دون السماد'), 'sale'],
+        [tr('نتيجة التشغيل'), F(r.result / 100, 2), tr('ريال · على أساس التكلفة'), 'chart', resultClass(r.result)],
+        [tr('مخزون البيض'), F(r.eggQty), tr('بيضة متبقية'), 'stock'],
+        [tr('النقدية'), F(r.cash / 100, 2), tr('ريال · رصيد المزرعة'), 'wallet'],
+      );
+    else
+      k.push(
+        [tr('مخزون البيض'), F(r.eggQty), tr('بيضة متبقية'), 'stock'],
+        [tr('أيام الإنتاج المسجلة'), F(rows.reduce((s, r) => s + r.daysRecorded, 0)), tr('سجلات يومية'), 'daily'],
+      );
+    const first = mode === 'live' && !state.events.length && finance();
+    return (
+      header(
+        tr('لوحة متابعة المزرعة'),
+        `${monthName(month)} ${tr('· مؤشرات الفترة المختارة')}`,
+        first
+          ? pill(tr('رمز المزرعة') + ' · ' + user.tenant)
+          : currentStatus() + eventBtn('daily', tr('تسجيل اليوم'), 'primary', 'plus'),
+      ) +
+      (first ? gettingStarted() : demoNote()) +
+      metrics(k) +
+      `<div class="grid-wide">${panel(tr('اتجاه إنتاج البيض'), tr('الإنتاج الصالح بحسب اليوم'), trend(), btn(tr('سجل الإنتاج'), 'nav', 'daily', 'small', 'arrow'))}${finance() ? panel(tr('ممّ تتكون تكلفة البيض؟'), tr('تكاليف جميع القطعان خلال الشهر'), costBars(rows)) : panel(tr('مراجعة التسجيل'), tr('تنبيهات الفترة'), alerts())}</div>` +
+      panel(
+        tr('القطعان ومؤشرات الأداء'),
+        tr('عدد نهاية الشهر وإنتاج الفترة لكل قطيع'),
+        table(
+          [
+            tr('القطيع'),
+            tr('الحظيرة'),
+            tr('الطيور'),
+            tr('صالح منتج'),
+            tr('إنتاج مجمع %'),
+            tr('علف جرام/طائر/يوم'),
+            ...(finance() ? [tr('تكلفة الطبق'), tr('النتيجة')] : []),
+          ],
+          rows.map((x) => [
+            refText(x.flock),
+            E(barnName(x.barn)),
+            N(x.birds),
+            N(x.produced),
+            x.layingRate == null ? '—' : N(x.layingRate, 2) + '%',
+            N(x.feedPerBird, 2),
+            ...(finance()
+              ? [
+                  x.unitCost == null ? '—' : M(x.unitCost * 3000),
+                  `<span class="${resultClass(x.result)}">${M(x.result)}</span>`,
+                ]
+              : []),
+          ]),
+        ),
+        btn(tr('كل القطعان'), 'nav', 'flocks', 'small', 'arrow'),
+      ) +
+      (finance()
+        ? panel(
+            tr('الأرصدة والتنبيهات'),
+            tr('أرصدة المزرعة كاملة'),
+            `<div class="grid2" style="margin:0"><div>${list([
+              [tr('العملاء'), SR(r.receivables)],
+              [tr('الموردون والأجور'), SR(r.payables)],
+              [tr('مخزون المواد'), SR(r.stockValue)],
+              [tr('قيمة البيض المتبقي'), SR(r.eggValue)],
+            ])}</div><div>${alerts()}</div></div>`,
+          )
+        : '')
+    );
+  }
+  function assets() {
+    const rows = state.assets ?? [];
+    return (
+      header(
+        tr('الحظائر والأصول'),
+        tr('تابع الاستثمار والجاهزية والإهلاك دون تكرار تكلفة الشراء'),
+        eventBtn('asset', tr('أصل جديد'), 'primary') +
+          eventBtn('open_asset', tr('أصل افتتاحي')) +
+          eventBtn('asset_add', tr('تكلفة إنشاء')) +
+          eventBtn('asset_ready', tr('اعتماد الجاهزية')),
+      ) +
+      metrics([
+        [tr('إجمالي تكلفة الأصول'), F(rows.reduce((s, a) => s + a.cost, 0) / 100, 2), tr('ريال'), 'barn'],
+        [tr('مجمع الإهلاك'), F(rows.reduce((s, a) => s + a.accumulated, 0) / 100, 2), tr('ريال'), 'calculator'],
+        [
+          tr('صافي قيمة الأصول'),
+          F(rows.reduce((s, a) => s + a.cost - a.accumulated, 0) / 100, 2),
+          tr('ريال'),
+          'wallet',
+        ],
+        [tr('أصول تحت التنفيذ'), F(rows.filter((a) => !a.ready).length), tr('أصل غير جاهز'), 'clock'],
+      ]) +
+      panel(
+        tr('سجل الأصول'),
+        tr('الإهلاك بحسب تاريخ الجاهزية والأيام الفعلية للعمر'),
+        table(
+          [
+            tr('الأصل'),
+            tr('الحظيرة'),
+            tr('التكلفة'),
+            tr('مجمع الإهلاك'),
+            tr('القيمة الصافية'),
+            tr('الجاهزية'),
+            tr('العمر (شهر)'),
+          ],
+          rows.map((a) => [
+            `${E(a.name)}<br>${refText(a.code)}`,
+            E(barnName(a.barn)),
+            M(a.cost),
+            M(a.accumulated),
+            M(a.cost - a.accumulated),
+            a.ready ? refText(a.ready) : pill(tr('تحت التنفيذ'), 'open'),
+            N(a.lifeMonths),
+          ]),
+        ),
+      ) +
+      `<div class="callout">${tr('لا يُحمّل ثمن الحظيرة كاملًا على القطيع. يمكن تسجيل مستخلصات الإنشاء في أصل غير جاهز، ثم اعتماد الجاهزية في تاريخها. تخصَّص الأصول في هذه النسخة لحظيرة واحدة.')}</div>`
+    );
+  }
+  function flocks() {
+    const rows = state.flocks;
+    const tools = finance()
+      ? eventBtn('flock', tr('استلام قطيع'), 'primary') +
+        eventBtn('open_flock', tr('قطيع افتتاحي')) +
+        eventBtn('ready', tr('بدء الإنتاج')) +
+        eventBtn('mortality', tr('نفوق تربية')) +
+        eventBtn('dispose', tr('استبعاد القطيع'))
+      : eventBtn('mortality', tr('نفوق تربية'), 'primary');
+    return (
+      header(tr('إدارة القطعان'), tr('رقم مستقل لكل دورة؛ النفوق يُخصم بعد بداية اليوم'), tools) +
+      panel(
+        tr('القطعان حسب التاريخ'),
+        tr('عند تشغيل دورة جديدة في الحظيرة يجب إنهاء السابقة'),
+        table(
+          [
+            tr('القطيع'),
+            tr('الحظيرة'),
+            tr('تاريخ الاستقبال'),
+            tr('العدد الأول'),
+            tr('المتبقي'),
+            tr('المرحلة'),
+            ...(finance() ? [tr('التكلفة الصافية')] : []),
+          ],
+          rows.map((f) => [
+            refText(f.code),
+            E(barnName(f.barn)),
+            refText(f.start),
+            N(f.initialCount),
+            N(f.count),
+            f.disposed
+              ? pill(tr('مستبعد'), 'neutral')
+              : f.ready
+                ? pill(tr('منتج'), 'closed')
+                : pill(tr('تربية'), 'open'),
+            ...(finance() ? [M(f.ready ? f.gross - f.loaded : f.rear)] : []),
+          ]),
+        ),
+      ) +
+      (finance()
+        ? panel(
+            tr('تكلفة تجهيز القطعان'),
+            tr('تظهر مكونات التهيئة من الحركات والمصروفات والإهلاك'),
+            rows.length
+              ? rows
+                  .map((f) => {
+                    const r = state.report.flocks.find((x) => x.flock === f.code);
+                    return `<div class="callout"><div class="rowline"><strong>${E(f.code)} · ${E(barnName(f.barn))}</strong>${pill(f.disposed ? tr('مستبعد') : f.ready ? tr('جاهز') : tr('تحت التربية'))}</div>${
+                      r
+                        ? list([
+                            ...Object.entries(r.rearingParts ?? {})
+                              .filter(([, v]) => v)
+                              .map(([k, v]) => [COST[k] ?? k, M(v)]),
+                            [tr('إجمالي التهيئة'), SR(r.rearingCost)],
+                            [tr('عدد الجاهزية'), N(r.readyCount)],
+                            [tr('تكلفة الطائر الجاهز'), r.readyCount ? M(r.rearingCost / r.readyCount) : '—'],
+                          ])
+                        : ''
+                    }</div>`;
+                  })
+                  .join('')
+              : empty(),
+          )
+        : '')
+    );
+  }
+  function inventory() {
+    const r = state.inventory;
+    return (
+      header(
+        tr('المشتريات والمخزون'),
+        tr('الشراء يزيد المخزون؛ الاستهلاك الفعلي وحده يدخل تكلفة القطيع'),
+        eventBtn('purchase', tr('شراء مواد'), 'primary') +
+          eventBtn('consume', tr('استهلاك فعلي'), wh() ? '' : 'primary') +
+          eventBtn('transfer', tr('نقل')) +
+          eventBtn('adjust', tr('جرد')) +
+          eventBtn('waste', tr('تلف')) +
+          eventBtn('open_stock', tr('رصيد افتتاحي')),
+      ) +
+      panel(
+        tr('أرصدة المواد'),
+        tr('المتوسط المتحرك لكل صنف على مستوى المزرعة؛ الكمية بحسب الموقع'),
+        table(
+          [
+            tr('الصنف'),
+            tr('المجموعة'),
+            tr('الوحدة'),
+            tr('المتاح'),
+            ...(finance() ? [tr('القيمة'), tr('متوسط الوحدة')] : []),
+            tr('المواقع'),
+          ],
+          r.map((i) => [
+            `${E(i.name)}<br>${refText(i.code)}`,
+            E(GROUP[i.group]),
+            E(i.unit),
+            Q(i.qty),
+            ...(finance() ? [M(i.value), i.qty ? N((i.value * 10) / i.qty, 4) : '—'] : []),
+            Object.entries(i.locations)
+              .filter(([, q]) => q)
+              .map(([k, q]) => `${E(locName(k))}: ${Q(q)}`)
+              .join('<br>') || '—',
+          ]),
+        ),
+        finance() ? btn(tr('تصدير CSV'), 'export', 'inventory', 'small', 'download') : '',
+      ) +
+      panel(
+        tr('حركات المواد في الشهر'),
+        tr('الصرف والتلف والنقل والجرد حسب المستند والتاريخ'),
+        table(
+          [
+            tr('التاريخ'),
+            tr('المرجع'),
+            tr('العملية'),
+            tr('الصنف'),
+            tr('الموقع'),
+            tr('القطيع'),
+            tr('الكمية'),
+            ...(finance() ? [tr('قيمة الحركة')] : []),
+          ],
+          periodRows(state.materialMoves)
+            .slice()
+            .reverse()
+            .map((x) => [
+              refText(x.date),
+              refText(x.ref),
+              E(TYPE[x.type]),
+              E(itemName(x.item)),
+              E(locName(x.location) + (x.to ? ' → ' + locName(x.to) : '')),
+              E(x.flock || '—'),
+              Q(x.qty),
+              ...(finance() ? [M(x.value)] : []),
+            ]),
+        ),
+      ) +
+      `<div class="callout">${tr('نقل المواد من المستودع إلى صومعة الحظيرة لا ينشئ تكلفة. عند استهلاك العلف سجّل الكمية من الموقع الصحيح؛ تسجيل البيض لا يخصم العلف مرة أخرى.')}</div>`
+    );
+  }
+  function daily() {
+    const rows = periodRows(state.dailyRecords);
+    const feeds = periodRows(state.materialMoves).filter(
+      (x) => x.type === 'consume' && state.items.find((i) => i.code === x.item)?.group === 'feed',
+    );
+    const feedBy = {};
+    for (const x of feeds) feedBy[x.date + '|' + x.flock] = (feedBy[x.date + '|' + x.flock] ?? 0) - x.qty;
+    const r = state.report;
+    return (
+      header(
+        tr('يومية الإنتاج'),
+        tr('سجّل البيض كما جُمع، وسجّل العلف كما استُهلك. لا خصم تلقائي بينهما.'),
+        eventBtn('daily', tr('إضافة يومية'), 'primary') +
+          eventBtn('consume', tr('تسجيل استهلاك العلف')) +
+          eventBtn('egg_waste', tr('تلف بيض مخزن')),
+      ) +
+      metrics([
+        [tr('البيض المجمع'), F(r.flocks.reduce((s, x) => s + x.collected, 0)), tr('بيضة'), 'egg'],
+        [tr('البيض المرفوض'), F(r.flocks.reduce((s, x) => s + x.rejected, 0)), tr('بيضة قبل المخزون'), 'alert'],
+        [tr('البيض الصالح'), F(r.produced), tr('بيضة للمخزون'), 'stock'],
+        [tr('العلف المستهلك'), F(r.flocks.reduce((s, x) => s + x.feedQty, 0) / 1000, 2), tr('كجم'), 'box'],
+      ]) +
+      panel(
+        tr('السجل اليومي'),
+        tr('سجل واحد لكل قطيع في اليوم. يُسجل النفوق خلال اليوم، ويظهر النقص في بداية اليوم التالي.'),
+        table(
+          [
+            tr('التاريخ'),
+            tr('القطيع'),
+            tr('طيور البداية'),
+            tr('البيض المجمع'),
+            tr('المرفوض'),
+            tr('الصالح'),
+            tr('النفوق'),
+            tr('علف (كجم)'),
+            tr('التالف المخزن'),
+            tr('طيور النهاية'),
+          ],
+          rows
+            .slice()
+            .reverse()
+            .map((x) => [
+              refText(x.date),
+              refText(x.flock),
+              N(x.birds),
+              N(x.collected),
+              N(x.rejected),
+              N(x.good),
+              N(x.dead),
+              feedBy[x.date + '|' + x.flock] === undefined
+                ? pill(tr('غير مسجل'), 'open')
+                : Q(feedBy[x.date + '|' + x.flock]),
+              N(x.waste),
+              N(x.endBirds),
+            ]),
+        ),
+        btn(tr('تصدير اليومية'), 'export', 'daily', 'small', 'download'),
+      ) +
+      panel(
+        tr('تنبيهات اكتمال التسجيل'),
+        tr('عدم كفاية العلف لا يمنع حفظ البيض، لكنه يستدعي مراجعة حركة العلف قبل الإقفال.'),
+        alerts(),
+      )
+    );
+  }
+  function sales() {
+    const docs = selectedEvents(['sale', 'dispose']);
+    return (
+      header(
+        tr('المبيعات والعملاء'),
+        tr('البيع يختلف عن القبض؛ المخزون يخرج بحسب عدد البيض الفعلي'),
+        eventBtn('sale', tr('فاتورة بيع'), 'primary') +
+          eventBtn('receive', tr('قبض عميل')) +
+          eventBtn('open_due', tr('ذمة افتتاحية')) +
+          eventBtn('open_egg', tr('بيض افتتاحي')),
+      ) +
+      metrics([
+        [tr('مبيعات البيض'), F(state.report.sales / 100, 2), tr('ريال'), 'sale'],
+        [tr('عدد البيض المباع'), F(state.report.flocks.reduce((s, r) => s + r.sold, 0)), tr('بيضة'), 'egg'],
+        [tr('ذمم العملاء'), F(state.report.receivables / 100, 2), tr('ريال'), 'wallet'],
+        [tr('مخزون البيض'), F(state.report.eggQty), tr('بيضة'), 'stock'],
+      ]) +
+      panel(
+        tr('فواتير الشهر'),
+        tr('حجم العبوة محفوظ في كل فاتورة'),
+        table(
+          [
+            tr('التاريخ'),
+            tr('الفاتورة'),
+            tr('العميل'),
+            tr('القطيع'),
+            tr('النوع'),
+            tr('الكمية'),
+            tr('القيمة'),
+            tr('الباقي'),
+            '',
+          ],
+          docs
+            .slice()
+            .reverse()
+            .map((e) => {
+              const inv = state.invoices.find((x) => x.ref === e.ref);
+              return [
+                refText(e.date),
+                refText(e.ref),
+                E(e.party || '—'),
+                refText(e.flock),
+                E(e.type === 'dispose' ? tr('استبعاد قطيع') : e.product === 'eggs' ? tr('بيض') : tr('سماد')),
+                e.type === 'sale'
+                  ? `${N(Number(e.qty))}${e.product === 'eggs' ? ' × ' + N(Number(e.pack)) + ' ' + tr('بيضة') : ''}`
+                  : '—',
+                M(inv?.total ?? 0),
+                M(inv?.balance ?? 0),
+                inv?.balance > 0 ? btn(tr('قبض'), 'settle', e.ref, 'small', 'wallet') : '—',
+              ];
+            }),
+        ),
+      ) +
+      panel(tr('كشف العملاء حتى نهاية الشهر'), tr('تُربط كل دفعة بالفاتورة المستحقة'), dues('ar'))
+    );
+  }
+  function dues(side) {
+    const rows = state.invoices.filter((x) => x.side === side && x.balance > 0);
+    return table(
+      [tr('الطرف'), tr('الفاتورة'), tr('التاريخ'), tr('الإجمالي'), tr('المسدد'), tr('الباقي'), ''],
+      rows.map((x) => [
+        E(x.party),
+        refText(x.ref),
+        refText(x.date),
+        M(x.total),
+        M(x.paid),
+        M(x.balance),
+        btn(side === 'ar' ? tr('قبض') : tr('سداد'), 'settle', x.ref, 'small', 'wallet'),
+      ]),
+      {
+        total: rows.length
+          ? [
+              tr('الإجمالي'),
+              '—',
+              '—',
+              M(rows.reduce((s, x) => s + x.total, 0)),
+              M(rows.reduce((s, x) => s + x.paid, 0)),
+              M(rows.reduce((s, x) => s + x.balance, 0)),
+              '',
+            ]
+          : null,
+      },
+    );
+  }
+  function accounts() {
+    const r = state.report;
+    const cash = periodRows(state.journal).flatMap((j) =>
+      j.lines
+        .filter((l) => l.account === '111')
+        .map((l) => [refText(j.date), refText(j.ref), E(j.desc), M(l.debit), M(l.credit)]),
+    );
+    const ex = selectedEvents(['expense']);
+    return (
+      header(
+        tr('المحاسبة والنقدية'),
+        tr('الاستحقاق مستقل عن الدفع؛ القيود تُنشأ تلقائيًا'),
+        eventBtn('expense', tr('مصروف مستحق'), 'primary') +
+          eventBtn('capital', tr('تمويل المالك')) +
+          eventBtn('draw', tr('مسحوبات')) +
+          eventBtn('receive', tr('قبض')) +
+          eventBtn('pay', tr('سداد')) +
+          eventBtn('open_cash', tr('نقدية افتتاحية')) +
+          eventBtn('open_due', tr('ذمة افتتاحية')),
+      ) +
+      metrics([
+        [tr('رصيد النقدية'), F(r.cash / 100, 2), tr('ريال'), 'wallet'],
+        [tr('تغير نقدية الشهر'), F(r.cashChange / 100, 2), tr('ريال'), 'chart', resultClass(r.cashChange)],
+        [tr('العملاء'), F(r.receivables / 100, 2), tr('ريال'), 'sale'],
+        [tr('الموردون والأجور'), F(r.payables / 100, 2), tr('ريال'), 'receipt'],
+      ]) +
+      panel(tr('الأرصدة المستحقة للموردين والأجور'), tr('السداد لا ينشئ مصروفًا جديدًا'), dues('ap')) +
+      panel(
+        tr('المصروفات المستحقة'),
+        tr('تحمل التكلفة حسب تاريخ العملية والقطيع المستفيد'),
+        table(
+          [
+            tr('التاريخ'),
+            tr('المرجع'),
+            tr('البند'),
+            tr('المستحق'),
+            tr('القطيع'),
+            tr('المبلغ'),
+            tr('المسدد'),
+            tr('المتبقي'),
+          ],
+          ex
+            .slice()
+            .reverse()
+            .map((e) => {
+              const inv = state.invoices.find((x) => x.ref === e.ref);
+              return [
+                refText(e.date),
+                refText(e.ref),
+                E(e.category),
+                E(e.party),
+                E(e.flock || tr('مشترك')),
+                M(inv?.total ?? 0),
+                M(inv?.paid ?? 0),
+                M(inv?.balance ?? 0),
+              ];
+            }),
+        ),
+      ) +
+      panel(
+        tr('حركة البنك والصندوق'),
+        tr('القبض والدفع في الشهر المختار'),
+        table([tr('التاريخ'), tr('المرجع'), tr('البيان'), tr('قبض'), tr('دفع')], cash.slice().reverse()),
+        btn(tr('تصدير النقدية'), 'export', 'cash', 'small', 'download'),
+      )
+    );
+  }
+  function reports() {
+    const tabs = [
+      ['cost', tr('تكلفة القطيع والبيض')],
+      ['profit', tr('نتيجة التشغيل')],
+      ['stock', tr('المخزون')],
+      ['trial', tr('ميزان المراجعة')],
+      ['journal', tr('القيود والأستاذ')],
+      ['balance', tr('المركز المالي')],
+      ['close', tr('إقفال الشهر')],
+    ];
+    const tools = `<label class="caption" for="flockFilter">${tr('القطيع')}</label><select id="flockFilter" class="select-top"><option value="">${tr('جميع القطعان')}</option>${state.report.flocks.map((r) => `<option value="${E(r.flock)}" ${flockFilter === r.flock ? 'selected' : ''}>${E(r.flock)}</option>`).join('')}</select>${btn(tr('تصدير التقرير'), 'export', reportTab, '', 'download')}`;
+    const body = {
+      cost: costReport,
+      profit: profitReport,
+      stock: stockReport,
+      trial: trialReport,
+      journal: journalReport,
+      balance: balanceReport,
+      close: closeReport,
+    }[reportTab]();
+    return (
+      header(
+        tr('التقارير والتكلفة الشهرية'),
+        tr('التقارير المالية للمزرعة كاملة؛ يمكن اختيار القطيع في تقارير التكلفة والبيض.'),
+        currentStatus() + tools,
+      ) +
+      `<div class="tabs" role="tablist">${tabs.map(([id, l]) => `<button type="button" class="${reportTab === id ? 'active' : ''}" data-action="report-tab" data-value="${id}">${E(l)}</button>`).join('')}</div>` +
+      body
+    );
+  }
+  function costReport() {
+    const rows = selectedRows();
+    return (
+      panel(
+        tr('تفصيل تكلفة الإنتاج'),
+        tr('التكلفة الفعلية، وليست وصفة علف معيارية'),
+        table(
+          [tr('البند'), ...rows.map((r) => r.flock), tr('الإجمالي')],
+          Object.entries(COST)
+            .filter(([k]) => !['chicks', 'opening'].includes(k))
+            .map(([k, l]) => [
+              E(l),
+              ...rows.map((r) => M(r.costs[k] ?? 0)),
+              M(rows.reduce((s, r) => s + (r.costs[k] ?? 0), 0)),
+            ]),
+          {
+            total: [
+              tr('الإجمالي'),
+              ...rows.map((r) => M(r.productionCost)),
+              M(rows.reduce((s, r) => s + r.productionCost, 0)),
+            ],
+          },
+        ),
+      ) +
+      panel(
+        tr('تكلفة الوحدة لكل قطيع'),
+        tr('لا تقرب تكلفة البيضة قبل حساب تكلفة الطبق؛ إذا لم يوجد إنتاج صالح تظهر التكلفة غير الموزعة'),
+        table(
+          [tr('القطيع'), tr('البيض الصالح'), tr('التكلفة'), tr('تكلفة البيضة'), tr('طبق 30 بيضة'), tr('غير موزع')],
+          rows.map((r) => [
+            refText(r.flock),
+            N(r.produced),
+            M(r.productionCost),
+            N(r.unitCost, 8),
+            r.unitCost == null ? '—' : N(r.unitCost * 30, 2),
+            M(r.unallocated),
+          ]),
+        ),
+      ) +
+      panel(
+        tr('تكلفة القطيع قبل الإنتاج'),
+        tr('التكلفة المجمعة حتى الجاهزية أو نهاية الفترة'),
+        table(
+          [
+            tr('القطيع'),
+            tr('إجمالي التهيئة'),
+            tr('عدد الجاهزية'),
+            tr('تكلفة الطائر الجاهز'),
+            tr('رصيد القطيع الصافي'),
+          ],
+          rows.map((r) => [
+            refText(r.flock),
+            M(r.rearingCost),
+            N(r.readyCount),
+            r.readyCount ? M(r.rearingCost / r.readyCount) : '—',
+            M(r.flockNet),
+          ]),
+        ),
+      ) +
+      panel(
+        tr('حركة تكلفة الإنتاج عبر الأشهر'),
+        tr('التاريخ حتى الشهر المختار'),
+        table(
+          [tr('الشهر'), tr('الإنتاج الصالح'), tr('التكلفة'), tr('تكلفة البيضة'), tr('النتيجة')],
+          state.history
+            .filter((h) => h.flocks.some((r) => !flockFilter || r.flock === flockFilter))
+            .map((h) => {
+              const rr = h.flocks.filter((r) => !flockFilter || r.flock === flockFilter);
+              const c = rr.reduce((s, r) => s + r.productionCost, 0),
+                n = rr.reduce((s, r) => s + r.produced, 0);
+              return [
+                E(monthName(h.month)),
+                N(n),
+                M(c),
+                n ? N(c / n / 100, 4) : '—',
+                M(rr.reduce((s, r) => s + r.result, 0)),
+              ];
+            }),
+        ),
+      )
+    );
+  }
+  function profitReport() {
+    const r = state.report,
+      rows = selectedRows(),
+      sumKey = (k) => rows.reduce((s, x) => s + (x[k] ?? 0), 0),
+      revenue = sumKey('sales'),
+      cogs = sumKey('cogs'),
+      gross = revenue - cogs,
+      result = sumKey('result') + (flockFilter ? 0 : r.farmIncome - r.farmExpense);
+    return (
+      panel(
+        flockFilter ? tr('نتيجة القطيع') + ' ' + flockFilter : tr('نتيجة التشغيل للمزرعة'),
+        tr('قبل التمويل والضرائب — على أساس التكلفة الإدارية'),
+        list([
+          [tr('مبيعات البيض'), M(revenue)],
+          [tr('ناقص: تكلفة المبيعات'), M(-cogs)],
+          [tr('مجمل ربح البيض'), M(gross)],
+          [tr('إيراد السماد'), M(sumKey('manure'))],
+          [tr('ناقص: تلف البيض'), M(-sumKey('loss'))],
+          [tr('ناقص: الإدارة والتوزيع'), M(-sumKey('admin'))],
+          [tr('إيراد استبعاد القطيع'), M(sumKey('disposalSales'))],
+          [tr('ناقص: رصيد القطيع المستبعد'), M(-sumKey('disposalCost'))],
+          [tr('ناقص: إنتاج غير موزع'), M(-sumKey('unallocated'))],
+          ...(!flockFilter
+            ? [
+                [tr('إيرادات جرد مواد'), M(r.farmIncome)],
+                [tr('خسائر مواد وإهلاك غير موزع'), M(-r.farmExpense)],
+              ]
+            : []),
+        ]) +
+          `<div class="total-row"><span>${tr('نتيجة التشغيل')}</span><strong class="${resultClass(result)}" style="font-size:23px">${SR(result)}</strong></div>`,
+      ) +
+      `<div class="callout">${tr('نتيجة القطيع لا تتضمن المصاريف المشتركة غير الموزعة عليه. لا تساوي النتيجة رصيد البنك؛ القبض والسداد مستقلان عن الاستحقاق.')}</div>`
+    );
+  }
+  function stockReport() {
+    const rows = selectedRows();
+    return (
+      panel(
+        tr('مطابقة مخزون البيض'),
+        tr('متوسط دوري مرجح للبيض حسب القطيع، مع ترحيل كمية وقيمة أول المدة'),
+        table(
+          [
+            tr('القطيع'),
+            tr('أول المدة'),
+            tr('الإنتاج'),
+            tr('المباع'),
+            tr('التالف'),
+            tr('آخر المدة'),
+            tr('تكلفة المباع'),
+            tr('تكلفة التلف'),
+            tr('قيمة الباقي'),
+          ],
+          rows.map((r) => [
+            refText(r.flock),
+            N(r.openingQty),
+            N(r.produced),
+            N(r.sold),
+            N(r.waste),
+            N(r.closingQty),
+            M(r.cogs),
+            M(r.loss),
+            M(r.closingValue),
+          ]),
+        ),
+      ) +
+      panel(
+        tr('مخزون المواد حتى نهاية الفترة'),
+        tr('الأصناف لا تخلط عند حساب المتوسط المتحرك'),
+        table(
+          [tr('الصنف'), tr('الكمية'), tr('القيمة')],
+          state.inventory.map((i) => [E(i.name), Q(i.qty), M(i.value)]),
+        ),
+      )
+    );
+  }
+  function trialReport() {
+    const rows = state.trial.filter((x) => x.debit || x.credit);
+    return (
+      panel(
+        tr('ميزان المراجعة (تراكمي)'),
+        tr('بعد تسويات التكلفة، وقبل إقفال حسابات الإيرادات والمصروفات السنوية'),
+        table(
+          [tr('الحساب'), tr('الاسم'), tr('مدين'), tr('دائن')],
+          rows.map((x) => [refText(x.account), E(x.name), M(x.debit), M(x.credit)]),
+          { total: ['', tr('الإجمالي'), M(state.trialTotal), M(state.trialTotal)] },
+        ),
+      ) +
+      `<div class="callout">${I('check')} ${tr('مجموع المدين يساوي مجموع الدائن. هذا اختبار اتزان، ويجب أيضًا مطابقة الجرد والذمم والمستندات.')}</div>`
+    );
+  }
+  function journalReport() {
+    const entries = state.journal;
+    const filtered = ledgerAccount
+      ? entries.filter((j) => j.lines.some((l) => l.account === ledgerAccount))
+      : periodRows(entries);
+    const lines = filtered.flatMap((j) =>
+      j.lines
+        .filter((l) => !ledgerAccount || l.account === ledgerAccount)
+        .map((l, i) => [
+          refText(j.date),
+          refText(j.ref),
+          E(j.desc),
+          E(j.flock || '—'),
+          refText(l.account),
+          E(state.accounts[l.account][0]),
+          M(l.debit),
+          M(l.credit),
+        ]),
+    );
+    const select = `<select id="ledgerAccount" class="select-top"><option value="">${tr('قيود الشهر')}</option>${Object.entries(
+      state.accounts,
+    )
+      .map(([k, v]) => `<option value="${k}" ${ledgerAccount === k ? 'selected' : ''}>${k} · ${E(v[0])}</option>`)
+      .join('')}</select>`;
+    return (
+      panel(
+        ledgerAccount ? tr('دفتر الأستاذ:') + ' ' + state.accounts[ledgerAccount][0] : tr('دفتر اليومية'),
+        tr('تتبع القيد إلى مرجعه؛ قيود تكلفة البيض والتالف والإهلاك تحسب في نهاية الشهر.'),
+        table(
+          [
+            tr('التاريخ'),
+            tr('المرجع'),
+            tr('البيان'),
+            tr('القطيع'),
+            tr('الحساب'),
+            tr('اسم الحساب'),
+            tr('مدين'),
+            tr('دائن'),
+          ],
+          lines,
+        ),
+        select,
+      ) +
+      (ledgerAccount
+        ? panel(
+            tr('رصيد الحساب التراكمي'),
+            tr('حتى نهاية الشهر'),
+            list([
+              [tr('صافي الرصيد'), M(state.balances[ledgerAccount])],
+              [
+                tr('إجمالي المدين'),
+                M(
+                  filtered
+                    .flatMap((j) => j.lines)
+                    .filter((l) => l.account === ledgerAccount)
+                    .reduce((s, l) => s + l.debit, 0),
+                ),
+              ],
+              [
+                tr('إجمالي الدائن'),
+                M(
+                  filtered
+                    .flatMap((j) => j.lines)
+                    .filter((l) => l.account === ledgerAccount)
+                    .reduce((s, l) => s + l.credit, 0),
+                ),
+              ],
+            ]),
+          )
+        : '')
+    );
+  }
+  function balanceReport() {
+    const assets = state.trial.filter((x) => x.group === 'asset' && (x.debit || x.credit));
+    const others = state.trial.filter((x) => ['liability', 'equity'].includes(x.group) && (x.debit || x.credit));
+    return `<div class="grid2">${panel(tr('الأصول الإدارية'), tr('صافي القيم الدفترية'), list(assets.map((x) => [x.name, M(x.debit - x.credit)])) + `<div class="total-row"><span>${tr('إجمالي الأصول')}</span><strong>${SR(state.netAssets)}</strong></div>`)}${panel(tr('الالتزامات وحقوق المالك'), tr('مع النتيجة التراكمية'), list([...others.map((x) => [x.name, M(x.credit - x.debit)]), [tr('النتائج التراكمية'), M(state.earnings)]]) + `<div class="total-row"><span>${tr('إجمالي الالتزامات والحقوق')}</span><strong>${SR(state.liabilities + state.equity)}</strong></div>`)}</div><div class="callout">${tr('هذا مركز مالي إداري وليس تقريرًا نظاميًا وفق IAS 41. لم تضف ضريبة القيمة المضافة أو الزكاة أو الفوترة الإلكترونية.')}</div>`;
+  }
+  function closeReport() {
+    const closed = state.closedThrough;
+    return panel(
+      tr('اعتماد تكلفة الشهر'),
+      tr('يقفل النظام كل الفترات حتى نهاية الشهر المحدد؛ لا يمكن تعديل مستند في فترة مقفلة.'),
+      `<div class="rowline"><span>${tr('آخر تاريخ مقفل')}</span>${closed ? pill(closed, 'closed') : pill(tr('لم يتم الإقفال'), 'open')}</div>${alerts(false)}<div class="separator"></div><div class="close-check"><label class="checkbox-row"><input id="closeConfirm" type="checkbox">${tr('أؤكد اكتمال جرد المواد والبيض والطيور، ومراجعة الاستحقاقات والأصول والذمم والنقدية والمستندات لجميع الفترات المراد إقفالها.')}</label></div><div class="actions">${btn(tr('اعتماد وإقفال حتى {month}', { month: monthName(month) }), 'close-period', '', 'primary', 'check')}${owner() && closed ? btn(tr('إعادة فتح آخر شهر'), 'reopen', '', '', 'clock') : ''}</div><p class="caption" style="margin-top:10px">${tr('الإقفال يثبت الفترة إجرائيًا، ولا يغلق حسابات الدخل سنويًا. يشترط انتهاء الشهر واكتمال اليومية واستهلاك العلف المسجل لكل يوم إنتاج.')}</p>`,
+    );
+  }
+  function auditPage() {
+    const editable = new Set(
+      state.events.filter((e) => e.date > state.closedThrough && eventTextFields(e).length).map((e) => e.ref),
+    );
+    const rows = state.records
+      .slice()
+      .reverse()
+      .filter(
+        (x) =>
+          !search ||
+          [x.ref, x.detail, x.note, TYPE[x.type], x.date]
+            .join(' ')
+            .toLocaleLowerCase(locale())
+            .includes(search.toLocaleLowerCase(locale())),
+      );
+    return (
+      header(
+        tr('سجل العمليات والتدقيق'),
+        tr('كل مستند له مرجع؛ الإلغاء الموثق يعيد الحساب ولا يمحو الأصل من السجل'),
+        btn(tr('تصدير الحركات'), 'export', 'records', '', 'download'),
+      ) +
+      panel(
+        tr('الحركات المعتمدة حتى نهاية الشهر'),
+        tr('ابحث برقم المستند أو وصفه، ثم اعرض تفاصيله أو ألغِ حركة غير مقفلة.'),
+        `<div style="margin-bottom:10px"><input class="searchbox" id="search" placeholder="${tr('بحث في المستندات…')}" value="${E(search)}"></div>` +
+          table(
+            [tr('التاريخ'), tr('المرجع'), tr('نوع الحركة'), tr('البيان'), tr('القيمة'), tr('الملاحظة'), ''],
+            rows
+              .slice(0, 300)
+              .map((x) => [
+                refText(x.date),
+                refText(x.ref),
+                E(TYPE[x.type]),
+                E(x.detail || '—'),
+                M(x.value),
+                E(x.note || '—'),
+                `<div class="actions">${btn(tr('عرض'), 'detail', x.ref, 'small')}${editable.has(x.ref) ? editTextButton('event', x.ref) : ''}${x.date > state.closedThrough ? btn(tr('إلغاء'), 'void', x.ref, 'small danger') : ''}</div>`,
+              ]),
+          ),
+      ) +
+      panel(
+        tr('سجل المراجعة'),
+        tr('آخر 500 نشاط؛ يشمل الإضافات والإلغاء والإقفال وإعادة الفتح'),
+        table(
+          [tr('الوقت'), tr('المستخدم'), tr('الإجراء'), tr('التفاصيل')],
+          audit.map((x) => [
+            refText(x.time.slice(0, 19).replace('T', ' ')),
+            E(x.actor),
+            E(
+              {
+                add: tr('إضافة'),
+                void: tr('إلغاء'),
+                close: tr('إقفال'),
+                reopen: tr('إعادة فتح'),
+                master: tr('تعريف'),
+                translation: tr('تعديل النص'),
+                seed: tr('تهيئة مثال'),
+                settings: tr('إعدادات'),
+                user: tr('مستخدم'),
+              }[x.action] ?? x.action,
+            ),
+            E(x.detail),
+          ]),
+        ),
+      )
+    );
+  }
+  function syncUserLanguageRows(listing) {
+    // Keep the table, focus and unsaved forms in place. Setting the select
+    // value directly does not trigger the administrator's change handler.
+    const saved = new Map(listing.map((row) => [row.username, row.language]));
+    const controls = new Map(
+      [...root.querySelectorAll('select[data-user-language]')].map((el) => [el.dataset.userLanguage, el]),
+    );
+    for (const account of users) {
+      const next = saved.get(account.username);
+      if (!next || next === account.language || !Object.hasOwn(languages, next)) continue;
+      const select = controls.get(account.username);
+      if (!select) continue;
+      account.language = next;
+      select.value = next;
+      select.querySelector('option[value=""]')?.remove();
+    }
+  }
+  function userLanguagePicker(account) {
+    const label = tr('اللغة المفضلة للمستخدم {name}', { name: account.username });
+    return `<select class="select-top" data-user-language="${E(account.username)}" aria-label="${E(label)}">
+      ${account.language ? '' : `<option value="" selected disabled>${tr('عند أول دخول')}</option>`}
+      ${languageOptions(account.language)}
+    </select>`;
+  }
+  async function changeUserLanguage(select) {
+    const account = users.find((row) => row.username === select.dataset.userLanguage);
+    if (!account || !owner()) return;
+    if (loading) {
+      select.value = account.language ?? '';
+      return;
+    }
+    if (account.username === user.username) return switchLanguage(select);
+    select.disabled = true;
+    refreshing++;
+    try {
+      const saved = await api('user-language', {
+        method: 'POST',
+        body: { username: account.username, language: select.value },
+      });
+      account.language = saved.language;
+      select.querySelector('option[value=""]')?.remove();
+      toast(tr('تم حفظ اللغة المفضلة للمستخدم {name}', { name: account.username }));
+    } catch (err) {
+      select.value = account.language ?? '';
+      throw err;
+    } finally {
+      refreshing--;
+      select.disabled = false;
+    }
+  }
+  const translationIds = ['ar', 'en', 'hi'];
+  const translationKey = (row) => JSON.stringify([row.kind, row.key, row.field]);
+  function translationLabels() {
+    const kinds = {
+      ...(owner() ? { farm: tr('المزرعة'), user: tr('المستخدم') } : {}),
+      barn: tr('الحظيرة'),
+      item: tr('الصنف'),
+      location: tr('المستودع / الصومعة'),
+      event: tr('المستندات'),
+    };
+    const fields = {
+      name: tr('الاسم'),
+      unit: tr('وحدة القياس'),
+      note: tr('ملاحظة'),
+      party: tr('الطرف'),
+      category: tr('بند المصروف'),
+    };
+    const origins = {
+      auto: tr('ترجمة آلية'),
+      manual: tr('تعديل يدوي'),
+      missing: tr('ترجمة ناقصة'),
+      source: tr('نص أصلي'),
+      builtin: tr('ترجمة مدمجة'),
+    };
+    return { kinds, fields, origins };
+  }
+  function translationBadge(origin, labels) {
+    const icon = { auto: 'sparkle', manual: 'edit', source: 'daily', builtin: 'box', missing: 'alert' }[origin];
+    return `<span class="translation-badge" data-origin="${E(origin)}">${I(icon)}${E(labels.origins[origin])}</span>`;
+  }
+  function translationTitle(row, labels) {
+    if (row.kind === 'farm') return tr('اسم المزرعة');
+    const group = row.kind === 'event' ? TYPE[row.type] : labels.kinds[row.kind];
+    return row.field === 'name' && row.kind !== 'event' ? group : group + ' · ' + labels.fields[row.field];
+  }
+  function translationsPage() {
+    const { query, kind, origin } = translationView;
+    const labels = translationLabels();
+    const options = (items, selected) =>
+      Object.entries(items)
+        .map(
+          ([value, label]) =>
+            `<option value="${E(value)}" ${value === selected ? 'selected' : ''}>${E(label)}</option>`,
+        )
+        .join('');
+    const actions = btn(tr('العودة للإعدادات'), 'back-settings', '', '', 'settings');
+    return (
+      header(
+        tr('إدارة ترجمات المدخلات'),
+        tr('راجع النصوص في جميع الفترات وعدّل أي لغة دون تغيير لغة الموقع.'),
+        actions,
+      ) +
+      `<section class="panel translations">
+      <div class="translation-tools">
+        <label class="translation-search">${I('search')}
+          <input id="translation-search" class="searchbox" type="search" dir="auto" value="${E(query)}"
+              placeholder="${E(tr('بحث بالنص أو الرمز أو المرجع'))}" aria-label="${E(tr('بحث بالنص أو الرمز أو المرجع'))}">
+        </label>
+        <select class="select-top" id="translation-kind" aria-label="${tr('نوع السجل')}"><option value="">${tr('جميع السجلات')}</option>${options(labels.kinds, kind)}</select>
+        <select class="select-top" id="translation-origin" aria-label="${tr('مصدر النص')}"><option value="">${tr('جميع المصادر')}</option>${options(labels.origins, origin)}</select>
+        ${btn(tr('تحديث القائمة'), 'reload-translations', '', '', 'refresh')}
+      </div>
+      <div id="translation-results">${translationResults()}</div>
+    </section>`
+    );
+  }
+  function translationResults() {
+    const view = translationView;
+    const labels = translationLabels();
+    const needle = view.query.trim().normalize('NFC').toLocaleLowerCase(locale());
+    const rows = view.rows.filter((row) => {
+      if (view.kind && row.kind !== view.kind) return false;
+      const texts = Object.values(row.translations);
+      if (view.origin && !texts.some((text) => text.origin === view.origin)) return false;
+      return (
+        !needle ||
+        [row.key, row.date, translationTitle(row, labels), ...texts.map((text) => text.value)]
+          .join(' ')
+          .normalize('NFC')
+          .toLocaleLowerCase(locale())
+          .includes(needle)
+      );
+    });
+    const size = 15;
+    const last = Math.max(0, Math.ceil(rows.length / size) - 1);
+    view.index = Math.max(0, Math.min(view.index, last));
+    const start = size * view.index;
+    const count = rows.length
+      ? tr('عرض {first}–{last} من {total}', {
+          first: '\u2066' + F(start + 1),
+          last: F(Math.min(start + size, rows.length)) + '\u2069',
+          total: F(rows.length),
+        })
+      : tr('لا توجد نتائج');
+    const reset =
+      view.kind || view.origin || needle
+        ? btn(tr('مسح عوامل التصفية'), 'clear-translations', '', 'small ghost', 'close')
+        : '';
+    const bar = `<div class="translation-summary"><span role="status">${E(count)}</span>${reset}</div>`;
+    if (!rows.length) return bar + empty(tr('لا توجد نصوص مطابقة'), tr('جرّب كلمة أخرى أو غيّر عوامل التصفية.'));
+    const heads = translationIds.map((code) => `<th lang="${code}" scope="col">${languages[code]}</th>`).join('');
+    const body = rows
+      .slice(start, start + size)
+      .map((row) => {
+        const { kind, key, field, translations, locked } = row;
+        const title = translationTitle(row, labels);
+        const cells = translationIds
+          .map((code) => {
+            const { value, origin } = translations[code];
+            return `<td class="translation-cell">
+          <span class="translation-mobile-lang" lang="${code}">${languages[code]}</span>
+          <div class="translation-value" lang="${code}" dir="auto">${E(value || '—')}</div>
+          ${translationBadge(origin, labels)}
+        </td>`;
+          })
+          .join('');
+        return `<tr data-translation-row data-kind="${E(kind)}" data-key="${E(key)}" data-field="${E(field)}">
+        <th scope="row">${E(title)}
+          ${kind === 'farm' ? '' : `<div>${refText(key)}</div>`}
+          ${row.date ? `<time dir="ltr" class="caption">${E(row.date)}</time>` : ''}
+        </th>
+        ${cells}
+        <td class="translation-edit">${locked ? pill(tr('مقفل'), 'closed') : btn(tr('تعديل'), 'edit-translation', translationKey(row), 'small', 'edit')}</td>
+      </tr>`;
+      })
+      .join('');
+    const pages = last
+      ? `<nav class="translation-pages" aria-label="${tr('صفحات الترجمات')}">
+      <button type="button" class="btn small" data-action="translation-page" data-value="-1" ${view.index === 0 ? 'disabled' : ''}>${tr('السابق')}</button>
+      <span class="caption">${E(tr('صفحة {current} من {total}', { current: F(view.index + 1), total: F(last + 1) }))}</span>
+      <button type="button" class="btn small" data-action="translation-page" data-value="1" ${view.index === last ? 'disabled' : ''}>${tr('التالي')}</button>
+    </nav>`
+      : '';
+    return `${bar}<table class="translation-table" tabindex="-1" aria-label="${tr('إدارة ترجمات المدخلات')}">
+      <thead><tr><th scope="col">${tr('السجل والحقل')}</th>${heads}<th scope="col"><span class="screen-reader-only">${tr('تعديل')}</span></th></tr></thead>
+      <tbody>${body}</tbody>
+    </table>${pages}`;
+  }
+  function updateTranslationResults(index = 0) {
+    translationView.index = index;
+    document.getElementById('translation-results').innerHTML = translationResults();
+  }
+  function translationDialog(id, row) {
+    if (!row || row.locked) return;
+    const labels = translationLabels();
+    const limit = row.kind === 'user' ? 80 : row.field === 'unit' ? 30 : row.field === 'note' ? 500 : 160;
+    const controls = translationIds
+      .map((code) => {
+        const { origin, value } = row.translations[code];
+        const attrs = `id="translation-${code}" name="${code}" lang="${code}" dir="${code === 'ar' ? 'rtl' : 'ltr'}" maxlength="${limit}" ${value ? 'required' : ''}`;
+        const control =
+          row.field === 'note'
+            ? `<textarea ${attrs}>${E(value)}</textarea>`
+            : `<input type="text" ${attrs} value="${E(value)}">`;
+        return `<div class="field">
+        <label for="translation-${code}"><span lang="${code}">${languages[code]}</span>${translationBadge(origin, labels)}</label>
+        ${control}
+      </div>`;
+      })
+      .join('');
+    dialog(
+      tr('تعديل الترجمات'),
+      translationTitle(row, labels) + (row.kind === 'farm' ? '' : ' · ' + row.key),
+      `<form id="translation-form" data-record="${E(id)}" data-version="${E(row.version)}">
+        ${controls}
+        <p class="callout">${E(tr('عدّل لغة واحدة أو أكثر. إذا غيّرت الأصل، تتجدد الترجمات الآلية وتبقى التصحيحات اليدوية محفوظة.'))}</p>
+        <div class="form-error" role="alert"></div>
+        <div class="form-foot">
+          <button class="btn primary" type="submit">${I('check')}${tr('حفظ الترجمات')}</button>
+          ${btn(tr('رجوع'), 'close-dialog')}
+        </div>
+      </form>`,
+    );
+  }
+  function subscriptionDate(value, includeTime = false) {
+    return new Intl.DateTimeFormat(locale(), {
+      timeZone: 'Asia/Riyadh',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+      ...(includeTime ? { hour: '2-digit', minute: '2-digit' } : {}),
+    }).format(new Date(value));
+  }
+  function planName(plan) {
+    return {
+      unlimited: tr('بلا مدة محددة'),
+      monthly: tr('خطة شهرية'),
+      annual: tr('خطة سنوية'),
+      trial: tr('فترة تجريبية'),
+      custom: tr('مدة مخصصة'),
+    }[plan];
+  }
+  function subscriptionAlert() {
+    const sub = state.subscription;
+    if (!owner() || !sub?.expiring) return '';
+    const days = sub.daysRemaining;
+    const message =
+      days === 0
+        ? tr('ينتهي اشتراك المزرعة اليوم')
+        : days === 1
+          ? tr('ينتهي اشتراك المزرعة غدًا')
+          : days === 2
+            ? tr('ينتهي اشتراك المزرعة بعد يومين')
+            : tr('ينتهي اشتراك المزرعة بعد {days} أيام', { days });
+    return `<aside id="subscription-alert" class="hero-note" role="status">
+      ${I('alert')}<div><strong>${E(message)}</strong> <time datetime="${E(sub.end)}">${E(subscriptionDate(sub.end))}</time>
+      ${page !== 'subscription' && sub.renewal?.status === 'pending' ? `<span>${tr('طلب التجديد قيد المراجعة')}</span>` : ''}</div>
+      ${page === 'subscription' ? '' : btn(tr('عرض الاشتراك'), 'nav', 'subscription', 'small', 'calendar')}
+    </aside>`;
+  }
+  function renewalLabel(request) {
+    if (request.status === 'pending') return tr('طلب التجديد قيد المراجعة');
+    return request.status === 'approved' ? tr('تمت الموافقة على طلب التجديد') : tr('رُفض طلب التجديد');
+  }
+  function latestRenewal(sub, details) {
+    const request = sub?.renewal;
+    if (!request || (!details && !sub.decisionUnread)) return '';
+    const { status, reason } = request;
+    const unread = sub.decisionUnread && status !== 'pending';
+    const refusal =
+      status === 'declined' && reason
+        ? `<div class="renewal-reason"><b>${tr('سبب الرفض')}</b><p dir="auto">${E(reason)}</p></div>`
+        : '';
+    const issued = details
+      ? `<div>${tr('تاريخ الطلب')} · ${E(subscriptionDate(request.requestedAt, true))} · <bdi>${E(request.requestedBy)}</bdi></div>`
+      : '';
+    const resolved = request.resolvedAt
+      ? `<div>${tr('تاريخ القرار')} · ${E(subscriptionDate(request.resolvedAt, true))}</div>`
+      : '';
+    const duration =
+      !details && status === 'approved'
+        ? `<div>${sub.end ? tr('تاريخ الانتهاء') + ' · ' + E(subscriptionDate(sub.end)) : tr('بلا مدة محددة')}</div>`
+        : '';
+    return `<div class="renewal-history" data-renewal="${E(status)}"
+        ${unread ? `id="renewal-notification" data-decision="${E(status)}"` : ''}>
+      <div role="status" aria-atomic="true">
+        <strong>${I(status === 'pending' ? 'clock' : status === 'approved' ? 'check' : 'close')}${E(renewalLabel(request))}</strong>
+        ${refusal}${issued}${resolved}${duration}
+      </div>
+      ${unread ? btn(tr('تم الاطلاع'), 'read-renewal', String(request.id), 'small', 'check') : ''}
+    </div>`;
+  }
+  function renewalSection(sub) {
+    const request = sub.renewal;
+    const waiting = request?.status === 'pending';
+    const action =
+      !waiting && sub.end
+        ? btn(tr('طلب التجديد'), 'request-renewal', String(sub.version), 'primary', 'refresh')
+        : '';
+    let explanation;
+    if (!sub.end) explanation = tr('خطة مزرعتك مستمرة ولا تحتاج إلى طلب تجديد.');
+    else if (request?.status === 'approved')
+      explanation = tr('تظهر مدة الاشتراك الحالية أعلاه. يمكنك طلب تمديدها مرة أخرى.');
+    else if (request?.status === 'declined')
+      explanation = tr('لم يتغيّر تاريخ الانتهاء بسبب الرفض. يمكنك إرسال طلب جديد.');
+    else explanation = tr('يراجع مدير النظام الطلب. يبقى تاريخ الانتهاء الحالي ساريًا حتى اعتماد التجديد.');
+    return `<section class="panel renewal-panel">
+      <div class="renewal-controls"><div><h2>${tr('تجديد الاشتراك')}</h2>
+        <p>${E(explanation)}</p></div>${action}</div>${latestRenewal(sub, true)}
+    </section>`;
+  }
+  function renewalStatuses() {
+    return { pending: tr('قيد المراجعة'), approved: tr('مقبول'), declined: tr('مرفوض') };
+  }
+  function renewalLogRows() {
+    if (renewalLog?.invalid)
+      return `<p class="history-empty renewal-invalid" role="alert">${renewalLog.invalid === 'order' ? tr('يجب ألا يسبق تاريخ النهاية تاريخ البداية.') : tr('اختر تاريخًا صالحًا بين عامي 2000 و2099.')}</p>`;
+    if (renewalLog?.error)
+      return `<div class="history-empty" role="alert">${tr('تعذّر تحميل سجل الطلبات.')} ${btn(tr('إعادة المحاولة'), 'history-retry', '', 'small', 'refresh')}</div>`;
+    if (!renewalLog?.result) return `<p class="history-empty" role="status">${tr('جارٍ تحميل سجل الطلبات…')}</p>`;
+    const { rows, total, page: current, pageSize } = renewalLog.result;
+    if (!total)
+      return `<p class="history-empty" role="status">${renewalLog.filters.size ? tr('لا توجد طلبات تجديد تطابق التصفية.') : tr('لا توجد طلبات تجديد حتى الآن.')}</p>`;
+    const statuses = renewalStatuses();
+    const columns = [tr('تاريخ الطلب'), tr('مقدّم الطلب'), tr('حالة الطلب'), tr('تاريخ القرار'), tr('سبب الرفض')];
+    const stamp = (value) =>
+      value ? `<time datetime="${E(value)}">${E(subscriptionDate(value, true))}</time>` : '—';
+    const records = rows
+      .map((row) => {
+        const cells = [
+          stamp(row.requestedAt),
+          `<bdi class="mono">${E(row.requestedBy)}</bdi>`,
+          pill(
+            statuses[row.status],
+            row.status === 'pending' ? 'open' : row.status === 'approved' ? 'closed' : 'declined',
+          ),
+          stamp(row.resolvedAt),
+          row.reason ? `<div class="history-reason" dir="auto">${E(row.reason)}</div>` : '—',
+        ];
+        return `<tr data-request-id="${row.id}" data-status="${E(row.status)}">
+        ${cells.map((value, index) => `<td data-label="${E(columns[index])}"><div>${value}</div></td>`).join('')}
+      </tr>`;
+      })
+      .join('');
+    const pages = Math.ceil(total / pageSize);
+    const first = (current - 1) * pageSize + 1;
+    return `<div class="table-wrap"><table aria-labelledby="renewal-log-title">
+      <thead><tr>${columns.map((label) => `<th scope="col">${E(label)}</th>`).join('')}</tr></thead>
+      <tbody>${records}</tbody>
+    </table></div>
+    <div class="history-footer">
+      <span role="status">${tr('عرض {first}–{last} من {total}', { first, last: first + rows.length - 1, total })}</span>
+      ${
+        pages > 1
+          ? `<div class="actions">
+        <button type="button" class="btn small" data-action="history-prev" ${current === 1 ? 'disabled' : ''}>${tr('السابق')}</button>
+        <span>${tr('صفحة {current} من {total}', { current, total: pages })}</span>
+        <button type="button" class="btn small" data-action="history-next" ${current === pages ? 'disabled' : ''}>${tr('التالي')}</button>
+      </div>`
+          : ''
+      }
+    </div>`;
+  }
+  function renewalLogPanel() {
+    const filters = { '': tr('جميع الحالات'), ...renewalStatuses() };
+    const selected = (key) => renewalLog?.filters.get(key) ?? '';
+    const exportButton = (
+      format,
+      label,
+    ) => `<button type="button" class="btn" data-action="renewal-${format}" disabled>
+      ${I('download')}<span>${label}</span><span role="status">${tr('جارٍ التصدير…')}</span></button>`;
+    const dateField = (key, label) => `<div class="field"><label for="renewal-${key}">${label}</label>
+      <input id="renewal-${key}" type="date" min="2000-01-01" max="2099-12-31" value="${E(selected(key))}"></div>`;
+    return `<section id="owner-renewal-history" class="panel" aria-labelledby="renewal-log-title">
+      <div class="panel-header">
+        <div><h2 id="renewal-log-title">${tr('سجل طلبات التجديد')}</h2>
+          <p>${tr('الأحدث أولًا · بتوقيت الرياض')}</p></div>
+        <div class="actions renewal-exports">
+          ${exportButton('xlsx', tr('تصدير Excel'))}
+          ${exportButton('pdf', tr('تصدير PDF'))}
+        </div>
+      </div>
+      <div class="renewal-filters">
+        <div class="field"><label for="renewal-status">${tr('حالة الطلب')}</label>
+        <select id="renewal-status">
+          ${Object.entries(filters)
+            .map(
+              ([key, label]) =>
+                `<option value="${key}" ${selected('status') === key ? 'selected' : ''}>${E(label)}</option>`,
+            )
+            .join('')}
+        </select></div>
+        ${dateField('from', tr('تاريخ الطلب من'))}
+        ${dateField('to', tr('تاريخ الطلب حتى'))}
+        ${btn(tr('مسح عوامل التصفية'), 'history-clear', '', 'ghost small')}
+      </div>
+      <div id="renewal-rows" tabindex="-1">${renewalLogRows()}</div>
+    </section>`;
+  }
+  function updateRenewalControls() {
+    const panel = document.getElementById('owner-renewal-history');
+    if (!panel) return;
+    panel.querySelector('[data-action="history-clear"]').hidden =
+      !renewalLog?.filters.size && !renewalLog?.invalid;
+    for (const button of panel.querySelectorAll('.renewal-exports button')) {
+      button.disabled = !!renewalExport || !renewalLog?.result?.total;
+      button.setAttribute('aria-busy', String(button.dataset.action === renewalExport?.action));
+    }
+  }
+  async function exportRenewalLog(action) {
+    if (renewalExport || !renewalLog?.result?.total) return;
+    const controller = new AbortController();
+    renewalExport = { action, controller };
+    const options = {
+      admin: false,
+      tenant: user.tenant,
+      language,
+      params: renewalLog.filters,
+      format: action.slice('renewal-'.length),
+      signal: controller.signal,
+    };
+    updateRenewalControls();
+    try {
+      const { downloadRenewals } = await import('/renewal-export.js');
+      await downloadRenewals(options);
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      if (err.status === 401) endSession();
+      toast(err instanceof TypeError ? tr('تعذر الاتصال') : err.message, true);
+    } finally {
+      if (!controller.signal.aborted) {
+        renewalExport = null;
+        updateRenewalControls();
+      }
+    }
+  }
+  async function loadRenewalLog(number = 1, turnPage = false) {
+    if (!owner() || page !== 'subscription') return;
+    const filters = new URLSearchParams();
+    const view = { filters, number, version: state.subscription.version };
+    for (const key of ['status', 'from', 'to']) {
+      const input = document.getElementById('renewal-' + key);
+      if (input.value) filters.set(key, input.value);
+      if (!input.validity.valid) view.invalid = 'date';
+    }
+    if (!view.invalid && filters.has('from') && filters.has('to') && filters.get('from') > filters.get('to'))
+      view.invalid = 'order';
+    renewalLog = view;
+    updateRenewalControls();
+    const previous = document.getElementById('renewal-rows');
+    previous.innerHTML = renewalLogRows();
+    if (view.invalid) return;
+    try {
+      const params = new URLSearchParams(filters);
+      params.set('page', String(number));
+      view.result = await api('renewal-history?' + params);
+      view.number = view.result.page;
+    } catch {
+      view.error = true;
+    }
+    // A newer filter, decision, or session invalidates this response.
+    if (renewalLog !== view) return;
+    const target = document.getElementById('renewal-rows');
+    if (!target) return;
+    target.innerHTML = renewalLogRows();
+    updateRenewalControls();
+    if (turnPage) {
+      target.focus({ preventScroll: true });
+      document.getElementById('owner-renewal-history').scrollIntoView({ block: 'start' });
+    }
+  }
+  function subscriptionPage() {
+    const sub = state.subscription;
+    const dates = sub.end
+      ? `<dl class="subscription-dates">
+      <div><dt>${tr('تاريخ بداية الاشتراك')}</dt><dd>${E(subscriptionDate(sub.start))}</dd></div>
+      <div><dt>${tr('تاريخ الانتهاء')}</dt><dd>${E(subscriptionDate(sub.end))}</dd></div>
+      <div><dt>${tr('الأيام المتبقية')}</dt><dd class="${sub.expiring ? 'warn' : 'good'}">${sub.daysRemaining || tr('ينتهي اليوم')}</dd></div>
+    </dl>
+    <p class="caption">${tr('يشمل الاشتراك يوم الانتهاء كاملًا بتوقيت الرياض.')}</p>`
+      : `<p class="subscription-unlimited">${tr('لا يوجد تاريخ انتهاء لهذا الاشتراك.')}</p>`;
+    return `<div id="subscription-details">
+      ${header(tr('اشتراك المزرعة'), tr('رمز المزرعة') + ' · ' + sub.tenant)}
+      <section class="panel subscription-plan">
+        <div class="subscription-title">
+          <span class="metric-icon">${I('calendar')}</span>
+          <div><p>${tr('الخطة الحالية')}</p><h2>${E(planName(sub.plan))}</h2></div>
+          ${pill(tr('اشتراك سارٍ'), 'closed')}
+        </div>
+        ${dates}
+      </section>
+      ${renewalSection(sub)}
+      ${renewalLogPanel()}
+    </div>`;
+  }
+  function renewalDialog(version) {
+    const sub = state.subscription;
+    // A different owner or the administrator may have changed the term while
+    // this dialog was open. Never apply a previous confirmation to a new term.
+    if (!owner() || !sub?.end || sub.renewal?.status === 'pending' || Number(version) !== sub.version) return;
+    dialog(
+      tr('طلب تجديد الاشتراك'),
+      tr('رمز المزرعة') + ' · ' + sub.tenant,
+      `<form id="renewal-form" data-version="${sub.version}">
+        ${list([
+          [tr('الخطة الحالية'), E(planName(sub.plan))],
+          [tr('تاريخ الانتهاء'), E(subscriptionDate(sub.end))],
+        ])}
+        <p class="callout">${tr('سيصل طلب تجديد اشتراك هذه المزرعة إلى مدير النظام لمراجعته. هذا الطلب فعلي حتى في وضع التدريب.')}</p>
+        <div class="form-error" role="alert"></div>
+        <div class="form-foot"><button type="submit" class="btn primary">${I('check')}${tr('إرسال الطلب')}</button>
+        ${btn(tr('رجوع'), 'close-dialog')}</div>
+      </form>`,
+    );
+  }
+  function settings() {
+    if (translationView && finance()) return translationsPage();
+    let body = header(
+      tr('الإعدادات'),
+      tr('تعريف المزرعة والحظائر والأصناف والمستخدمين والنسخ الاحتياطية'),
+      (owner() ? btn(tr('اشتراك المزرعة'), 'nav', 'subscription', '', 'calendar') : '') +
+        (finance() ? btn(tr('إدارة ترجمات المدخلات'), 'translations', '', 'primary', 'languages') : ''),
+    );
+    if (finance()) {
+      body += panel(
+        tr('بيانات المزرعة'),
+        tr('حدد تاريخ بداية السجلات قبل إضافة أول حركة.'),
+        owner()
+          ? `<form id="settings-form" class="form-grid">${field({ name: 'name', label: tr('اسم المزرعة') + ' · ' + languages[language], value: state.name, help: [originLabel(state.nameOrigin), state.nameOrigin ? translationHint() : tr('تُترجم النصوص تلقائيًا إلى اللغتين الأخريين عند الحفظ.')].filter(Boolean).join(' · ') })}${field({ name: 'start', label: tr('تاريخ بداية التسجيل'), type: 'date', value: state.start })}<div class="field full"><div class="actions"><button type="submit" class="btn primary">${tr('حفظ الإعدادات')}</button></div><div class="form-error"></div></div></form>`
+          : list([
+              [tr('اسم المزرعة'), E(state.name)],
+              [tr('بداية التسجيل'), refText(state.start)],
+            ]),
+      );
+      const defs = [
+        ['barn', tr('الحظائر'), state.barns],
+        ['item', tr('الأصناف'), state.items],
+        ['location', tr('المستودعات والصوامع'), state.locations],
+      ];
+      const cards = (kind, rows) =>
+        rows.length
+          ? rows
+              .map(
+                (x) => `<div class="step-card">
+            <span class="step-no">${I(kind === 'barn' ? 'barn' : 'box')}</span>
+            <div><b dir="auto">${E(x.name)}</b><span class="caption">${refText(x.code)}${x.unit ? ' · ' + E(x.unit) : ''}</span></div>
+            ${editTextButton(kind, x.code)}
+          </div>`,
+              )
+              .join('')
+          : empty(tr('لا توجد تعريفات'), tr('أضف تعريفًا أولًا.'));
+      body += `<div class="master-grid">${defs.map(([k, l, rs]) => panel(l, tr('رموز ثابتة'), cards(k, rs), btn(tr('إضافة'), 'master', k, 'small', 'plus'))).join('')}</div>`;
+      body += panel(
+        tr('البدء بمزرعة قائمة'),
+        tr('أدخل الأرصدة في تاريخ البداية، دون تكرار تاريخها السابق.'),
+        `<div class="actions">${['open_cash', 'open_stock', 'open_asset', 'open_flock', 'open_egg', 'open_due'].map((t) => eventBtn(t)).join('')}</div><div class="callout">${tr('يُقابل الرصيد الافتتاحي في حساب حقوق ملكية افتتاحية. للقطيع المنتج أدخل التكلفة الأصلية والمجمع والمتبقي ومدة الإنتاج الباقية. للأصول أدخل التكلفة والمجمع والعمر المتبقي.')}</div>`,
+      );
+    }
+    if (owner())
+      body += panel(
+        tr('المستخدمون والصلاحيات'),
+        tr('حساب مستقل لكل مسؤول؛ لا تظهر الأرقام المالية للعامل أو أمين المخزن.'),
+        table(
+          [tr('المستخدم'), tr('الاسم'), tr('الصلاحية'), tr('اللغة المفضلة'), tr('الحالة'), ''],
+          users.map((u) => [
+            refText(u.username),
+            `<div class="actions"><bdi>${E(u.name)}</bdi>${editTextButton('user', u.username)}</div>`,
+            E(ROLE[u.role]),
+            userLanguagePicker(u),
+            pill(u.active ? tr('نشط') : tr('معطل'), u.active ? 'closed' : 'neutral'),
+            u.username !== user.username
+              ? btn(
+                  u.active ? tr('تعطيل') : tr('تفعيل'),
+                  'user-status',
+                  u.username + '|' + (u.active ? 'no' : 'yes'),
+                  'small',
+                )
+              : '—',
+          ]),
+        ),
+        btn(tr('إضافة مستخدم'), 'add-user', '', 'primary', 'plus'),
+      );
+    body += panel(
+      tr('الحساب والنسخ الاحتياطي'),
+      user.name + ' · ' + ROLE[user.role],
+      `<div id="account-email">
+        <div><strong>${tr('البريد الإلكتروني')}</strong>
+          <p>${user.email ? `<bdi dir="ltr">${E(user.email)}</bdi>` : emailPurpose()}</p></div>
+        ${btn(user.email ? tr('تعديل البريد الإلكتروني') : tr('إضافة بريد إلكتروني'), 'email', '', 'small', 'mail')}
+      </div>
+      <div class="actions">${btn(tr('تغيير كلمة المرور'), 'password', '', '', 'user')}${owner() ? btn(tr('تصدير بيانات هذه المزرعة JSON'), 'backup', '', '', 'download') : ''}${btn(tr('تسجيل الخروج'), 'logout', '', '', 'logout')}</div><div class="callout">${owner() ? tr('يشمل التصدير سجلات المزرعة في وضع العمل الحالي. احتفظ بالملف في مكان آمن.') : tr('تُطبق الصلاحيات عند الخادم، وليس فقط بإخفاء الشاشات.')}</div>`,
+      `<span class="caption">${tr('رمز المزرعة')} · <bdi class="tenant-name" dir="ltr">${E(user.tenant)}</bdi></span>`,
+    );
+    return body;
+  }
+  function field(f) {
+    const {
+      name,
+      label,
+      type = 'text',
+      value = '',
+      options,
+      required = true,
+      help,
+      full = false,
+      autocomplete,
+      step,
+      min,
+      readOnly = false,
+    } = f;
+    const id = f.id || 'f-' + name;
+    const common = `id="${E(id)}" name="${E(name)}" ${required ? 'required' : ''} ${autocomplete ? `autocomplete="${E(autocomplete)}"` : ''} ${readOnly ? 'readonly' : ''}`;
+    let input;
+    if (options) {
+      input = `<select ${common}><option value="">${E(f.emptyLabel ?? tr('— اختر —'))}</option>${options.map(([v, l]) => `<option value="${E(v)}" ${String(v) === String(value) ? 'selected' : ''}>${E(l)}</option>`).join('')}</select>`;
+    } else if (type === 'textarea') {
+      input = `<textarea ${common} dir="auto" maxlength="500">${E(value)}</textarea>`;
+    } else {
+      input = `<input ${common} type="${E(type)}" value="${E(value)}" ${step ? `step="${E(step)}"` : ''} ${min !== undefined ? `min="${E(min)}"` : ''} ${type === 'text' ? `dir="auto" maxlength="${f.maxLength || 160}"` : ''} ${type === 'email' ? 'dir="ltr" maxlength="254"' : ''} ${f.inputMode ? `inputmode="${E(f.inputMode)}"` : ''}>`;
+    }
+    return `<div class="field ${full ? 'full' : ''}"><label for="${E(id)}">${E(label)}${required ? ' *' : ''}</label>${input}${help ? `<small>${E(help)}</small>` : ''}</div>`;
+  }
+  const tf = (name, label, value = '', required = true, help = '') => ({ name, label, value, required, help });
+  const nf = (name, label, value = '', step = '0.01', min = 0, help = '') => ({
+    name,
+    label,
+    type: 'number',
+    value,
+    step,
+    min,
+    help,
+  });
+  const sf = (name, label, options, value = '', required = true, help = '') => ({
+    name,
+    label,
+    options,
+    value,
+    required,
+    help,
+  });
+  const df = (name, label, value = '', required = true) => ({ name, label, type: 'date', value, required });
+  const flag = (name, label, value = 'no') =>
+    sf(
+      name,
+      label,
+      [
+        ['no', tr('لا')],
+        ['yes', tr('نعم')],
+      ],
+      value,
+    );
+  const noteField = (required = false) => ({
+    name: 'note',
+    label: tr('ملاحظة / سبب الحركة'),
+    type: 'textarea',
+    required,
+    full: true,
+  });
+  function defaultDate(t) {
+    let d = month === today().slice(0, 7) ? today() : endMonth(month);
+    if (t.startsWith('open_')) return state.start;
+    if (
+      t === 'daily' &&
+      mode === 'demo' &&
+      periodRows(state.dailyRecords).length >= Number(endMonth(month).slice(8)) &&
+      state.flocks.length === 1
+    )
+      d = nextDay(endMonth(month));
+    if (state.closedThrough && d <= state.closedThrough) d = nextDay(state.closedThrough);
+    return d;
+  }
+  function newRef(t) {
+    return (
+      t.toUpperCase().slice(0, 7) +
+      '-' +
+      (globalThis.crypto?.randomUUID?.().slice(0, 8).toUpperCase() ?? String(Date.now()).slice(-8))
+    );
+  }
+  function eventFields(t, preset = {}) {
+    const barnOpts = state.barns.map((x) => [x.code, x.code + ' · ' + x.name]),
+      locOpts = state.locations.map((x) => [x.code, x.name]),
+      itemOpts = state.items.map((x) => [x.code, x.code + ' · ' + x.name + ' (' + x.unit + ')']),
+      active = state.flocks.filter((f) => !f.disposed),
+      fo = (fs) =>
+        fs.map((f) => [f.code, f.code + ' · ' + barnName(f.barn) + (f.disposed ? ' ' + tr('(مستبعد)') : '')]),
+      flockOpts = fo(state.flocks),
+      activeOpts = fo(active),
+      raising = fo(active.filter((f) => !f.ready)),
+      producing = fo(active.filter((f) => f.ready)),
+      pendingAssets = (state.assets ?? []).filter((a) => !a.ready).map((a) => [a.code, a.code + ' · ' + a.name]);
+    const choose = (opts) => (opts.length === 1 ? opts[0][0] : '');
+    const loc = () =>
+      sf(
+        'location',
+        tr('المستودع / الصومعة'),
+        locOpts,
+        locOpts.find((x) => x[0] === 'MAIN') ? 'MAIN' : choose(locOpts),
+      );
+    const item = () => sf('item', tr('الصنف'), itemOpts, choose(itemOpts));
+    const fl = (opts = activeOpts, required = true) => sf('flock', tr('القطيع'), opts, choose(opts), required);
+    // Suggest a code only in the editor. No flock, balances or transactions
+    // are created until the user supplies the actual figures and saves.
+    const firstFlock = (t === 'flock' || t === 'open_flock') && !state.flocks.length;
+    const barn = () =>
+      sf(
+        'barn',
+        tr('الحظيرة'),
+        barnOpts,
+        firstFlock && barnOpts.some(([code]) => code === 'H01') ? 'H01' : choose(barnOpts),
+      );
+    const flockCode = () => tf('code', tr('رمز القطيع'), firstFlock ? 'F01' : '');
+    const amount = (label = tr('المبلغ (ريال)'), value = '') => nf('amount', label, value);
+    const qty = (label = tr('الكمية'), value = '', step = '0.001') => nf('qty', label, value, step);
+    const price = (label = tr('سعر الوحدة (ريال)'), value = '') => nf('price', label, value, '0.0001');
+    const party = (label = tr('اسم المورد / المستحق'), required = true) =>
+      tf('party', label, '', required, tr('استخدم الاسم نفسه للطرف.'));
+    const cat = () =>
+      sf(
+        'category',
+        tr('نوع الأصل'),
+        [
+          ['land', tr('أرض')],
+          ['building', tr('حظيرة / مبنى')],
+          ['equipment', tr('معدات')],
+        ],
+        'building',
+      );
+    let fields = [
+        df('date', tr('تاريخ الحركة'), defaultDate(t)),
+        tf('ref', tr('رقم المستند'), newRef(t), true, tr('يمكن استبداله برقم الفاتورة الفعلي؛ لا تكرر المرجع.')),
+      ],
+      specific = [],
+      help = tr('تُحفظ الحركة وتُنشأ آثارها المحاسبية آليًا. لا تسجّلها مرة ثانية.');
+    switch (t) {
+      case 'capital':
+        specific = [amount()];
+        help = tr('التمويل يزيد النقدية ورأس المال وليس الإيراد.');
+        break;
+      case 'draw':
+        specific = [amount()];
+        help = tr('المسحوبات تخفض حقوق المالك والنقدية، ولا تدخل تكلفة البيض.');
+        break;
+      case 'asset':
+        specific = [
+          tf('code', tr('رمز الأصل')),
+          tf('name', tr('اسم الأصل')),
+          cat(),
+          barn(),
+          party(),
+          amount(tr('تكلفة الفاتورة (ريال)')),
+          nf('residual', tr('القيمة المتبقية'), '0'),
+          nf('lifeMonths', tr('العمر المتوقع بالشهور'), '240', '1', 0, tr('للأرض: صفر، والمتبقي يساوي التكلفة.')),
+          flag('readyNow', tr('هل الأصل جاهز الآن؟'), 'yes'),
+        ];
+        help = tr('للإنشاء المستمر اختر «لا»، ثم أضف المستخلصات واعتمد الجاهزية لاحقًا.');
+        break;
+      case 'asset_add':
+        specific = [
+          sf('asset', tr('الأصل تحت التنفيذ'), pendingAssets, choose(pendingAssets)),
+          party(),
+          amount(tr('تكلفة المستخلص')),
+        ];
+        break;
+      case 'asset_ready':
+        specific = [sf('asset', tr('الأصل تحت التنفيذ'), pendingAssets, choose(pendingAssets))];
+        help = tr('ينقل رصيد الإنشاء إلى الأصل ويبدأ الإهلاك من الجاهزية.');
+        break;
+      case 'open_asset':
+        specific = [
+          tf('code', tr('رمز الأصل')),
+          tf('name', tr('اسم الأصل')),
+          cat(),
+          barn(),
+          amount(tr('التكلفة الأصلية')),
+          nf('accumulated', tr('مجمع الإهلاك حتى الافتتاح'), '0'),
+          nf('residual', tr('القيمة المتبقية'), '0'),
+          nf(
+            'lifeMonths',
+            tr('العمر المتبقي بالشهور'),
+            '120',
+            '1',
+            0,
+            tr('الأرض: العمر والمجمع صفر والمتبقي كامل التكلفة.'),
+          ),
+        ];
+        help = tr('أصل جاهز عند الافتتاح؛ يحسب الإهلاك المستقبلي من الصافي ناقص المتبقي.');
+        break;
+      case 'flock':
+        specific = [
+          flockCode(),
+          barn(),
+          nf('count', tr('عدد الصيصان'), '', '1', 1),
+          price(tr('سعر الصوص')),
+          nf('freight', tr('النقل المباشر'), '0'),
+          party(),
+        ];
+        help = tr('الشراء والنقل بداية تكلفة التربية، والسداد حركة مستقلة.');
+        break;
+      case 'ready':
+        specific = [
+          fl(raising),
+          df('lastDay', tr('آخر يوم إنتاج مقدر')),
+          nf('residual', tr('قيمة بيع القطيع المقدرة'), '0'),
+        ];
+        help = tr('ينقل تكلفة التهيئة حتى اليوم السابق، ويبدأ تحميلها على الإنتاج.');
+        break;
+      case 'open_flock':
+        specific = [
+          flockCode(),
+          barn(),
+          nf('count', tr('عدد الطيور عند الافتتاح'), '', '1', 1),
+          amount(tr('تكلفة القطيع الأصلية / المجمعة')),
+          flag('producing', tr('هل القطيع منتج؟'), 'yes'),
+          nf('accumulated', tr('مجمع التحميل حتى الافتتاح'), '0'),
+          nf('residual', tr('قيمة الاستبعاد المقدرة'), '0'),
+          df('lastDay', tr('آخر يوم إنتاج مقدر (للمنتج فقط)'), '', false),
+        ];
+        help = tr(
+          'لقطيع التربية اترك المجمع والمتبقي صفرًا. للمنتج أدخل التكلفة والمجمع وموعد نهاية الإنتاج الباقي.',
+        );
+        break;
+      case 'mortality':
+        specific = [fl(raising), nf('count', tr('عدد النافق'), '', '1', 1)];
+        help = tr('للنفوق المعتاد أثناء التربية. نفوق الإنتاج يُسجل في اليومية.');
+        break;
+      case 'dispose':
+        specific = [fl(producing), party(tr('اسم مشتري القطيع (إن وجد)'), false), amount(tr('حصيلة البيع'), '0')];
+        help = tr('استبعاد كامل القطيع بعد نهاية اليوم؛ يبقى البيض المخزن قابلًا للبيع.');
+        break;
+      case 'daily':
+        specific = [
+          fl(producing),
+          nf('collected', tr('البيض المجمع'), '', '1'),
+          nf('rejected', tr('المرفوض عند الجمع'), '0', '1'),
+          nf('dead', tr('النفوق المعتاد خلال اليوم'), '0', '1'),
+          nf('waste', tr('تالف بعد دخول المخزون'), '0', '1'),
+        ];
+        help = tr(
+          'الصالح = المجمع ناقص المرفوض. النفوق يظهر في بداية اليوم التالي. اليومية لا تخصم العلف؛ سجل الاستهلاك الفعلي مستقلًا.',
+        );
+        break;
+      case 'purchase':
+        specific = [item(), loc(), qty(), price(), nf('freight', tr('نقل مباشر للمواد'), '0'), party()];
+        help = tr('يزيد المخزون ويحسب المتوسط المتحرك ويثبت المستحق على المورد.');
+        break;
+      case 'consume':
+        specific = [fl(), item(), loc(), qty(tr('المستهلك فعليًا'))];
+        help = tr(
+          'تدخل الكمية في تكلفة التربية أو الإنتاج حسب التاريخ. إذا كانت صفرًا، اكتب السبب. لا يتغير عدد البيض.',
+        );
+        break;
+      case 'transfer':
+        specific = [item(), loc(), sf('to', tr('الموقع المستلم'), locOpts), qty()];
+        help = tr('النقل بين المواقع لا ينشئ مصروفًا.');
+        break;
+      case 'waste':
+        specific = [item(), loc(), qty(tr('التالف'))];
+        help = tr('تلف المواد خسارة مستقلة، لا يُسجل أيضًا كاستهلاك.');
+        break;
+      case 'adjust':
+        specific = [
+          item(),
+          loc(),
+          qty(tr('الكمية الفعلية بعد الجرد')),
+          price(tr('تكلفة الوحدة عند زيادة من رصيد صفر'), '0'),
+        ];
+        help = tr('يُسجل الفرق عن الرصيد الدفتري. عند الزيادة من رصيد صفر يلزم سعر موثق.');
+        break;
+      case 'open_stock':
+        specific = [item(), loc(), qty(tr('كمية الافتتاح')), amount(tr('قيمة المخزون الافتتاحي'))];
+        help = tr('لا يعد الرصيد الافتتاحي شراءً جديدًا.');
+        break;
+      case 'open_egg':
+        specific = [fl(producing), qty(tr('عدد البيض الافتتاحي'), '', '1'), amount(tr('قيمة البيض الافتتاحي'))];
+        help = tr('مخزون موجود قبل بداية التسجيل، وليس إنتاجًا جديدًا.');
+        break;
+      case 'egg_waste':
+        specific = [fl(flockOpts), qty(tr('عدد البيض التالف'), '', '1')];
+        help = tr('للتلف بعد التخزين، ولا تكرر التلف المسجل في اليومية.');
+        break;
+      case 'expense':
+        specific = [
+          tf('category', tr('بند المصروف')),
+          party(),
+          fl(flockOpts, false),
+          flag('admin', tr('هل المصروف إداري / توزيع؟')),
+          flag('wages', tr('هل المبلغ أجور مستحقة؟')),
+          amount(),
+        ];
+        help = tr('حدد القطيع للتكاليف المباشرة. للإدارة المشتركة اختر نعم واترك القطيع فارغًا.');
+        break;
+      case 'sale':
+        specific = [
+          fl(flockOpts),
+          party(tr('اسم العميل')),
+          sf(
+            'product',
+            tr('المنتج'),
+            [
+              ['eggs', tr('بيض')],
+              ['manure', tr('سماد')],
+            ],
+            'eggs',
+          ),
+          qty(tr('عدد الأطباق / العبوات / الدفعات'), '', '1'),
+          price(tr('سعر البيع للوحدة')),
+          nf(
+            'pack',
+            tr('عدد البيض في الوحدة'),
+            '30',
+            '1',
+            1,
+            tr('للبيع بالبيضة اختر 1؛ للسماد يتجاهل النظام الحقل.'),
+          ),
+        ];
+        help = tr('تثبت الفاتورة الإيراد والذمة، وتخرج كمية البيض. التقييم المالي دوري عند الإقفال.');
+        break;
+      case 'receive':
+      case 'pay': {
+        const opts = (state.invoices ?? [])
+          .filter((i) => i.side === (t === 'pay' ? 'ap' : 'ar') && i.balance > 0)
+          .map((i) => [
+            i.ref,
+            i.ref + ' · ' + i.party + ' ' + tr('· باقي') + ' ' + F(i.balance / 100, 2) + ' ' + tr('ريال'),
+          ]);
+        specific = [sf('invoice', tr('الفاتورة المستحقة'), opts, choose(opts)), amount()];
+        help = tr('القبض أو السداد يخفض الذمة فقط، ويمكن أن يكون جزئيًا.');
+        break;
+      }
+      case 'open_cash':
+        specific = [amount(tr('إجمالي البنك والصندوق عند الافتتاح'))];
+        help = tr('يقابل النقد الموجود حقوق ملكية افتتاحية.');
+        break;
+      case 'open_due':
+        specific = [
+          party(tr('العميل / المورد / المستحق')),
+          sf(
+            'direction',
+            tr('نوع الذمة'),
+            [
+              ['ar', tr('عميل')],
+              ['ap', tr('مورد')],
+              ['wages', tr('أجور مستحقة')],
+            ],
+            'ar',
+          ),
+          amount(tr('الرصيد المتبقي الافتتاحي')),
+        ];
+        help = tr('اربط السداد أو القبض اللاحق بمرجع الفاتورة الافتتاحية.');
+        break;
+    }
+    fields = [
+      ...fields,
+      ...specific,
+      noteField(['mortality', 'dispose', 'waste', 'adjust', 'egg_waste'].includes(t)),
+    ].map((f) => (Object.hasOwn(preset, f.name) ? { ...f, value: preset[f.name] } : f));
+    return { fields, help };
+  }
+  const dialogRenderers = {
+    'edit-translation': translationDialog,
+    'request-renewal': renewalDialog,
+    event: eventDialog,
+    master: masterDialog,
+    'edit-text': editTextDialog,
+    void: voidDialog,
+    detail: detailDialog,
+    email: () => {
+      dialog(
+        user.email ? tr('تعديل البريد الإلكتروني') : tr('إضافة بريد إلكتروني'),
+        emailPurpose(),
+        formHTML('email-form', [
+          { ...emailField(), value: user.email ?? '' },
+          {
+            name: 'current',
+            label: tr('كلمة المرور الحالية'),
+            type: 'password',
+            autocomplete: 'current-password',
+            full: true,
+          },
+        ]),
+      );
+    },
+    password: () => {
+      dialog(
+        tr('تغيير كلمة المرور'),
+        tr('تُنهى الجلسات القديمة بعد التغيير.'),
+        formHTML('password-form', [
+          {
+            name: 'current',
+            label: tr('كلمة المرور الحالية'),
+            type: 'password',
+            autocomplete: 'current-password',
+          },
+          {
+            name: 'password',
+            label: tr('كلمة المرور الجديدة (10 أحرف على الأقل)'),
+            type: 'password',
+            autocomplete: 'new-password',
+          },
+        ]),
+      );
+    },
+    'add-user': () => {
+      dialog(
+        tr('إضافة مستخدم'),
+        entryLanguage() + ' · ' + tr('تطبق الصلاحيات على الخادم.'),
+        formHTML('user-form', [
+          { ...tf('name', tr('الاسم')), maxLength: 80 },
+          tf('username', tr('اسم المستخدم (لاتيني)')),
+          {
+            name: 'password',
+            label: tr('كلمة المرور (10 أحرف على الأقل)'),
+            type: 'password',
+            autocomplete: 'new-password',
+          },
+          sf('role', tr('الصلاحية'), Object.entries(ROLE), 'worker'),
+          {
+            ...sf('language', tr('اللغة المفضلة'), Object.entries(languages), '', false),
+            emptyLabel: tr('يختارها المستخدم عند أول دخول'),
+            full: true,
+          },
+        ]),
+      );
+    },
+    reopen: () => {
+      dialog(
+        tr('إعادة فتح آخر شهر'),
+        tr('هذا الإجراء للمالك فقط ويظهر في سجل التدقيق.'),
+        formHTML('reopen-form', [
+          { name: 'reason', label: tr('سبب إعادة فتح الفترة'), type: 'textarea', full: true },
+        ]),
+      );
+    },
+  };
+  function openDialog(kind, value, preset) {
+    const element = document.getElementById('dialog');
+    element.reopen = () => openDialog(kind, value, preset);
+    dialogRenderers[kind](value, preset);
+  }
+  function dialog(title, subtitle, form) {
+    const d = document.getElementById('dialog');
+    if (!d) return;
+    d.innerHTML = `<div class="dialog-head"><div><h2>${E(title)}</h2>${subtitle ? `<p class="caption">${E(subtitle)}</p>` : ''}</div><button type="button" class="btn icon-only ghost" aria-label="${tr('إغلاق')}" data-action="close-dialog">${I('close')}</button></div><div class="dialog-body">${form}</div>`;
+    d.showModal();
+  }
+  function formHTML(id, fields, extra = '', attrs = '') {
+    const translate = ['master-form', 'event-form', 'user-form'].includes(id);
+    const hint = translate
+      ? `<p class="caption">${tr('تُترجم النصوص تلقائيًا إلى اللغتين الأخريين عند الحفظ.')}</p>`
+      : '';
+    return `<form id="${E(id)}" ${attrs}><div class="form-grid">${fields.map(field).join('')}</div>${extra}${hint}<div class="form-error" role="alert"></div><div class="form-foot"><button type="submit" class="btn primary">${I('check')} ${tr('حفظ واعتماد')}</button><button type="button" class="btn" data-action="close-dialog">${tr('رجوع')}</button></div></form>`;
+  }
+  function eventDialog(t, preset = {}) {
+    if (!eventTypes().includes(t)) return;
+    const { fields, help } = eventFields(t, preset);
+    dialog(
+      TYPE[t],
+      entryLanguage() +
+        ' · ' +
+        (mode === 'demo' ? tr('وضع التدريب — لا يؤثر على سجلات المزرعة الفعلية') : tr('بيانات المزرعة الفعلية')),
+      formHTML(
+        'event-form',
+        fields,
+        `<div class="callout">${E(help)}</div>${t === 'daily' ? '<div id="daily-preview" class="mini-grid"></div>' : ''}`,
+        `data-type="${E(t)}"`,
+      ),
+    );
+    if (t === 'daily') dailyPreview();
+  }
+  function dailyPreview() {
+    const f = document.getElementById('event-form'),
+      x = document.getElementById('daily-preview');
+    if (!f || !x) return;
+    const v = Object.fromEntries(new FormData(f)),
+      c = Number(v.collected),
+      r = Number(v.rejected);
+    x.innerHTML = `<div class="mini"><span class="caption">${tr('البيض الصالح')}</span><strong>${v.collected !== '' && c >= r ? N(c - r) : '—'}</strong><span class="caption">${tr('بيضة للمخزون')}</span></div>`;
+  }
+  function masterDialog(k) {
+    const titles = { barn: tr('تعريف حظيرة'), item: tr('تعريف صنف'), location: tr('تعريف مستودع / صومعة') };
+    const suggestedCode = k === 'barn' && !state.barns.length ? 'H01' : '';
+    const fs = [tf('code', tr('الرمز'), suggestedCode), tf('name', tr('الاسم'))];
+    if (k === 'item')
+      fs.push(sf('group', tr('المجموعة'), Object.entries(GROUP), 'feed'), {
+        ...tf('unit', tr('وحدة القياس'), tr('كجم')),
+        maxLength: 30,
+      });
+    dialog(
+      titles[k],
+      entryLanguage() + ' · ' + tr('استخدم رمزًا ثابتًا لا يعاد استخدامه.'),
+      formHTML('master-form', fs, '', `data-kind="${E(k)}"`),
+    );
+  }
+  const editTextButton = (kind, key) => btn(tr('تعديل النص'), 'edit-text', JSON.stringify([kind, key]), 'small');
+  function eventTextFields(event) {
+    const fields = ['name', 'party'];
+    if (event.type === 'expense') fields.push('category');
+    fields.push('note');
+    return fields.filter((field) => event[field]);
+  }
+  function editTextDialog(value) {
+    const [kind, key] = JSON.parse(value);
+    const collections = {
+      barn: state.barns,
+      item: state.items,
+      location: state.locations,
+      user: users,
+      event: state.events,
+    };
+    const keyField = kind === 'user' ? 'username' : kind === 'event' ? 'ref' : 'code';
+    const record = collections[kind].find((row) => row[keyField] === key);
+    if (!record || (kind === 'event' && record.date <= state.closedThrough)) return;
+    const names = kind === 'event' ? eventTextFields(record) : ['name'];
+    if (kind === 'item' && record.unit !== tr('كجم')) names.push('unit');
+    if (!names.length) return;
+    const labels = {
+      name: tr('الاسم'),
+      unit: tr('وحدة القياس'),
+      party: tr('الطرف'),
+      category: tr('بند المصروف'),
+      note: tr('ملاحظة'),
+    };
+    const fields = names.map((name) => ({
+      ...tf(name, labels[name], record[name]),
+      id: 'text-' + name,
+      type: name === 'note' ? 'textarea' : 'text',
+      help: originLabel(kind === 'user' ? record.nameOrigin : record.textOrigins?.[name]),
+      maxLength: kind === 'user' ? 80 : name === 'unit' ? 30 : 160,
+      full: names.length === 1 || name === 'note',
+    }));
+    dialog(
+      tr('تعديل النص') + ' · ' + key,
+      entryLanguage(),
+      formHTML(
+        'input-text-form',
+        fields,
+        `<div class="callout">${E(translationHint())}</div>`,
+        `data-kind="${E(kind)}" data-key="${E(key)}"`,
+      ),
+    );
+  }
+  function voidDialog(ref) {
+    dialog(
+      tr('إلغاء مستند') + ' ' + ref,
+      tr('يُحتفظ بالمستند الملغى في قاعدة البيانات.'),
+      formHTML(
+        'void-form',
+        [
+          { name: 'ref', label: tr('المرجع'), value: ref, readOnly: true },
+          { name: 'reason', label: tr('سبب الإلغاء'), type: 'textarea', full: true },
+        ],
+        `<div class="callout warning">${tr('سيعاد الحساب. يُمنع الإلغاء إن أدى إلى رصيد غير صحيح أو كسر ارتباط بمستند آخر.')}</div>`,
+      ),
+    );
+  }
+  function detailValue(event, key, value) {
+    if (key === 'type') return TYPE[value];
+    if (['admin', 'wages', 'readyNow', 'producing'].includes(key)) return value === 'yes' ? tr('نعم') : tr('لا');
+    if (key === 'product') return value === 'eggs' ? tr('بيض') : tr('سماد');
+    if (key === 'direction') return { ar: tr('عميل'), ap: tr('مورد'), wages: tr('أجور مستحقة') }[value];
+    if (key === 'category' && event.type !== 'expense')
+      return { land: tr('أرض'), building: tr('حظيرة / مبنى'), equipment: tr('معدات') }[value] ?? value;
+    return value;
+  }
+  function detailDialog(ref) {
+    const e = state.events.find((e) => e.ref === ref),
+      r = state.records.find((r) => r.ref === ref);
+    if (!e || !r) return;
+    const labels = {
+      type: tr('نوع الحركة'),
+      date: tr('التاريخ'),
+      ref: tr('المرجع'),
+      note: tr('ملاحظة'),
+      code: tr('الرمز'),
+      name: tr('الاسم'),
+      barn: tr('الحظيرة'),
+      amount: tr('المبلغ'),
+      price: tr('سعر الوحدة'),
+      qty: tr('الكمية'),
+      freight: tr('النقل'),
+      item: tr('الصنف'),
+      location: tr('الموقع'),
+      flock: tr('القطيع'),
+      party: tr('الطرف'),
+      invoice: tr('الفاتورة'),
+      pack: tr('حجم العبوة'),
+      count: tr('العدد'),
+      created: tr('وقت الحفظ'),
+      author: tr('المستخدم'),
+      residual: tr('المتبقي'),
+      lifeMonths: tr('العمر بالشهور'),
+      lastDay: tr('آخر يوم إنتاج'),
+      collected: tr('البيض المجمع'),
+      rejected: tr('المرفوض'),
+      waste: tr('التالف'),
+      dead: tr('النفوق'),
+      category: tr('الفئة'),
+      admin: tr('إداري'),
+      wages: tr('أجور'),
+      readyNow: tr('جاهز'),
+      product: tr('المنتج'),
+      to: tr('الموقع المستلم'),
+      accumulated: tr('المجمع'),
+      producing: tr('منتج'),
+      direction: tr('نوع الذمة'),
+    };
+    const lines = state.journal
+      .filter((j) => j.ref === ref)
+      .flatMap((j) => j.lines.map((l) => [E(state.accounts[l.account][0]), M(l.debit), M(l.credit)]));
+    dialog(
+      tr('تفاصيل المستند'),
+      tr('المعلومات الأصلية والقيود المباشرة.'),
+      `<div class="detail-list">${Object.entries(e)
+        .filter(([k]) => labels[k])
+        .map(([k, v]) => `<div><span>${E(labels[k])}</span><strong>${E(detailValue(e, k, v))}</strong></div>`)
+        .join(
+          '',
+        )}<div><span>${tr('القيمة المحاسبية للحركة')}</span><strong>${SR(r.value)}</strong></div></div>${lines.length ? `<div style="margin-top:15px">${table([tr('الحساب'), tr('مدين'), tr('دائن')], lines, { compact: true })}</div>` : `<p class="callout">${tr('حركة كمية أو إجراء؛ قد تظهر قيمتها في قيود الإقفال.')}</p>`}`,
+    );
+  }
+  function download(name, content, type) {
+    const a = document.createElement('a'),
+      url = URL.createObjectURL(new Blob([content], { type }));
+    a.href = url;
+    a.download = name;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  function csvCell(v) {
+    if (v === null || v === undefined) return '""';
+    const s = typeof v === 'number' ? String(v) : /^[=+\-@\t\r]/.test(String(v)) ? "'" + String(v) : String(v);
+    return '"' + s.replaceAll('"', '""') + '"';
+  }
+  function csv(name, heads, rows) {
+    download(
+      'bayyad-' + user.tenant + '-' + mode + '-' + month + '-' + name + '.csv',
+      '\ufeff' + [heads, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n'),
+      'text/csv;charset=utf-8',
+    );
+  }
+  function exportData(which) {
+    const r = state.report,
+      rows = selectedRows();
+    switch (which) {
+      case 'daily':
+        return csv(
+          which,
+          [
+            tr('التاريخ'),
+            tr('القطيع'),
+            tr('بداية الطيور'),
+            tr('البيض المجمع'),
+            tr('المرفوض'),
+            tr('الصالح'),
+            tr('النفوق'),
+            tr('تالف المخزون'),
+            tr('نهاية الطيور'),
+          ],
+          periodRows(state.dailyRecords).map((x) => [
+            x.date,
+            x.flock,
+            x.birds,
+            x.collected,
+            x.rejected,
+            x.good,
+            x.dead,
+            x.waste,
+            x.endBirds,
+          ]),
+        );
+      case 'inventory':
+        return csv(
+          which,
+          [tr('الرمز'), tr('الصنف'), tr('الوحدة'), tr('الكمية'), tr('القيمة')],
+          state.inventory.map((i) => [i.code, i.name, i.unit, i.qty / 1000, i.value / 100]),
+        );
+      case 'cost':
+        return csv(
+          which,
+          [
+            tr('القطيع'),
+            tr('العلف'),
+            tr('الأدوية'),
+            tr('التعبئة'),
+            tr('مواد أخرى'),
+            tr('الأجور'),
+            tr('الخدمات'),
+            tr('الإهلاك'),
+            tr('تحميل التهيئة'),
+            tr('إجمالي التكلفة'),
+            tr('الإنتاج الصالح'),
+            tr('تكلفة البيضة'),
+            tr('تكلفة الطبق 30'),
+            tr('غير موزع'),
+          ],
+          rows.map((x) => [
+            x.flock,
+            ...['feed', 'medicine', 'packing', 'other', 'wages', 'services', 'depreciation', 'flockLoad'].map(
+              (k) => x.costs[k] / 100,
+            ),
+            x.productionCost / 100,
+            x.produced,
+            x.unitCost,
+            x.unitCost === null ? null : x.unitCost * 30,
+            x.unallocated / 100,
+          ]),
+        );
+      case 'profit':
+        return csv(
+          which,
+          [
+            tr('القطيع'),
+            tr('مبيعات البيض'),
+            tr('تكلفة المبيعات'),
+            tr('السماد'),
+            tr('التلف'),
+            tr('الإدارة'),
+            tr('بيع القطيع'),
+            tr('تكلفة الاستبعاد'),
+            tr('غير موزع'),
+            tr('النتيجة'),
+          ],
+          [
+            ...rows.map((x) => [
+              x.flock,
+              x.sales / 100,
+              x.cogs / 100,
+              x.manure / 100,
+              x.loss / 100,
+              x.admin / 100,
+              x.disposalSales / 100,
+              x.disposalCost / 100,
+              x.unallocated / 100,
+            ]),
+            ...(!flockFilter
+              ? [
+                  [
+                    tr('إيرادات وخسائر مشتركة'),
+                    '',
+                    '',
+                    '',
+                    '',
+                    '',
+                    '',
+                    '',
+                    '',
+                    (r.farmIncome - r.farmExpense) / 100,
+                  ],
+                  [tr('المزرعة كاملة'), '', '', '', '', '', '', '', '', r.result / 100],
+                ]
+              : []),
+          ],
+        );
+      case 'stock':
+        return csv(
+          which,
+          [
+            tr('القطيع'),
+            tr('أول المدة'),
+            tr('إنتاج صالح'),
+            tr('مباع'),
+            tr('تالف'),
+            tr('آخر المدة'),
+            tr('قيمة أول المدة'),
+            tr('تكلفة المباع'),
+            tr('قيمة التلف'),
+            tr('قيمة آخر المدة'),
+          ],
+          rows.map((x) => [
+            x.flock,
+            x.openingQty,
+            x.produced,
+            x.sold,
+            x.waste,
+            x.closingQty,
+            x.openingValue / 100,
+            x.cogs / 100,
+            x.loss / 100,
+            x.closingValue / 100,
+          ]),
+        );
+      case 'trial':
+        return csv(
+          which,
+          [tr('الحساب'), tr('الاسم'), tr('مدين'), tr('دائن')],
+          [
+            ...state.trial
+              .filter((x) => x.debit || x.credit)
+              .map((x) => [x.account, x.name, x.debit / 100, x.credit / 100]),
+            ['', tr('الإجمالي'), state.trialTotal / 100, state.trialTotal / 100],
+          ],
+        );
+      case 'journal':
+        return csv(
+          which,
+          [
+            tr('التاريخ'),
+            tr('المرجع'),
+            tr('البيان'),
+            tr('القطيع'),
+            tr('الحساب'),
+            tr('الاسم'),
+            tr('مدين'),
+            tr('دائن'),
+          ],
+          (ledgerAccount ? state.journal : periodRows(state.journal)).flatMap((j) =>
+            j.lines
+              .filter((l) => !ledgerAccount || l.account === ledgerAccount)
+              .map((l) => [
+                j.date,
+                j.ref,
+                j.desc,
+                j.flock,
+                l.account,
+                state.accounts[l.account][0],
+                l.debit / 100,
+                l.credit / 100,
+              ]),
+          ),
+        );
+      case 'balance':
+        return csv(
+          which,
+          [tr('الحساب'), tr('القيمة')],
+          [
+            ...state.trial
+              .filter((x) => ['asset', 'liability', 'equity'].includes(x.group) && (x.debit || x.credit))
+              .map((x) => [x.name, (x.group === 'asset' ? x.debit - x.credit : x.credit - x.debit) / 100]),
+            [tr('النتيجة المتراكمة'), state.earnings / 100],
+            [tr('الأصول'), state.netAssets / 100],
+            [tr('الالتزامات والحقوق'), (state.liabilities + state.equity) / 100],
+          ],
+        );
+      case 'cash':
+        return csv(
+          which,
+          [tr('التاريخ'), tr('المرجع'), tr('البيان'), tr('قبض'), tr('دفع')],
+          periodRows(state.journal).flatMap((j) =>
+            j.lines
+              .filter((l) => l.account === '111')
+              .map((l) => [j.date, j.ref, j.desc, l.debit / 100, l.credit / 100]),
+          ),
+        );
+      case 'records':
+        return csv(
+          which,
+          [tr('التاريخ'), tr('المرجع'), tr('العملية'), tr('البيان'), tr('القيمة'), tr('ملاحظة')],
+          state.records.map((x) => [x.date, x.ref, TYPE[x.type], x.detail, x.value / 100, x.note]),
+        );
+      case 'close':
+        return csv(
+          which,
+          [tr('الشهر'), tr('القطيع'), tr('التنبيه'), tr('التواريخ')],
+          state.warnings.map((w) => [
+            w.month,
+            w.flock,
+            w.message,
+            (w.dates ?? []).join(language === 'ar' ? '، ' : ', '),
+          ]),
+        );
+    }
+  }
+  async function action(e) {
+    const b = e.target.closest('[data-action]');
+    if (!b) return;
+    const a = b.dataset.action,
+      v = b.dataset.value ?? '';
+    if (loading && a !== 'close-dialog') return;
+    try {
+      if (a === 'retry') return initial();
+      if (!user && ['register', 'login', 'forgot-password'].includes(a)) {
+        const form = root.querySelector('.login-card form');
+        const address = form?.elements.email?.value || form?.elements.username?.value || '';
+        loginScreen(a, address.includes('@') ? address : '');
+        root.querySelector('.login-card form input').focus();
+        return;
+      }
+      if (!user && a === 'resend-code') {
+        const form = b.form;
+        const error = form.querySelector('.form-error');
+        if (b.disabled) return;
+        loading = b.disabled = true;
+        error.textContent = '';
+        try {
+          await api('forgot-password', { method: 'POST', body: { email: form.elements.email.value } });
+          form.elements.code.value = '';
+          form.elements.code.focus();
+          resendCountdown(form, Date.now() + 60000);
+          toast(tr('إذا كان البريد مرتبطًا بحسابك فسيصلك رمز صالح لمدة 10 دقائق.'));
+        } catch (err) {
+          b.disabled = false;
+          error.textContent = err.message;
+        } finally {
+          loading = false;
+        }
+        return;
+      }
+      if (a === 'close-dialog') {
+        document.getElementById('dialog')?.close();
+        return;
+      }
+      if (owner() && page === 'subscription') {
+        if (a === 'renewal-xlsx' || a === 'renewal-pdf') return exportRenewalLog(a);
+        if (a === 'history-clear') {
+          for (const field of root.querySelectorAll('.renewal-filters :is(input, select)')) field.value = '';
+          document.getElementById('renewal-status').focus();
+          return loadRenewalLog();
+        }
+        if (['history-prev', 'history-next', 'history-retry'].includes(a)) {
+          const offset = a === 'history-prev' ? -1 : a === 'history-next' ? 1 : 0;
+          return loadRenewalLog(renewalLog.number + offset, true);
+        }
+      }
+      if (a === 'read-renewal' && owner()) {
+        const requestId = Number(v);
+        const sub = state.subscription;
+        if (!sub.decisionUnread || sub.renewal.id !== requestId) return;
+        loading = true;
+        b.disabled = true;
+        try {
+          await api('renewal-read', { method: 'POST', body: { requestId } });
+          // Leave other forms, drafts and the current scroll position alone.
+          if (state.subscription.renewal?.id === requestId) {
+            state.subscription.decisionUnread = false;
+            const banner = document.getElementById('renewal-notification');
+            if (banner) banner.outerHTML = latestRenewal(state.subscription, page === 'subscription');
+          }
+        } catch (err) {
+          if (err.status === 409 && user) await refresh();
+          throw err;
+        } finally {
+          b.disabled = false;
+          loading = false;
+        }
+        return;
+      }
+      if (a === 'translations' && finance() && page === 'settings') {
+        loading = true;
+        try {
+          const { rows } = await api('translations');
+          translationView = { rows, query: '', kind: '', origin: '', index: 0, restore: captureWorkspace() };
+          draw();
+          window.scrollTo(0, 0);
+        } finally {
+          loading = false;
+        }
+        return;
+      }
+      if (translationView) {
+        if (a === 'edit-translation') {
+          const row = translationView.rows.find((item) => translationKey(item) === v);
+          if (row && !row.locked) openDialog(a, v, row);
+          return;
+        }
+        if (a === 'translation-page') {
+          updateTranslationResults(translationView.index + Number(v));
+          window.scrollTo(0, 0);
+          document.querySelector('.translation-table')?.focus({ preventScroll: true });
+          return;
+        }
+        if (a === 'clear-translations') {
+          Object.assign(translationView, { query: '', kind: '', origin: '', index: 0 });
+          draw();
+          document.getElementById('translation-search').focus();
+          return;
+        }
+        if (a === 'reload-translations' || a === 'back-settings' || (a === 'nav' && v === 'settings')) {
+          loading = true;
+          const view = translationView;
+          try {
+            if (a === 'reload-translations') await refresh();
+            else {
+              translationView = null;
+              await refresh();
+              view.restore();
+            }
+          } catch (err) {
+            if (user) translationView = view;
+            throw err;
+          } finally {
+            loading = false;
+          }
+          return;
+        }
+      }
+      if (a === 'nav') {
+        translationView = null;
+        page = v;
+        search = '';
+        loading = true;
+        try {
+          if (page === 'subscription' && owner()) state.subscription = await api('subscription');
+          if (page === 'settings' && owner()) users = (await api('users')).users;
+          if (page === 'audit' && finance()) audit = (await api('audit')).audit;
+          draw();
+          window.scrollTo(0, 0);
+        } finally {
+          loading = false;
+        }
+        return;
+      }
+
+      if (Object.hasOwn(dialogRenderers, a)) {
+        openDialog(a, v);
+        return;
+      }
+      if (a === 'settle') {
+        const i = state.invoices.find((x) => x.ref === v);
+        if (i) {
+          const t = i.side === 'ar' ? 'receive' : 'pay';
+          openDialog('event', t, {
+            invoice: i.ref,
+            amount: (i.balance / 100).toFixed(2),
+            date: defaultDate(t) < i.date ? i.date : defaultDate(t),
+          });
+        }
+        return;
+      }
+      if (a === 'report-tab') {
+        reportTab = v;
+        draw();
+        return;
+      }
+      if (a === 'export') {
+        if (finance() || v === 'daily') exportData(v);
+        return;
+      }
+
+      if (a === 'user-status') {
+        const [username, active] = v.split('|');
+        if (
+          !window.confirm(
+            active === 'yes'
+              ? tr('تفعيل حساب {name}؟', { name: username })
+              : tr('تعطيل حساب {name}؟', { name: username }),
+          )
+        )
+          return;
+        loading = true;
+        try {
+          await api('user-status', { method: 'POST', body: { username, active: active === 'yes' } });
+          await refresh();
+          toast(tr('تم تحديث الحساب'));
+        } finally {
+          loading = false;
+        }
+        return;
+      }
+      if (a === 'backup') {
+        loading = true;
+        try {
+          const data = await api('backup');
+          download(
+            'bayyad-' + user.tenant + '-' + mode + '-data.json',
+            JSON.stringify(data, null, 2),
+            'application/json',
+          );
+          toast(tr('تم إعداد تصدير البيانات'));
+        } finally {
+          loading = false;
+        }
+        return;
+      }
+      if (a === 'close-period') {
+        if (document.getElementById('closeConfirm')?.checked !== true) {
+          toast(tr('أكّد مراجعة الجرد والمستندات أولًا'), true);
+          return;
+        }
+        if (!window.confirm(tr('اعتماد جميع الفترات حتى {month}؟', { month: monthName(month) }))) return;
+        loading = true;
+        try {
+          await api('close', { method: 'POST', body: { month, confirmed: true } });
+          await refresh();
+          toast(tr('تم إقفال الفترة'));
+        } finally {
+          loading = false;
+        }
+        return;
+      }
+
+      if (a === 'logout') {
+        loading = true;
+        try {
+          await api('logout', { method: 'POST', body: {} });
+          endSession();
+        } finally {
+          loading = false;
+        }
+        return;
+      }
+    } catch (err) {
+      toast(err.message, true);
+    }
+  }
+  async function change(e) {
+    const el = e.target;
+    try {
+      if (el.id === 'language') return switchLanguage(el);
+      if (el.name === 'username') syncLoginIdentifier(el.form);
+      if (el.closest('.renewal-filters')) return loadRenewalLog();
+      if (translationView && (el.id === 'translation-kind' || el.id === 'translation-origin')) {
+        translationView[el.id === 'translation-kind' ? 'kind' : 'origin'] = el.value;
+        updateTranslationResults();
+        return;
+      }
+      if (el.dataset.userLanguage) return await changeUserLanguage(el);
+      el.setCustomValidity?.('');
+      if (el.id === 'mode') {
+        translationView = null;
+        const oldMode = mode,
+          oldMonth = month;
+        mode = el.value;
+        month = initialMonth();
+        flockFilter = '';
+        reportTab = 'cost';
+        page = 'dashboard';
+        try {
+          await refresh();
+          farmPreference('farmMode', mode);
+        } catch (err) {
+          mode = oldMode;
+          month = oldMonth;
+          draw();
+          throw err;
+        }
+        return;
+      }
+      if (el.id === 'month' || el.id === 'year') {
+        const before = month;
+        month = el.id === 'year' ? el.value + month.slice(4) : el.value;
+        if (month < state.start.slice(0, 7)) month = state.start.slice(0, 7);
+        if (mode === 'live' && month > today().slice(0, 7)) month = today().slice(0, 7);
+        try {
+          await refresh();
+        } catch (err) {
+          month = before;
+          draw();
+          throw err;
+        }
+        return;
+      }
+      if (el.id === 'flockFilter') {
+        flockFilter = el.value;
+        draw();
+        return;
+      }
+      if (el.id === 'ledgerAccount') {
+        ledgerAccount = el.value;
+        draw();
+        return;
+      }
+      if (el.id === 'search') {
+        search = el.value;
+        draw();
+        return;
+      }
+      if (el.closest('#event-form')?.dataset.type === 'daily') dailyPreview();
+      if (el.closest('#event-form') && el.name === 'invoice') {
+        const i = state.invoices?.find((x) => x.ref === el.value);
+        if (i) {
+          const f = el.closest('form');
+          f.elements.amount.value = (i.balance / 100).toFixed(2);
+          if (f.elements.date.value < i.date) f.elements.date.value = i.date;
+        }
+      }
+    } catch (err) {
+      toast(err.message, true);
+    }
+  }
+  async function submit(e) {
+    const f = e.target;
+    if (!(f instanceof HTMLFormElement) || !f.id) return;
+    e.preventDefault();
+    if (loading) return;
+    loading = true;
+    const error = f.querySelector('.form-error'),
+      button = f.querySelector('button[type=submit]');
+    if (button) button.disabled = true;
+    if (error) error.textContent = '';
+    const raw = Object.fromEntries(new FormData(f));
+    let translationStatus;
+    const save = async (path, body) => {
+      const result = await api(path, { method: 'POST', body });
+      translationStatus = result.translationStatus;
+      return result;
+    };
+    function saved(message) {
+      if (translationStatus === 'partial') {
+        toast(tr('تم الحفظ، لكن بعض الترجمات لم تكتمل. يمكنك إدخالها يدويًا.'), true);
+      } else if (translationStatus === 'complete') {
+        toast(message + ' · ' + tr('تم تحديث الترجمات الآلية'));
+      } else if (message) toast(message);
+    }
+    try {
+      if (f.id === 'login-form') {
+        const register = f.dataset.step === 'register';
+        const byEmail = !register && raw.username.includes('@');
+        const body = byEmail
+          ? { email: raw.username.trim(), password: raw.password }
+          : { ...raw, tenant: f.elements.tenant.value.trim().toLowerCase() };
+        const r = await save(register ? 'register' : 'login', body);
+        f.elements.password.value = '';
+        await enterFarm(r.user);
+        if (user && translationStatus) saved(tr('تم الحفظ بنجاح'));
+        return;
+      }
+      if (f.id === 'forgot-password-form') {
+        const email = raw.email.trim();
+        await save('forgot-password', { email });
+        loginScreen('reset-password', email, Date.now() + 60000);
+        document.getElementById('f-code').focus();
+        return;
+      }
+      if (f.id === 'reset-password-form') {
+        const { email, code, password, confirm } = raw;
+        if (!/^[0-9]{8}$/.test(code)) throw new Error(tr('أدخل رمز الاستعادة المكوّن من 8 أرقام.'));
+        if (password !== confirm) throw new Error(tr('كلمتا المرور غير متطابقتين.'));
+        await save('reset-password', { email, code, password });
+        loginScreen('login', email);
+        document.getElementById('f-password').focus();
+        toast(tr('تم تغيير كلمة المرور. سجّل الدخول بكلمة المرور الجديدة.'));
+        return;
+      }
+      if (f.id === 'renewal-form') {
+        state.subscription = await save('renewal-request', { version: Number(f.dataset.version) });
+        document.getElementById('dialog')?.close();
+        draw();
+        saved(tr('أُرسل طلب التجديد إلى مدير النظام.'));
+        return;
+      }
+      if (f.id === 'event-form') {
+        const t = f.dataset.type;
+        const r = await save('event', { event: { ...raw, type: t } });
+        document.getElementById('dialog')?.close();
+        if (raw.date.slice(0, 7) > month) month = raw.date.slice(0, 7);
+        await refresh();
+        saved(
+          r.alreadySaved
+            ? tr('هذه الحركة محفوظة سابقًا. لم تتكرر.')
+            : t === 'daily'
+              ? tr('تم حفظ اليومية. سجل استهلاك العلف الفعلي مستقلاً.')
+              : tr('تم حفظ الحركة') + ' ' + r.ref,
+        );
+        return;
+      }
+      if (f.id === 'translation-form') {
+        const [kind, key, field] = JSON.parse(f.dataset.record);
+        const values = Object.fromEntries(
+          translationIds
+            .filter((code) => raw[code].trim() !== f.elements.namedItem(code).defaultValue.trim())
+            .map((code) => [code, raw[code].trim()]),
+        );
+        if (!Object.keys(values).length) throw new Error(tr('عدّل النص قبل الحفظ.'));
+        await save('translations', { kind, key, field, values, version: f.dataset.version });
+      } else if (f.id === 'input-text-form') {
+        const { kind, key } = f.dataset;
+        const fields = Object.fromEntries(
+          Object.entries(raw).filter(
+            ([name, value]) => value.trim() !== f.elements.namedItem(name).defaultValue.trim(),
+          ),
+        );
+        if (!Object.keys(fields).length) throw new Error(tr('عدّل النص قبل الحفظ.'));
+        await save('input-text', { kind, key, fields });
+      } else if (f.id === 'master-form') {
+        await save('master', { kind: f.dataset.kind, value: raw });
+      } else if (f.id === 'void-form') {
+        await api('void', { method: 'POST', body: raw });
+      } else if (f.id === 'settings-form') {
+        await save('settings', raw);
+        f.reset();
+        if (raw.start.slice(0, 7) > month) month = raw.start.slice(0, 7);
+      } else if (f.id === 'reopen-form') {
+        await api('reopen', { method: 'POST', body: raw });
+      } else if (f.id === 'user-form') {
+        if (!raw.language) delete raw.language;
+        await save('users', raw);
+      } else if (f.id === 'email-form') {
+        const result = await save('email', raw);
+        user.email = result.email;
+        f.reset();
+      } else if (f.id === 'password-form') {
+        const r = await api('password', { method: 'POST', body: raw });
+        await useAccount(r.user);
+        watchLanguage();
+      } else return;
+      document.getElementById('dialog')?.close();
+      await refresh();
+      saved(tr('تم الحفظ بنجاح'));
+    } catch (err) {
+      if (err.status === 409 && f.id === 'renewal-form') {
+        document.getElementById('dialog')?.close();
+        try {
+          state.subscription = await api('subscription');
+          draw();
+        } catch (reloadError) {
+          return toast(reloadError.message, true);
+        }
+        return toast(err.message, true);
+      }
+      if (err.status === 409 && f.id === 'translation-form' && translationView) {
+        // Leave the draft available for copying. Reopening after a conflict
+        // should always start from the latest saved text and version.
+        try {
+          const latest = await api('translations');
+          translationView.rows = latest.rows;
+          updateTranslationResults(translationView.index);
+        } catch (reloadError) {
+          toast(reloadError.message, true);
+        }
+      }
+      if (error && error.isConnected) error.textContent = err.message;
+      else toast(err.message, true);
+    } finally {
+      loading = false;
+      if (button && button.isConnected) button.disabled = false;
+    }
+  }
+  window.addEventListener('storage', (e) => {
+    if (e.key === 'farmTenant' && user && e.newValue && e.newValue !== user.tenant) endSession();
+  });
+  window.addEventListener('pagehide', () => stopLanguageUpdates?.());
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted) watchLanguage();
+  });
+  root.addEventListener('click', action);
+  root.addEventListener('change', change);
+  root.addEventListener(
+    'invalid',
+    ({ target }) => {
+      if (!target.form) return;
+      const valid = target.validity;
+      if (valid.badInput) target.setCustomValidity(tr('أدخل قيمة صحيحة.'));
+      else if (valid.valueMissing) target.setCustomValidity(tr('هذا الحقل مطلوب.'));
+      else if (valid.typeMismatch && target.type === 'email')
+        target.setCustomValidity(tr('أدخل بريدًا إلكترونيًا صحيحًا.'));
+      else if (valid.rangeUnderflow)
+        target.setCustomValidity(tr('أدخل قيمة لا تقل عن {min}.', { min: target.min }));
+      else if (valid.stepMismatch)
+        target.setCustomValidity(tr('أدخل رقمًا بزيادة قدرها {step}.', { step: target.step }));
+    },
+    true,
+  );
+  root.addEventListener('input', (e) => {
+    e.target.setCustomValidity?.('');
+    if (e.target.name === 'username') syncLoginIdentifier(e.target.form);
+    if (e.target.name === 'code' && e.target.form?.id === 'reset-password-form') {
+      // Accept Arabic, Eastern Arabic and Devanagari digits without losing leading zeros.
+      e.target.value = e.target.value.replace(/[٠-٩۰-۹०-९]/g, (digit) => {
+        const offset = digit >= '०' ? '०' : digit >= '۰' ? '۰' : '٠';
+        return digit.charCodeAt(0) - offset.charCodeAt(0);
+      });
+    }
+    if (e.target.id === 'translation-search' && translationView) {
+      translationView.query = e.target.value;
+      updateTranslationResults();
+    }
+    if (e.target.closest('#event-form')?.dataset.type === 'daily') dailyPreview();
+  });
+  root.addEventListener('submit', submit);
+  initial();
+})();

@@ -1,0 +1,1387 @@
+{
+  "name": "مزرعة البيض — مثال تعليمي",
+  "start": "2026-01-01",
+  "barns": [
+    {
+      "code": "H01",
+      "name": "الحظيرة الأولى"
+    }
+  ],
+  "items": [
+    {
+      "code": "F01",
+      "name": "علف بادئ",
+      "group": "feed",
+      "unit": "كجم"
+    },
+    {
+      "code": "F02",
+      "name": "علف نامي",
+      "group": "feed",
+      "unit": "كجم"
+    },
+    {
+      "code": "F03",
+      "name": "علف بياض",
+      "group": "feed",
+      "unit": "كجم"
+    },
+    {
+      "code": "M01",
+      "name": "مستلزم بيطري",
+      "group": "medicine",
+      "unit": "عبوة"
+    },
+    {
+      "code": "P01",
+      "name": "أطباق بيض فارغة",
+      "group": "packing",
+      "unit": "طبق"
+    },
+    {
+      "code": "L01",
+      "name": "فرشة",
+      "group": "other",
+      "unit": "كجم"
+    }
+  ],
+  "locations": [
+    {
+      "code": "MAIN",
+      "name": "المستودع الرئيسي"
+    }
+  ],
+  "events": [
+    {
+      "type": "asset",
+      "date": "2026-01-01",
+      "ref": "AS-001",
+      "code": "A001",
+      "name": "أرض المزرعة",
+      "category": "land",
+      "barn": "H01",
+      "party": "بائع الأرض",
+      "amount": "50000",
+      "residual": "50000",
+      "lifeMonths": "0",
+      "readyNow": "yes"
+    },
+    {
+      "type": "asset",
+      "date": "2026-01-01",
+      "ref": "AS-002",
+      "code": "A002",
+      "name": "إنشاء حظيرة H01",
+      "category": "building",
+      "barn": "H01",
+      "party": "مقاول الحظائر",
+      "amount": "120000",
+      "residual": "0",
+      "lifeMonths": "240",
+      "readyNow": "yes"
+    },
+    {
+      "type": "asset",
+      "date": "2026-01-01",
+      "ref": "AS-003",
+      "code": "A003",
+      "name": "أقفاص وتهوية ومساقي",
+      "category": "equipment",
+      "barn": "H01",
+      "party": "مورد التجهيزات",
+      "amount": "30000",
+      "residual": "0",
+      "lifeMonths": "60",
+      "readyNow": "yes"
+    },
+    {
+      "type": "flock",
+      "date": "2026-01-01",
+      "ref": "CH-001",
+      "code": "F001",
+      "barn": "H01",
+      "count": "1000",
+      "price": "8",
+      "freight": "500",
+      "party": "مورد الصيصان"
+    },
+    {
+      "type": "ready",
+      "date": "2026-06-01",
+      "ref": "READY-F001",
+      "flock": "F001",
+      "lastDay": "2027-05-31",
+      "residual": "7600"
+    },
+    {
+      "type": "purchase",
+      "date": "2026-01-01",
+      "ref": "MT-001",
+      "item": "F01",
+      "qty": "2000",
+      "price": "2.2",
+      "freight": "0",
+      "party": "مورد الأعلاف",
+      "location": "MAIN",
+      "note": ""
+    },
+    {
+      "type": "purchase",
+      "date": "2026-01-05",
+      "ref": "MT-002",
+      "item": "M01",
+      "qty": "50",
+      "price": "20",
+      "freight": "0",
+      "party": "مورد الأدوية",
+      "location": "MAIN",
+      "note": "صلاحية 2027-12-31"
+    },
+    {
+      "type": "consume",
+      "date": "2026-01-05",
+      "ref": "IS-001",
+      "item": "M01",
+      "qty": "20",
+      "flock": "F001",
+      "location": "MAIN"
+    },
+    {
+      "type": "consume",
+      "date": "2026-01-31",
+      "ref": "IS-002",
+      "item": "F01",
+      "qty": "650",
+      "flock": "F001",
+      "location": "MAIN"
+    },
+    {
+      "type": "consume",
+      "date": "2026-02-15",
+      "ref": "IS-003",
+      "item": "M01",
+      "qty": "15",
+      "flock": "F001",
+      "location": "MAIN"
+    },
+    {
+      "type": "consume",
+      "date": "2026-02-28",
+      "ref": "IS-004",
+      "item": "F01",
+      "qty": "1100",
+      "flock": "F001",
+      "location": "MAIN"
+    },
+    {
+      "type": "purchase",
+      "date": "2026-03-01",
+      "ref": "MT-003",
+      "item": "F02",
+      "qty": "4000",
+      "price": "2",
+      "freight": "0",
+      "party": "مورد الأعلاف",
+      "location": "MAIN",
+      "note": ""
+    },
+    {
+      "type": "consume",
+      "date": "2026-03-31",
+      "ref": "IS-005",
+      "item": "F02",
+      "qty": "1350",
+      "flock": "F001",
+      "location": "MAIN"
+    },
+    {
+      "type": "consume",
+      "date": "2026-04-15",
+      "ref": "IS-006",
+      "item": "M01",
+      "qty": "10",
+      "flock": "F001",
+      "location": "MAIN"
+    },
+    {
+      "type": "consume",
+      "date": "2026-04-30",
+      "ref": "IS-007",
+      "item": "F02",
+      "qty": "1500",
+      "flock": "F001",
+      "location": "MAIN"
+    },
+    {
+      "type": "consume",
+      "date": "2026-05-31",
+      "ref": "IS-008",
+      "item": "F02",
+      "qty": "1100",
+      "flock": "F001",
+      "location": "MAIN"
+    },
+    {
+      "type": "purchase",
+      "date": "2026-06-01",
+      "ref": "MT-004",
+      "item": "F03",
+      "qty": "2000",
+      "price": "2",
+      "freight": "0",
+      "party": "مورد الأعلاف",
+      "location": "MAIN",
+      "note": ""
+    },
+    {
+      "type": "purchase",
+      "date": "2026-06-01",
+      "ref": "MT-005",
+      "item": "P01",
+      "qty": "1000",
+      "price": "0.3",
+      "freight": "0",
+      "party": "مورد التعبئة",
+      "location": "MAIN",
+      "note": ""
+    },
+    {
+      "type": "consume",
+      "date": "2026-06-01",
+      "ref": "FD-001",
+      "item": "F03",
+      "qty": "100",
+      "flock": "F001",
+      "location": "MAIN"
+    },
+    {
+      "type": "consume",
+      "date": "2026-06-02",
+      "ref": "FD-002",
+      "item": "F03",
+      "qty": "100",
+      "flock": "F001",
+      "location": "MAIN"
+    },
+    {
+      "type": "consume",
+      "date": "2026-06-03",
+      "ref": "FD-003",
+      "item": "F03",
+      "qty": "100",
+      "flock": "F001",
+      "location": "MAIN"
+    },
+    {
+      "type": "consume",
+      "date": "2026-06-04",
+      "ref": "FD-004",
+      "item": "F03",
+      "qty": "100",
+      "flock": "F001",
+      "location": "MAIN"
+    },
+    {
+      "type": "consume",
+      "date": "2026-06-05",
+      "ref": "FD-005",
+      "item": "F03",
+      "qty": "100",
+      "flock": "F001",
+      "location": "MAIN"
+    },
+    {
+      "type": "consume",
+      "date": "2026-06-06",
+      "ref": "FD-006",
+      "item": "F03",
+      "qty": "100",
+      "flock": "F001",
+      "location": "MAIN"
+    },
+    {
+      "type": "consume",
+      "date": "2026-06-07",
+      "ref": "FD-007",
+      "item": "F03",
+      "qty": "100",
+      "flock": "F001",
+      "location": "MAIN"
+    },
+    {
+      "type": "consume",
+      "date": "2026-06-08",
+      "ref": "FD-008",
+      "item": "F03",
+      "qty": "100",
+      "flock": "F001",
+      "location": "MAIN"
+    },
+    {
+      "type": "consume",
+      "date": "2026-06-09",
+      "ref": "FD-009",
+      "item": "F03",
+      "qty": "100",
+      "flock": "F001",
+      "location": "MAIN"
+    },
+    {
+      "type": "consume",
+      "date": "2026-06-10",
+      "ref": "FD-010",
+      "item": "F03",
+      "qty": "100",
+      "flock": "F001",
+      "location": "MAIN"
+    },
+    {
+      "type": "consume",
+      "date": "2026-06-11",
+      "ref": "FD-011",
+      "item": "F03",
+      "qty": "100",
+      "flock": "F001",
+      "location": "MAIN"
+    },
+    {
+      "type": "consume",
+      "date": "2026-06-12",
+      "ref": "FD-012",
+      "item": "F03",
+      "qty": "100",
+      "flock": "F001",
+      "location": "MAIN"
+    },
+    {
+      "type": "consume",
+      "date": "2026-06-13",
+      "ref": "FD-013",
+      "item": "F03",
+      "qty": "100",
+      "flock": "F001",
+      "location": "MAIN"
+    },
+    {
+      "type": "consume",
+      "date": "2026-06-14",
+      "ref": "FD-014",
+      "item": "F03",
+      "qty": "100",
+      "flock": "F001",
+      "location": "MAIN"
+    },
+    {
+      "type": "consume",
+      "date": "2026-06-15",
+      "ref": "FD-015",
+      "item": "F03",
+      "qty": "100",
+      "flock": "F001",
+      "location": "MAIN"
+    },
+    {
+      "type": "consume",
+      "date": "2026-06-15",
+      "ref": "IS-009",
+      "item": "M01",
+      "qty": "4",
+      "flock": "F001",
+      "location": "MAIN"
+    },
+    {
+      "type": "purchase",
+      "date": "2026-06-16",
+      "ref": "MT-006",
+      "item": "F03",
+      "qty": "2000",
+      "price": "2.2",
+      "freight": "0",
+      "party": "مورد الأعلاف",
+      "location": "MAIN",
+      "note": ""
+    },
+    {
+      "type": "consume",
+      "date": "2026-06-16",
+      "ref": "FD-016",
+      "item": "F03",
+      "qty": "100",
+      "flock": "F001",
+      "location": "MAIN"
+    },
+    {
+      "type": "consume",
+      "date": "2026-06-17",
+      "ref": "FD-017",
+      "item": "F03",
+      "qty": "100",
+      "flock": "F001",
+      "location": "MAIN"
+    },
+    {
+      "type": "consume",
+      "date": "2026-06-18",
+      "ref": "FD-018",
+      "item": "F03",
+      "qty": "100",
+      "flock": "F001",
+      "location": "MAIN"
+    },
+    {
+      "type": "consume",
+      "date": "2026-06-19",
+      "ref": "FD-019",
+      "item": "F03",
+      "qty": "100",
+      "flock": "F001",
+      "location": "MAIN"
+    },
+    {
+      "type": "consume",
+      "date": "2026-06-20",
+      "ref": "FD-020",
+      "item": "F03",
+      "qty": "100",
+      "flock": "F001",
+      "location": "MAIN"
+    },
+    {
+      "type": "consume",
+      "date": "2026-06-21",
+      "ref": "FD-021",
+      "item": "F03",
+      "qty": "100",
+      "flock": "F001",
+      "location": "MAIN"
+    },
+    {
+      "type": "consume",
+      "date": "2026-06-22",
+      "ref": "FD-022",
+      "item": "F03",
+      "qty": "100",
+      "flock": "F001",
+      "location": "MAIN"
+    },
+    {
+      "type": "consume",
+      "date": "2026-06-23",
+      "ref": "FD-023",
+      "item": "F03",
+      "qty": "100",
+      "flock": "F001",
+      "location": "MAIN"
+    },
+    {
+      "type": "consume",
+      "date": "2026-06-24",
+      "ref": "FD-024",
+      "item": "F03",
+      "qty": "100",
+      "flock": "F001",
+      "location": "MAIN"
+    },
+    {
+      "type": "consume",
+      "date": "2026-06-25",
+      "ref": "FD-025",
+      "item": "F03",
+      "qty": "100",
+      "flock": "F001",
+      "location": "MAIN"
+    },
+    {
+      "type": "consume",
+      "date": "2026-06-26",
+      "ref": "FD-026",
+      "item": "F03",
+      "qty": "100",
+      "flock": "F001",
+      "location": "MAIN"
+    },
+    {
+      "type": "consume",
+      "date": "2026-06-27",
+      "ref": "FD-027",
+      "item": "F03",
+      "qty": "100",
+      "flock": "F001",
+      "location": "MAIN"
+    },
+    {
+      "type": "consume",
+      "date": "2026-06-28",
+      "ref": "FD-028",
+      "item": "F03",
+      "qty": "100",
+      "flock": "F001",
+      "location": "MAIN"
+    },
+    {
+      "type": "consume",
+      "date": "2026-06-29",
+      "ref": "FD-029",
+      "item": "F03",
+      "qty": "100",
+      "flock": "F001",
+      "location": "MAIN"
+    },
+    {
+      "type": "consume",
+      "date": "2026-06-30",
+      "ref": "FD-030",
+      "item": "F03",
+      "qty": "100",
+      "flock": "F001",
+      "location": "MAIN"
+    },
+    {
+      "type": "consume",
+      "date": "2026-06-30",
+      "ref": "IS-010",
+      "item": "P01",
+      "qty": "800",
+      "flock": "F001",
+      "location": "MAIN"
+    },
+    {
+      "type": "expense",
+      "date": "2026-01-01",
+      "ref": "EX-011",
+      "category": "فرشة وتجهيز تربية",
+      "amount": "300",
+      "party": "خدمات المزرعة",
+      "flock": "F001",
+      "admin": "no",
+      "wages": "no",
+      "note": "فرشة مستخدمة مباشرة"
+    },
+    {
+      "type": "expense",
+      "date": "2026-01-31",
+      "ref": "EX-W1",
+      "category": "أجور",
+      "amount": "1200",
+      "party": "الرواتب",
+      "flock": "F001",
+      "admin": "no",
+      "wages": "yes",
+      "note": "أجور مرتبطة بالقطيع"
+    },
+    {
+      "type": "expense",
+      "date": "2026-01-31",
+      "ref": "EX-E1",
+      "category": "كهرباء ومياه",
+      "amount": "200",
+      "party": "الكهرباء والمياه",
+      "flock": "F001",
+      "admin": "no",
+      "wages": "no",
+      "note": "نصيب القطيع من الخدمات"
+    },
+    {
+      "type": "expense",
+      "date": "2026-02-28",
+      "ref": "EX-W2",
+      "category": "أجور",
+      "amount": "1200",
+      "party": "الرواتب",
+      "flock": "F001",
+      "admin": "no",
+      "wages": "yes",
+      "note": "أجور مرتبطة بالقطيع"
+    },
+    {
+      "type": "expense",
+      "date": "2026-02-28",
+      "ref": "EX-E2",
+      "category": "كهرباء ومياه",
+      "amount": "200",
+      "party": "الكهرباء والمياه",
+      "flock": "F001",
+      "admin": "no",
+      "wages": "no",
+      "note": "نصيب القطيع من الخدمات"
+    },
+    {
+      "type": "expense",
+      "date": "2026-03-15",
+      "ref": "EX-012",
+      "category": "خدمة بيطرية",
+      "amount": "300",
+      "party": "خدمات المزرعة",
+      "flock": "F001",
+      "admin": "no",
+      "wages": "no",
+      "note": "خدمة فقط، الأدوية تسجل في المواد"
+    },
+    {
+      "type": "expense",
+      "date": "2026-03-31",
+      "ref": "EX-W3",
+      "category": "أجور",
+      "amount": "1200",
+      "party": "الرواتب",
+      "flock": "F001",
+      "admin": "no",
+      "wages": "yes",
+      "note": "أجور مرتبطة بالقطيع"
+    },
+    {
+      "type": "expense",
+      "date": "2026-03-31",
+      "ref": "EX-E3",
+      "category": "كهرباء ومياه",
+      "amount": "200",
+      "party": "الكهرباء والمياه",
+      "flock": "F001",
+      "admin": "no",
+      "wages": "no",
+      "note": "نصيب القطيع من الخدمات"
+    },
+    {
+      "type": "expense",
+      "date": "2026-04-30",
+      "ref": "EX-W4",
+      "category": "أجور",
+      "amount": "1200",
+      "party": "الرواتب",
+      "flock": "F001",
+      "admin": "no",
+      "wages": "yes",
+      "note": "أجور مرتبطة بالقطيع"
+    },
+    {
+      "type": "expense",
+      "date": "2026-04-30",
+      "ref": "EX-E4",
+      "category": "كهرباء ومياه",
+      "amount": "200",
+      "party": "الكهرباء والمياه",
+      "flock": "F001",
+      "admin": "no",
+      "wages": "no",
+      "note": "نصيب القطيع من الخدمات"
+    },
+    {
+      "type": "expense",
+      "date": "2026-05-31",
+      "ref": "EX-W5",
+      "category": "أجور",
+      "amount": "1200",
+      "party": "الرواتب",
+      "flock": "F001",
+      "admin": "no",
+      "wages": "yes",
+      "note": "أجور مرتبطة بالقطيع"
+    },
+    {
+      "type": "expense",
+      "date": "2026-05-31",
+      "ref": "EX-E5",
+      "category": "كهرباء ومياه",
+      "amount": "200",
+      "party": "الكهرباء والمياه",
+      "flock": "F001",
+      "admin": "no",
+      "wages": "no",
+      "note": "نصيب القطيع من الخدمات"
+    },
+    {
+      "type": "expense",
+      "date": "2026-06-02",
+      "ref": "EX-013",
+      "category": "تنظيف",
+      "amount": "100",
+      "party": "خدمات المزرعة",
+      "flock": "F001",
+      "admin": "no",
+      "wages": "no",
+      "note": "خدمة مباشرة"
+    },
+    {
+      "type": "expense",
+      "date": "2026-06-30",
+      "ref": "EX-014",
+      "category": "أجور",
+      "amount": "1500",
+      "party": "الرواتب",
+      "flock": "F001",
+      "admin": "no",
+      "wages": "yes",
+      "note": "أجر مستحق، المسدد 1200"
+    },
+    {
+      "type": "expense",
+      "date": "2026-06-30",
+      "ref": "EX-015",
+      "category": "كهرباء ومياه",
+      "amount": "400",
+      "party": "الكهرباء والمياه",
+      "flock": "F001",
+      "admin": "no",
+      "wages": "no",
+      "note": "خدمات الإنتاج"
+    },
+    {
+      "type": "expense",
+      "date": "2026-06-30",
+      "ref": "EX-016",
+      "category": "إدارة وتوزيع",
+      "amount": "250",
+      "party": "خدمات المزرعة",
+      "flock": "F001",
+      "admin": "yes",
+      "wages": "no",
+      "note": "حصة القطيع من الإدارة والتوصيل"
+    },
+    {
+      "type": "mortality",
+      "date": "2026-01-31",
+      "ref": "FL-001",
+      "flock": "F001",
+      "count": "20",
+      "note": "متابعة التربية"
+    },
+    {
+      "type": "mortality",
+      "date": "2026-02-28",
+      "ref": "FL-002",
+      "flock": "F001",
+      "count": "15",
+      "note": "متابعة التربية"
+    },
+    {
+      "type": "mortality",
+      "date": "2026-03-31",
+      "ref": "FL-003",
+      "flock": "F001",
+      "count": "10",
+      "note": "متابعة التربية"
+    },
+    {
+      "type": "mortality",
+      "date": "2026-04-30",
+      "ref": "FL-004",
+      "flock": "F001",
+      "count": "5",
+      "note": "متابعة التربية"
+    },
+    {
+      "type": "daily",
+      "date": "2026-06-01",
+      "ref": "DAY-2026-06-01",
+      "flock": "F001",
+      "collected": "820",
+      "rejected": "20",
+      "waste": "0",
+      "dead": "0",
+      "note": ""
+    },
+    {
+      "type": "daily",
+      "date": "2026-06-02",
+      "ref": "DAY-2026-06-02",
+      "flock": "F001",
+      "collected": "820",
+      "rejected": "20",
+      "waste": "0",
+      "dead": "0",
+      "note": ""
+    },
+    {
+      "type": "daily",
+      "date": "2026-06-03",
+      "ref": "DAY-2026-06-03",
+      "flock": "F001",
+      "collected": "820",
+      "rejected": "20",
+      "waste": "0",
+      "dead": "0",
+      "note": ""
+    },
+    {
+      "type": "daily",
+      "date": "2026-06-04",
+      "ref": "DAY-2026-06-04",
+      "flock": "F001",
+      "collected": "820",
+      "rejected": "20",
+      "waste": "0",
+      "dead": "0",
+      "note": ""
+    },
+    {
+      "type": "daily",
+      "date": "2026-06-05",
+      "ref": "DAY-2026-06-05",
+      "flock": "F001",
+      "collected": "820",
+      "rejected": "20",
+      "waste": "0",
+      "dead": "0",
+      "note": ""
+    },
+    {
+      "type": "daily",
+      "date": "2026-06-06",
+      "ref": "DAY-2026-06-06",
+      "flock": "F001",
+      "collected": "820",
+      "rejected": "20",
+      "waste": "0",
+      "dead": "0",
+      "note": ""
+    },
+    {
+      "type": "daily",
+      "date": "2026-06-07",
+      "ref": "DAY-2026-06-07",
+      "flock": "F001",
+      "collected": "820",
+      "rejected": "20",
+      "waste": "0",
+      "dead": "0",
+      "note": ""
+    },
+    {
+      "type": "daily",
+      "date": "2026-06-08",
+      "ref": "DAY-2026-06-08",
+      "flock": "F001",
+      "collected": "820",
+      "rejected": "20",
+      "waste": "0",
+      "dead": "0",
+      "note": ""
+    },
+    {
+      "type": "daily",
+      "date": "2026-06-09",
+      "ref": "DAY-2026-06-09",
+      "flock": "F001",
+      "collected": "820",
+      "rejected": "20",
+      "waste": "0",
+      "dead": "0",
+      "note": ""
+    },
+    {
+      "type": "daily",
+      "date": "2026-06-10",
+      "ref": "DAY-2026-06-10",
+      "flock": "F001",
+      "collected": "820",
+      "rejected": "20",
+      "waste": "0",
+      "dead": "2",
+      "note": ""
+    },
+    {
+      "type": "daily",
+      "date": "2026-06-11",
+      "ref": "DAY-2026-06-11",
+      "flock": "F001",
+      "collected": "820",
+      "rejected": "20",
+      "waste": "0",
+      "dead": "0",
+      "note": ""
+    },
+    {
+      "type": "daily",
+      "date": "2026-06-12",
+      "ref": "DAY-2026-06-12",
+      "flock": "F001",
+      "collected": "820",
+      "rejected": "20",
+      "waste": "0",
+      "dead": "0",
+      "note": ""
+    },
+    {
+      "type": "daily",
+      "date": "2026-06-13",
+      "ref": "DAY-2026-06-13",
+      "flock": "F001",
+      "collected": "820",
+      "rejected": "20",
+      "waste": "0",
+      "dead": "0",
+      "note": ""
+    },
+    {
+      "type": "daily",
+      "date": "2026-06-14",
+      "ref": "DAY-2026-06-14",
+      "flock": "F001",
+      "collected": "820",
+      "rejected": "20",
+      "waste": "0",
+      "dead": "0",
+      "note": ""
+    },
+    {
+      "type": "daily",
+      "date": "2026-06-15",
+      "ref": "DAY-2026-06-15",
+      "flock": "F001",
+      "collected": "820",
+      "rejected": "20",
+      "waste": "60",
+      "dead": "0",
+      "note": ""
+    },
+    {
+      "type": "daily",
+      "date": "2026-06-16",
+      "ref": "DAY-2026-06-16",
+      "flock": "F001",
+      "collected": "820",
+      "rejected": "20",
+      "waste": "0",
+      "dead": "0",
+      "note": ""
+    },
+    {
+      "type": "daily",
+      "date": "2026-06-17",
+      "ref": "DAY-2026-06-17",
+      "flock": "F001",
+      "collected": "820",
+      "rejected": "20",
+      "waste": "0",
+      "dead": "0",
+      "note": ""
+    },
+    {
+      "type": "daily",
+      "date": "2026-06-18",
+      "ref": "DAY-2026-06-18",
+      "flock": "F001",
+      "collected": "820",
+      "rejected": "20",
+      "waste": "0",
+      "dead": "0",
+      "note": ""
+    },
+    {
+      "type": "daily",
+      "date": "2026-06-19",
+      "ref": "DAY-2026-06-19",
+      "flock": "F001",
+      "collected": "820",
+      "rejected": "20",
+      "waste": "0",
+      "dead": "0",
+      "note": ""
+    },
+    {
+      "type": "daily",
+      "date": "2026-06-20",
+      "ref": "DAY-2026-06-20",
+      "flock": "F001",
+      "collected": "820",
+      "rejected": "20",
+      "waste": "0",
+      "dead": "3",
+      "note": ""
+    },
+    {
+      "type": "daily",
+      "date": "2026-06-21",
+      "ref": "DAY-2026-06-21",
+      "flock": "F001",
+      "collected": "820",
+      "rejected": "20",
+      "waste": "0",
+      "dead": "0",
+      "note": ""
+    },
+    {
+      "type": "daily",
+      "date": "2026-06-22",
+      "ref": "DAY-2026-06-22",
+      "flock": "F001",
+      "collected": "820",
+      "rejected": "20",
+      "waste": "0",
+      "dead": "0",
+      "note": ""
+    },
+    {
+      "type": "daily",
+      "date": "2026-06-23",
+      "ref": "DAY-2026-06-23",
+      "flock": "F001",
+      "collected": "820",
+      "rejected": "20",
+      "waste": "0",
+      "dead": "0",
+      "note": ""
+    },
+    {
+      "type": "daily",
+      "date": "2026-06-24",
+      "ref": "DAY-2026-06-24",
+      "flock": "F001",
+      "collected": "820",
+      "rejected": "20",
+      "waste": "0",
+      "dead": "0",
+      "note": ""
+    },
+    {
+      "type": "daily",
+      "date": "2026-06-25",
+      "ref": "DAY-2026-06-25",
+      "flock": "F001",
+      "collected": "820",
+      "rejected": "20",
+      "waste": "0",
+      "dead": "0",
+      "note": ""
+    },
+    {
+      "type": "daily",
+      "date": "2026-06-26",
+      "ref": "DAY-2026-06-26",
+      "flock": "F001",
+      "collected": "820",
+      "rejected": "20",
+      "waste": "0",
+      "dead": "0",
+      "note": ""
+    },
+    {
+      "type": "daily",
+      "date": "2026-06-27",
+      "ref": "DAY-2026-06-27",
+      "flock": "F001",
+      "collected": "820",
+      "rejected": "20",
+      "waste": "0",
+      "dead": "0",
+      "note": ""
+    },
+    {
+      "type": "daily",
+      "date": "2026-06-28",
+      "ref": "DAY-2026-06-28",
+      "flock": "F001",
+      "collected": "820",
+      "rejected": "20",
+      "waste": "0",
+      "dead": "0",
+      "note": ""
+    },
+    {
+      "type": "daily",
+      "date": "2026-06-29",
+      "ref": "DAY-2026-06-29",
+      "flock": "F001",
+      "collected": "820",
+      "rejected": "20",
+      "waste": "0",
+      "dead": "0",
+      "note": ""
+    },
+    {
+      "type": "daily",
+      "date": "2026-06-30",
+      "ref": "DAY-2026-06-30",
+      "flock": "F001",
+      "collected": "820",
+      "rejected": "20",
+      "waste": "60",
+      "dead": "0",
+      "note": ""
+    },
+    {
+      "type": "sale",
+      "date": "2026-06-10",
+      "ref": "SL-001",
+      "flock": "F001",
+      "party": "عميل أ",
+      "product": "eggs",
+      "qty": "200",
+      "price": "22",
+      "pack": "30"
+    },
+    {
+      "type": "sale",
+      "date": "2026-06-20",
+      "ref": "SL-002",
+      "flock": "F001",
+      "party": "عميل ب",
+      "product": "eggs",
+      "qty": "250",
+      "price": "22",
+      "pack": "30"
+    },
+    {
+      "type": "sale",
+      "date": "2026-06-30",
+      "ref": "SL-003",
+      "flock": "F001",
+      "party": "عميل ب",
+      "product": "eggs",
+      "qty": "250",
+      "price": "22",
+      "pack": "30"
+    },
+    {
+      "type": "sale",
+      "date": "2026-06-30",
+      "ref": "SL-004",
+      "flock": "F001",
+      "party": "مشتري السماد",
+      "product": "manure",
+      "qty": "1",
+      "price": "200",
+      "pack": "1"
+    },
+    {
+      "type": "capital",
+      "date": "2026-01-01",
+      "ref": "CA-001",
+      "amount": "300000",
+      "invoice": "",
+      "note": "تمويل بدء المزرعة"
+    },
+    {
+      "type": "pay",
+      "date": "2026-01-01",
+      "ref": "CA-002",
+      "amount": "50000",
+      "invoice": "AS-001",
+      "note": "سداد أصل"
+    },
+    {
+      "type": "pay",
+      "date": "2026-01-01",
+      "ref": "CA-003",
+      "amount": "120000",
+      "invoice": "AS-002",
+      "note": "سداد أصل"
+    },
+    {
+      "type": "pay",
+      "date": "2026-01-01",
+      "ref": "CA-004",
+      "amount": "30000",
+      "invoice": "AS-003",
+      "note": "سداد أصل"
+    },
+    {
+      "type": "pay",
+      "date": "2026-01-01",
+      "ref": "CA-005",
+      "amount": "8500",
+      "invoice": "CH-001",
+      "note": "سداد الصيصان ونقلها"
+    },
+    {
+      "type": "pay",
+      "date": "2026-01-01",
+      "ref": "CA-006",
+      "amount": "4400",
+      "invoice": "MT-001",
+      "note": "سداد مواد"
+    },
+    {
+      "type": "pay",
+      "date": "2026-01-01",
+      "ref": "CA-012",
+      "amount": "300",
+      "invoice": "EX-011",
+      "note": "سداد مصروف مستحق"
+    },
+    {
+      "type": "pay",
+      "date": "2026-01-05",
+      "ref": "CA-007",
+      "amount": "1000",
+      "invoice": "MT-002",
+      "note": "سداد مواد"
+    },
+    {
+      "type": "pay",
+      "date": "2026-01-31",
+      "ref": "CA-013",
+      "amount": "1200",
+      "invoice": "EX-W1",
+      "note": "سداد مصروف مستحق"
+    },
+    {
+      "type": "pay",
+      "date": "2026-01-31",
+      "ref": "CA-014",
+      "amount": "200",
+      "invoice": "EX-E1",
+      "note": "سداد مصروف مستحق"
+    },
+    {
+      "type": "pay",
+      "date": "2026-02-28",
+      "ref": "CA-015",
+      "amount": "1200",
+      "invoice": "EX-W2",
+      "note": "سداد مصروف مستحق"
+    },
+    {
+      "type": "pay",
+      "date": "2026-02-28",
+      "ref": "CA-016",
+      "amount": "200",
+      "invoice": "EX-E2",
+      "note": "سداد مصروف مستحق"
+    },
+    {
+      "type": "pay",
+      "date": "2026-03-01",
+      "ref": "CA-008",
+      "amount": "8000",
+      "invoice": "MT-003",
+      "note": "سداد مواد"
+    },
+    {
+      "type": "pay",
+      "date": "2026-03-15",
+      "ref": "CA-017",
+      "amount": "300",
+      "invoice": "EX-012",
+      "note": "سداد مصروف مستحق"
+    },
+    {
+      "type": "pay",
+      "date": "2026-03-31",
+      "ref": "CA-018",
+      "amount": "1200",
+      "invoice": "EX-W3",
+      "note": "سداد مصروف مستحق"
+    },
+    {
+      "type": "pay",
+      "date": "2026-03-31",
+      "ref": "CA-019",
+      "amount": "200",
+      "invoice": "EX-E3",
+      "note": "سداد مصروف مستحق"
+    },
+    {
+      "type": "pay",
+      "date": "2026-04-30",
+      "ref": "CA-020",
+      "amount": "1200",
+      "invoice": "EX-W4",
+      "note": "سداد مصروف مستحق"
+    },
+    {
+      "type": "pay",
+      "date": "2026-04-30",
+      "ref": "CA-021",
+      "amount": "200",
+      "invoice": "EX-E4",
+      "note": "سداد مصروف مستحق"
+    },
+    {
+      "type": "pay",
+      "date": "2026-05-31",
+      "ref": "CA-022",
+      "amount": "1200",
+      "invoice": "EX-W5",
+      "note": "سداد مصروف مستحق"
+    },
+    {
+      "type": "pay",
+      "date": "2026-05-31",
+      "ref": "CA-023",
+      "amount": "200",
+      "invoice": "EX-E5",
+      "note": "سداد مصروف مستحق"
+    },
+    {
+      "type": "pay",
+      "date": "2026-06-01",
+      "ref": "CA-009",
+      "amount": "4000",
+      "invoice": "MT-004",
+      "note": "سداد مواد"
+    },
+    {
+      "type": "pay",
+      "date": "2026-06-01",
+      "ref": "CA-010",
+      "amount": "300",
+      "invoice": "MT-005",
+      "note": "سداد مواد"
+    },
+    {
+      "type": "pay",
+      "date": "2026-06-02",
+      "ref": "CA-024",
+      "amount": "100",
+      "invoice": "EX-013",
+      "note": "سداد مصروف مستحق"
+    },
+    {
+      "type": "receive",
+      "date": "2026-06-10",
+      "ref": "CA-028",
+      "amount": "4400",
+      "invoice": "SL-001",
+      "note": "تحصيل كامل"
+    },
+    {
+      "type": "pay",
+      "date": "2026-06-16",
+      "ref": "CA-011",
+      "amount": "2000",
+      "invoice": "MT-006",
+      "note": "سداد مواد"
+    },
+    {
+      "type": "receive",
+      "date": "2026-06-20",
+      "ref": "CA-029",
+      "amount": "3000",
+      "invoice": "SL-002",
+      "note": "تحصيل جزئي"
+    },
+    {
+      "type": "pay",
+      "date": "2026-06-30",
+      "ref": "CA-025",
+      "amount": "1200",
+      "invoice": "EX-014",
+      "note": "سداد مصروف مستحق"
+    },
+    {
+      "type": "pay",
+      "date": "2026-06-30",
+      "ref": "CA-026",
+      "amount": "400",
+      "invoice": "EX-015",
+      "note": "سداد مصروف مستحق"
+    },
+    {
+      "type": "pay",
+      "date": "2026-06-30",
+      "ref": "CA-027",
+      "amount": "250",
+      "invoice": "EX-016",
+      "note": "سداد مصروف مستحق"
+    },
+    {
+      "type": "receive",
+      "date": "2026-06-30",
+      "ref": "CA-030",
+      "amount": "200",
+      "invoice": "SL-004",
+      "note": "تحصيل بيع السماد"
+    }
+  ]
+}

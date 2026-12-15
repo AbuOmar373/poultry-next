@@ -1,0 +1,14 @@
+node_modules/
+.next/
+data/
+backups/
+.env*
+!.env.example
+.DS_Store
+
+.pnpm-store/
+
+.translation/
+
+release/
+.admin-setup.txt*
