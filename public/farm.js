@@ -302,6 +302,8 @@
           else drafts.delete(previousLanguage);
           next.languageDrafts = drafts;
           if (drafts.has(language)) next.value = drafts.get(language);
+        } else if (field.type === 'checkbox') {
+          next.checked = field.checked;
         } else if (field.tagName === 'SELECT') {
           next.value = field.value;
         } else if (field.value !== field.defaultValue || field.validity.badInput || field.name === 'ref') {
@@ -320,6 +322,7 @@
       }
       if (confirmed) root.querySelector('#closeConfirm').checked = true;
       if (dialog) {
+        updateAssetForm(document.getElementById('event-form'));
         dailyPreview();
         document.getElementById('dialog').scrollTop = dialogScroll;
       }
@@ -1092,53 +1095,117 @@
         : '')
     );
   }
+  const assetCategories = () => ({
+    building: tr('حظيرة / مبنى'),
+    land: tr('أرض'),
+    equipment: tr('معدات'),
+    vehicle: tr('سيارة'),
+    other: tr('أصل ثابت آخر'),
+  });
+  const assetScopes = () => ({
+    single: tr('حظيرة واحدة'),
+    multiple: tr('عدة حظائر'),
+    farm: tr('المزرعة بالكامل'),
+  });
+  const assetPeriod = (asset) => asset.allocations.reduce((sum, row) => sum + row.periodDepreciation, 0);
+  const sharePercent = (weight, total) =>
+    (weight / total).toLocaleString(locale(), { style: 'percent', maximumFractionDigits: 2 });
+  function allocationLabel(asset) {
+    if (asset.allocationScope === 'single') return barnName(asset.barn);
+    return assetScopes()[asset.allocationScope] + ' · ' + F(asset.allocations.length);
+  }
   function assets() {
     const rows = state.assets ?? [];
+    const byHouse = new Map();
+    for (const asset of rows) {
+      for (const { barn, periodDepreciation } of asset.allocations)
+        byHouse.set(barn, (byHouse.get(barn) ?? 0) + periodDepreciation);
+    }
+    const houses = state.barns.map(({ code, name }) => `
+      <article class="asset-house">
+        <div class="asset-house-title">
+          <span class="metric-icon">${I('barn')}</span>
+          <div><bdi>${E(name)}</bdi><br>${refText(code)}</div>
+          ${editTextButton('barn', code)}
+        </div>
+        <div class="asset-house-cost"><span>${tr('إهلاك الشهر')}</span><strong>${SR(byHouse.get(code) ?? 0)}</strong></div>
+        ${btn(tr('تسجيل قيمة الحظيرة'), 'barn-asset', code, 'small ghost', 'plus')}
+      </article>`).join('');
     return (
       header(
         tr('الحظائر والأصول'),
-        tr('تابع الاستثمار والجاهزية والإهلاك دون تكرار تكلفة الشراء'),
-        eventBtn('asset', tr('أصل جديد'), 'primary') +
-          eventBtn('open_asset', tr('أصل افتتاحي')) +
-          eventBtn('asset_add', tr('تكلفة إنشاء')) +
-          eventBtn('asset_ready', tr('اعتماد الجاهزية')),
+        tr('أضف الحظائر وسجّل المباني والأراضي والمعدات والسيارات والأصول الأخرى.'),
+        btn(tr('إضافة حظيرة'), 'master', 'barn', '', 'plus') +
+          eventBtn('asset', tr('أصل جديد'), 'primary'),
       ) +
       metrics([
         [tr('إجمالي تكلفة الأصول'), F(rows.reduce((s, a) => s + a.cost, 0) / 100, 2), tr('ريال'), 'barn'],
         [tr('مجمع الإهلاك'), F(rows.reduce((s, a) => s + a.accumulated, 0) / 100, 2), tr('ريال'), 'calculator'],
-        [
-          tr('صافي قيمة الأصول'),
-          F(rows.reduce((s, a) => s + a.cost - a.accumulated, 0) / 100, 2),
-          tr('ريال'),
-          'wallet',
-        ],
-        [tr('أصول تحت التنفيذ'), F(rows.filter((a) => !a.ready).length), tr('أصل غير جاهز'), 'clock'],
+        [tr('صافي قيمة الأصول'), F(rows.reduce((s, a) => s + a.cost - a.accumulated, 0) / 100, 2), tr('ريال'), 'wallet'],
+        [tr('إهلاك الشهر'), F(rows.reduce((s, a) => s + assetPeriod(a), 0) / 100, 2), monthName(month), 'calendar'],
       ]) +
       panel(
+        tr('الحظائر') + ' · ' + F(state.barns.length),
+        tr('تعريف الحظيرة يتيح ربط القطعان بها. سجّل قيمتها مرة واحدة ضمن الأصول عند الحاجة.'),
+        `<div class="asset-houses">${houses || empty(tr('لا توجد تعريفات'), tr('أضف الحظيرة أولًا.'))}</div>`,
+      ) +
+      panel(
         tr('سجل الأصول'),
-        tr('الإهلاك بحسب تاريخ الجاهزية والأيام الفعلية للعمر'),
-        table(
+        tr('أصول تحت التنفيذ') + ' · ' + F(rows.filter((a) => !a.ready).length) + ' · ' + tr('الإهلاك بحسب تاريخ الجاهزية والأيام الفعلية للعمر'),
+        `<div class="asset-register">${table(
           [
             tr('الأصل'),
-            tr('الحظيرة'),
+            tr('التخصيص'),
             tr('التكلفة'),
+            tr('إهلاك الشهر'),
             tr('مجمع الإهلاك'),
             tr('القيمة الصافية'),
             tr('الجاهزية'),
-            tr('العمر (شهر)'),
           ],
           rows.map((a) => [
-            `${E(a.name)}<br>${refText(a.code)}`,
-            E(barnName(a.barn)),
+            `<bdi>${E(a.name)}</bdi><br>${refText(a.code)} · ${E(assetCategories()[a.category])}`,
+            `<div>${E(allocationLabel(a))}</div>${btn(tr('تفاصيل التوزيع'), 'asset-allocation', a.code, 'small ghost', 'chart')}`,
             M(a.cost),
+            M(assetPeriod(a)),
             M(a.accumulated),
             M(a.cost - a.accumulated),
             a.ready ? refText(a.ready) : pill(tr('تحت التنفيذ'), 'open'),
-            N(a.lifeMonths),
           ]),
-        ),
-      ) +
-      `<div class="callout">${tr('لا يُحمّل ثمن الحظيرة كاملًا على القطيع. يمكن تسجيل مستخلصات الإنشاء في أصل غير جاهز، ثم اعتماد الجاهزية في تاريخها. تخصَّص الأصول في هذه النسخة لحظيرة واحدة.')}</div>`
+          { empty: tr('لا توجد أصول مسجّلة'), hint: tr('اختر «أصل جديد» للشراء أو الإنشاء، أو «أصل افتتاحي» لأصل تملكه عند بداية السجلات.') },
+        )}</div>`,
+        eventBtn('open_asset', tr('أصل افتتاحي')) +
+          eventBtn('asset_add', tr('تكلفة إنشاء')) +
+          eventBtn('asset_ready', tr('اعتماد الجاهزية')),
+      )
+    );
+  }
+  function assetAllocationDialog(code) {
+    const asset = state.assets.find((row) => row.code === code);
+    if (!asset || !finance()) return;
+    const total = asset.allocations.reduce((sum, row) => sum + row.weight, 0);
+    dialog(
+      tr('تفاصيل التوزيع') + ' · ' + asset.name,
+      [asset.code, assetCategories()[asset.category], assetScopes()[asset.allocationScope], monthName(month)].join(' · '),
+      '<div class="allocation-details">' + table(
+        [tr('الحظيرة'), tr('النسبة'), tr('إهلاك الشهر'), tr('منذ بدء التسجيل')],
+        asset.allocations.map((row) => [
+          E(barnName(row.barn)) + '<br>' + refText(row.barn),
+          E(sharePercent(row.weight, total)),
+          M(row.periodDepreciation),
+          M(row.accumulated),
+        ]),
+        { compact: true, total: [tr('الإجمالي'), E(sharePercent(1, 1)), M(assetPeriod(asset)), M(asset.accumulated - asset.openingAccumulated)] },
+      ) + '</div>' +
+      list([
+        [tr('العمر (شهر)'), N(asset.lifeMonths)],
+        [tr('القيمة المتبقية'), SR(asset.residual)],
+        [tr('مجمع الإهلاك حتى الافتتاح'), SR(asset.openingAccumulated)],
+        [tr('مجمع الإهلاك'), SR(asset.accumulated)],
+        [tr('القيمة الصافية'), SR(asset.cost - asset.accumulated)],
+      ]) +
+      `<p class="callout">${asset.category === 'land'
+        ? tr('لا تخضع الأرض للإهلاك.')
+        : tr('تُحمّل حصة كل حظيرة على قطيعها بحسب أيام التربية والإنتاج. تُسجّل حصة أيام الخلو ضمن الإهلاك غير الموزع.')}</p>`,
     );
   }
   function flocks() {
@@ -2691,17 +2758,13 @@
     const price = (label = tr('سعر الوحدة (ريال)'), value = '') => nf('price', label, value, '0.0001');
     const party = (label = tr('اسم المورد / المستحق'), required = true) =>
       tf('party', label, '', required, tr('استخدم الاسم نفسه للطرف.'));
-    const cat = () =>
-      sf(
-        'category',
-        tr('نوع الأصل'),
-        [
-          ['land', tr('أرض')],
-          ['building', tr('حظيرة / مبنى')],
-          ['equipment', tr('معدات')],
-        ],
-        'building',
-      );
+    const assetFields = () => [
+      tf('code', tr('رمز الأصل')),
+      tf('name', tr('اسم الأصل')),
+      sf('category', tr('نوع الأصل'), Object.entries(assetCategories()), 'building'),
+      sf('allocationScope', tr('التخصيص'), Object.entries(assetScopes()), 'single'),
+      { ...barn(), full: true },
+    ];
     let fields = [
         df('date', tr('تاريخ الحركة'), defaultDate(t)),
         tf('ref', tr('رقم المستند'), newRef(t), true, tr('يمكن استبداله برقم الفاتورة الفعلي؛ لا تكرر المرجع.')),
@@ -2719,14 +2782,11 @@
         break;
       case 'asset':
         specific = [
-          tf('code', tr('رمز الأصل')),
-          tf('name', tr('اسم الأصل')),
-          cat(),
-          barn(),
+          ...assetFields(),
           party(),
           amount(tr('تكلفة الفاتورة (ريال)')),
           nf('residual', tr('القيمة المتبقية'), '0'),
-          nf('lifeMonths', tr('العمر المتوقع بالشهور'), '240', '1', 0, tr('للأرض: صفر، والمتبقي يساوي التكلفة.')),
+          nf('lifeMonths', tr('العمر المتوقع بالشهور'), '', '1'),
           flag('readyNow', tr('هل الأصل جاهز الآن؟'), 'yes'),
         ];
         help = tr('للإنشاء المستمر اختر «لا»، ثم أضف المستخلصات واعتمد الجاهزية لاحقًا.');
@@ -2744,21 +2804,11 @@
         break;
       case 'open_asset':
         specific = [
-          tf('code', tr('رمز الأصل')),
-          tf('name', tr('اسم الأصل')),
-          cat(),
-          barn(),
+          ...assetFields(),
           amount(tr('التكلفة الأصلية')),
           nf('accumulated', tr('مجمع الإهلاك حتى الافتتاح'), '0'),
           nf('residual', tr('القيمة المتبقية'), '0'),
-          nf(
-            'lifeMonths',
-            tr('العمر المتبقي بالشهور'),
-            '120',
-            '1',
-            0,
-            tr('الأرض: العمر والمجمع صفر والمتبقي كامل التكلفة.'),
-          ),
+          nf('lifeMonths', tr('العمر المتبقي بالشهور'), '', '1'),
         ];
         help = tr('أصل جاهز عند الافتتاح؛ يحسب الإهلاك المستقبلي من الصافي ناقص المتبقي.');
         break;
@@ -2937,6 +2987,8 @@
     'edit-translation': translationDialog,
     'request-renewal': renewalDialog,
     event: eventDialog,
+    'asset-allocation': assetAllocationDialog,
+    'barn-asset': (code) => eventDialog('asset', { barn: code, category: 'building', name: barnName(code) }),
     master: masterDialog,
     'edit-text': editTextDialog,
     void: voidDialog,
@@ -3042,7 +3094,99 @@
         `data-type="${E(t)}"`,
       ),
     );
+    if (t === 'asset' || t === 'open_asset') {
+      const form = document.getElementById('event-form');
+      form.elements.barn.closest('.field').insertAdjacentHTML('afterend', assetAllocationFields());
+      updateAssetForm(form);
+    }
     if (t === 'daily') dailyPreview();
+  }
+  function assetAllocationFields() {
+    const rows = state.barns.map(({ code, name }, i) => `
+      <div class="share-row">
+        <label>
+          <input type="checkbox" name="include-${E(code)}" data-barn-code="${E(code)}">
+          <span>${refText(code)} <bdi>${E(name)}</bdi></span>
+        </label>
+        <span class="equal-share"></span>
+        <label class="custom-share">
+          <span class="screen-reader-only">${E(tr('النسبة'))} · ${E(name)} ${E(code)}</span>
+          <input type="number" id="share-${i}" name="percent-${E(code)}" min="0.01" max="99.99" step="0.01" inputmode="decimal" dir="ltr">
+          <span aria-hidden="true">%</span>
+        </label>
+      </div>`).join('');
+    return `<p class="farm-distribution caption" hidden>${tr('يتوزع الإهلاك بالتساوي على الحظائر المسجلة وقت الحفظ وعددها {count}.', { count: F(state.barns.length) })}</p>
+      <fieldset class="asset-distribution" hidden>
+        <legend></legend>
+        ${field(sf('distributionMethod', tr('طريقة التوزيع'), [
+          ['equal', tr('بالتساوي')], ['custom', tr('نسب مخصصة')],
+        ], 'equal'))}
+        <div class="share-rows">${rows}</div>
+        <p class="share-total" role="status"></p>
+      </fieldset>
+      <p class="land-note caption" hidden>${tr('لا تخضع الأرض للإهلاك.')}</p>`;
+  }
+  function updateAssetForm(form) {
+    if (!form?.elements.allocationScope) return;
+    const fields = form.elements;
+    const scope = fields.allocationScope.value;
+    const land = fields.category.value === 'land';
+    const showField = (input, show) => {
+      if (!input) return;
+      input.disabled = !show;
+      input.closest('.field').hidden = !show;
+    };
+    for (const key of ['residual', 'lifeMonths', 'accumulated', 'readyNow']) showField(fields[key], !land);
+    form.querySelector('.land-note').hidden = !land;
+    form.querySelector('.callout').hidden = land;
+    showField(fields.barn, scope === 'single');
+    form.querySelector('.farm-distribution').hidden = land || scope !== 'farm';
+    const box = form.querySelector('.asset-distribution');
+    box.hidden = box.disabled = scope !== 'multiple';
+    if (box.hidden) return;
+    box.querySelector('legend').textContent = land ? tr('التخصيص') : tr('توزيع الإهلاك');
+    const selected = box.querySelectorAll('[data-barn-code]:checked').length;
+    const custom = fields.distributionMethod.value === 'custom';
+    let total = 0;
+    for (const row of box.querySelectorAll('.share-row')) {
+      const checked = row.querySelector('[data-barn-code]').checked;
+      const input = row.querySelector('input[type=number]');
+      input.disabled = !custom || !checked;
+      input.required = !input.disabled;
+      if (!input.disabled) total += Math.round(Number(input.value) * 100);
+      row.querySelector('.custom-share').hidden = !custom;
+      row.querySelector('.equal-share').textContent = checked && !custom ? sharePercent(1, selected) : '';
+    }
+    const status = box.querySelector('.share-total');
+    status.classList.toggle('bad', custom && selected >= 2 && total !== 10000);
+    status.textContent = selected < 2
+      ? tr('اختر حظيرتين على الأقل.')
+      : custom
+        ? tr('مجموع النسب {total} من 100٪', { total: sharePercent(total, 10000) })
+        : tr('عدد الحظائر المختارة {count}', { count: F(selected) });
+  }
+  function collectAssetAllocation(form, raw) {
+    const custom = raw.distributionMethod === 'custom';
+    delete raw.distributionMethod;
+    if (raw.category === 'land') {
+      raw.lifeMonths = '0';
+      raw.residual = raw.amount;
+      if (form.dataset.type === 'open_asset') raw.accumulated = '0';
+      else raw.readyNow = 'yes';
+    }
+    if (raw.allocationScope !== 'multiple') return;
+    const allocations = [];
+    for (const input of form.querySelectorAll('[data-barn-code]')) {
+      const barn = input.dataset.barnCode;
+      const percent = raw['percent-' + barn];
+      delete raw[input.name];
+      delete raw['percent-' + barn];
+      if (input.checked) allocations.push({ barn, weight: custom ? Math.round(Number(percent) * 100) : 1 });
+    }
+    if (allocations.length < 2) throw new Error(tr('اختر حظيرتين على الأقل.'));
+    if (custom && allocations.reduce((sum, row) => sum + row.weight, 0) !== 10000)
+      throw new Error(tr('يجب أن يكون مجموع النسب 100٪.'));
+    raw.allocations = allocations;
   }
   function dailyPreview() {
     const f = document.getElementById('event-form'),
@@ -3135,8 +3279,12 @@
     if (['admin', 'wages', 'readyNow', 'producing'].includes(key)) return value === 'yes' ? tr('نعم') : tr('لا');
     if (key === 'product') return value === 'eggs' ? tr('بيض') : tr('سماد');
     if (key === 'direction') return { ar: tr('عميل'), ap: tr('مورد'), wages: tr('أجور مستحقة') }[value];
-    if (key === 'category' && event.type !== 'expense')
-      return { land: tr('أرض'), building: tr('حظيرة / مبنى'), equipment: tr('معدات') }[value] ?? value;
+    if (key === 'category' && event.type !== 'expense') return assetCategories()[value] ?? value;
+    if (key === 'allocationScope') return assetScopes()[value];
+    if (key === 'allocations') {
+      const total = value.reduce((sum, row) => sum + row.weight, 0);
+      return value.map((row) => barnName(row.barn) + ' · ' + sharePercent(row.weight, total)).join(' / ');
+    }
     return value;
   }
   function detailDialog(ref) {
@@ -3172,6 +3320,8 @@
       waste: tr('التالف'),
       dead: tr('النفوق'),
       category: tr('الفئة'),
+      allocationScope: tr('التخصيص'),
+      allocations: tr('توزيع الإهلاك'),
       admin: tr('إداري'),
       wages: tr('أجور'),
       readyNow: tr('جاهز'),
@@ -3833,6 +3983,7 @@
       }
       if (f.id === 'event-form') {
         const t = f.dataset.type;
+        if (t === 'asset' || t === 'open_asset') collectAssetAllocation(f, raw);
         const r = await save('event', { event: { ...raw, type: t } });
         document.getElementById('dialog')?.close();
         if (raw.date.slice(0, 7) > month) month = raw.date.slice(0, 7);
@@ -3958,6 +4109,12 @@
   );
   root.addEventListener('input', (e) => {
     e.target.setCustomValidity?.('');
+    if (e.target.form?.elements.allocationScope &&
+        (e.target.closest('.asset-distribution') || ['allocationScope', 'category'].includes(e.target.name))) {
+      const form = e.target.form;
+      form.querySelector('.form-error').textContent = '';
+      updateAssetForm(form);
+    }
     if (e.target.form?.id === 'login-form' && ['username', 'password'].includes(e.target.name))
       e.target.form.elements.accountType?.closest('.field').remove();
     if (e.target.form?.expiredSubscription) expiredOffer(e.target.form);

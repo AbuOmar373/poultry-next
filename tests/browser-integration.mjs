@@ -104,6 +104,7 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
       assert.equal(await page.locator('#tenant-code').textContent(), tenant);
       const hasLink = (id) => page.locator('.sidebar [data-value="' + id + '"]').isVisible();
       assert.equal(await hasLink('inventory'), true);
+      assert.equal(await hasLink('assets'), role === 'owner' || role === 'accountant');
       assert.equal(await hasLink('accounts'), role === 'owner' || role === 'accountant');
       assert.equal(await hasLink('subscription'), role === 'owner');
     }
@@ -241,6 +242,46 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     t.diagnostic('بقي القيد المدين والدائن في دفتر اليومية بعد الدخول بالبريد، ونجح تنزيل سجل التجديد.');
     await nav(owner, 'subscription');
     await owner.locator('[data-renewal=declined] .renewal-reason').filter({ hasText: reason }).waitFor();
+
+    await nav(owner, 'assets');
+    await owner.locator('.workspace [data-action=master][data-value=barn]').click();
+    await submit(owner, '#master-form', { code: 'H02', name: 'الحظيرة الثانية' }, 'master');
+    await owner.locator('.asset-houses').filter({ hasText: 'H02' }).first().waitFor();
+    await owner.locator('.workspace [data-action=event][data-value=asset]').click();
+    const vehicle = owner.locator('#event-form');
+    await vehicle.locator('[name=category]').selectOption('vehicle');
+    await vehicle.locator('[name=allocationScope]').selectOption('multiple');
+    for (const barn of ['H01', 'H02'])
+      await vehicle.locator('input[type=checkbox][data-barn-code="' + barn + '"]').check();
+    const assetMonth = (await vehicle.locator('[name=date]').inputValue()).slice(0, 7);
+    const assetCode = 'CAR-01';
+    await submit(
+      owner,
+      '#event-form',
+      { code: assetCode, name: 'سيارة توزيع', party: 'المورد', amount: '12000', lifeMonths: '12' },
+      'event',
+    );
+    const registered = owner.locator('.asset-register').filter({ hasText: assetCode }).first();
+    await registered.waitFor();
+    await owner.reload({ waitUntil: 'domcontentloaded' });
+    await nav(owner, 'assets');
+    await registered.waitFor();
+    const state = await owner.request.get(origin + '/api/state?mode=live&month=' + assetMonth);
+    assert.equal(state.status(), 200);
+    const asset = (await state.json()).assets.find((item) => item.code === assetCode);
+    assert.equal(asset.category, 'vehicle');
+    assert.equal(asset.allocationScope, 'multiple');
+    assert.deepEqual(asset.allocations.map((part) => part.barn).sort(), ['H01', 'H02']);
+    const [first, second] = asset.allocations.map((part) => part.periodDepreciation);
+    assert(first > 0 && second > 0 && Math.abs(first - second) <= 1);
+    assert.equal(first + second, asset.accumulated);
+    await registered.locator('[data-action=asset-allocation]').click();
+    const breakdown = owner.locator('.allocation-details tbody tr:not(.total)');
+    await breakdown.first().waitFor();
+    assert.equal(await breakdown.count(), 2);
+    for (const row of await breakdown.all()) assert.match(await row.innerText(), /50[%٪]/);
+    await owner.locator('dialog [data-action=close-dialog]').click();
+    t.diagnostic('أضيفت حظيرة وسيارة من الشاشة نفسها وتوزّع إهلاك السيارة بين الحظيرتين بالتساوي.');
 
     await transact(async ({ manager }) => {
       const entry = await manager
