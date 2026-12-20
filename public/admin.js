@@ -15,12 +15,6 @@
       'Manage farms and subscriptions across Bayyad.',
       'बय्याद के सभी फ़ार्म और उनकी सदस्यताएँ एक जगह प्रबंधित करें।',
     ],
-    login: ['تسجيل الدخول', 'Sign in', 'साइन इन करें'],
-    adminOnly: [
-      'استخدم حساب مدير النظام المخصص لإدارة جميع المزارع.',
-      'Use your system administrator account to manage all farms.',
-      'सभी फ़ार्म प्रबंधित करने के लिए अपने सिस्टम प्रशासक खाते से साइन इन करें।',
-    ],
     logout: ['تسجيل الخروج', 'Sign out', 'साइन आउट करें'],
     setup: ['إنشاء حساب مدير النظام', 'Create system administrator', 'सिस्टम प्रशासक खाता बनाएँ'],
     setupHelp: [
@@ -29,7 +23,7 @@
       'सर्वर पर {command} चलाने के बाद सेटअप कोड {file} में मिलेगा।',
     ],
     code: ['رمز الإعداد', 'Setup code', 'सेटअप कोड'],
-    back: ['العودة إلى تطبيق المزرعة', 'Back to the farm app', 'फ़ार्म ऐप पर वापस जाएँ'],
+    back: ['العودة إلى تسجيل الدخول', 'Back to sign in', 'साइन इन पर वापस जाएँ'],
     username: ['اسم المستخدم', 'Username', 'उपयोगकर्ता नाम'],
     password: ['كلمة المرور', 'Password', 'पासवर्ड'],
     adminPassword: [
@@ -480,11 +474,6 @@
       'Unable to reach the server. Try again.',
       'सर्वर से संपर्क नहीं हुआ। फिर कोशिश करें।',
     ],
-    expiredSession: [
-      'انتهت جلسة المدير. سجّل الدخول مجددًا.',
-      'Your administrator session ended. Sign in again.',
-      'आपका प्रशासक सत्र समाप्त हो गया है। फिर से साइन इन करें।',
-    ],
     retry: ['إعادة المحاولة', 'Retry', 'फिर कोशिश करें'],
   };
   let lang = Object.hasOwn(languages, document.documentElement.lang) ? document.documentElement.lang : 'ar';
@@ -501,7 +490,7 @@
   const size = 12;
   let admin,
     data,
-    setup,
+    redirecting = false,
     busy = false,
     page = 0,
     view = 'farms',
@@ -586,7 +575,6 @@
     );
   const errorBox = '<div class="form-error" role="alert"></div>';
   const submit = (label, style = 'primary') => `<button type="submit" class="btn ${style}">${t(label)}</button>`;
-  const backLink = () => `<a href="/" class="adm-back">${icon('farm')}${t('back')}</a>`;
 
   async function api(endpoint, body, signal) {
     let response, result;
@@ -622,20 +610,20 @@
     root.append(el);
     noticeTimer = setTimeout(() => el.remove(), 5500);
   }
-  function login() {
+  function sessionEnded() {
+    if (redirecting) return;
+    redirecting = true;
+    clearTimeout(noticeTimer);
     clearTimeout(emailSearchTimer);
     emailRows = [];
-    Object.assign(emailFilter, { recipient: '', type: '', status: '', page: 1 });
     historyRequest?.abort();
     historyExport?.controller.abort();
-    historyExport = null;
     stopRenewals();
     admin = data = null;
-    query = status = plan = '';
-    view = 'farms';
-    for (const key of historyFields) historyFilter[key] = '';
-    historyFilter.page = 1;
-    page = 0;
+    root.replaceChildren();
+    window.location.replace('/login');
+  }
+  function renderSetup() {
     root.innerHTML = `
       <main class="adm-auth">
         <section class="adm-hero">
@@ -650,15 +638,15 @@
         <section class="adm-auth-area">
           <div class="adm-auth-form">
             <div class="adm-row"><span class="adm-secure">${icon('lock')}${t('admin')}</span>${langPicker()}</div>
-            <h2>${t(setup ? 'setup' : 'login')}</h2>
-            <p>${setup ? t('setupHelp', { file: '<bdi class="mono">.admin-setup.txt</bdi>', command: '<bdi class="mono">pnpm admin:setup</bdi>' }) : t('adminOnly')}</p>
-            <form id="admin-${setup ? 'setup' : 'login'}">
-              ${setup ? input('code', 'code', 'type="password" dir="ltr" autocomplete="one-time-code"') : ''}
+            <h2>${t('setup')}</h2>
+            <p>${t('setupHelp', { file: '<bdi class="mono">.admin-setup.txt</bdi>', command: '<bdi class="mono">pnpm admin:setup</bdi>' })}</p>
+            <form id="admin-setup">
+              ${input('code', 'code', 'type="password" dir="ltr" autocomplete="one-time-code"')}
               ${username(true)}
-              ${setup ? password('adminPassword') : input('password', 'password', 'type="password" dir="ltr" autocomplete="current-password"')}
-              ${errorBox}${submit(setup ? 'setup' : 'login')}
+              ${password('adminPassword')}
+              ${errorBox}${submit('setup')}
             </form>
-            ${backLink()}
+            <a href="/login" class="adm-back">${icon('farm')}${t('back')}</a>
           </div>
         </section>
       </main>`;
@@ -973,7 +961,7 @@
         }
         <section id="adm-results" aria-label="${t(view)}"></section>
         </div>
-        <footer>${backLink()}${btn('password', 'changePassword', 'lock', 'small ghost')}</footer>
+        <footer>${btn('password', 'changePassword', 'lock', 'small ghost')}</footer>
       </main>
       <dialog id="adm-dialog" class="dialog" aria-labelledby="adm-dialog-heading"></dialog>`;
     if (view === 'smtp') return smtpDraft ? showSmtp(smtpDraft.settings, smtpDraft) : loadSmtp();
@@ -1653,11 +1641,6 @@
       recipient: byId('smtp-recipient').value,
     });
   }
-  function sessionEnded() {
-    setup = false;
-    login();
-    notice(t('expiredSession'), true);
-  }
   // Refresh only the figures and list. Search input, selectors and any open
   // dialog keep their DOM nodes, focus, and the version the edit started with.
   function refreshList(next) {
@@ -1795,11 +1778,11 @@
   async function start(restore = false) {
     const state = await api('session');
     if (restore && admin && state.admin?.username === admin.username && byId('adm-dialog')?.open) return;
-    setup = state.setup;
     admin = state.admin;
     localize(admin?.language);
     if (admin) return reload();
-    login();
+    if (state.setup) return renderSetup();
+    sessionEnded();
   }
   async function setLanguage(value) {
     if (admin) {
@@ -1811,7 +1794,7 @@
     }
     const draft = new FormData(root.querySelector('form'));
     localize(value);
-    login();
+    renderSetup();
     for (const [name, entry] of draft) root.querySelector('form').elements.namedItem(name).value = entry;
     byId('admin-language').focus();
   }
@@ -1850,9 +1833,8 @@
       closeDialog();
       return loadHistory(true);
     }
-    if (form.id === 'admin-login' || form.id === 'admin-setup') {
-      admin = (await api(setup ? 'setup' : 'login', raw)).admin;
-      setup = false;
+    if (form.id === 'admin-setup') {
+      admin = (await api('setup', raw)).admin;
       localize(admin.language);
       root.innerHTML = `<div class="loading">${t('loading')}</div>`;
       return reload();
@@ -1912,7 +1894,7 @@
     notice(t(partial ? 'partial' : form.id === 'tenant-form' ? 'created' : 'saved'));
   }
   async function run(work, form) {
-    if (busy) return;
+    if (busy || redirecting) return;
     busy = true;
     root.setAttribute('aria-busy', 'true');
     const button = form?.querySelector('button[type=submit]');
@@ -1921,7 +1903,8 @@
     try {
       await work();
     } catch (err) {
-      if (admin && err.status === 401) {
+      if (redirecting) return;
+      if (err.status === 401 && (admin || form?.id !== 'admin-setup')) {
         sessionEnded();
       } else if (form?.isConnected) {
         if (err.status === 409 && (form.record || form.id === 'tenant-form')) {
@@ -1974,8 +1957,7 @@
           return;
         case 'logout':
           await api('logout', {});
-          login();
-          return;
+          return sessionEnded();
         case 'activity':
         case 'plans':
         case 'smtp':

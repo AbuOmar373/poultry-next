@@ -44,10 +44,15 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     browser = await chromium.launch({ headless: true, executablePath, timeout: 30000 });
     const errors = [];
     const endpoints = new Set();
+    const loginRequests = [];
     async function open(route) {
       const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
       page.setDefaultTimeout(18000);
       page.on('pageerror', (error) => errors.push(error.message));
+      page.on('request', (request) => {
+        const path = new URL(request.url()).pathname;
+        if (request.method() === 'POST' && path.endsWith('/login')) loginRequests.push(path);
+      });
       page.on('response', (response) => {
         const path = new URL(response.url()).pathname;
         if (response.status() >= 400) errors.push(path + ' ' + response.status());
@@ -56,8 +61,20 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
       await page.goto(origin + route, { waitUntil: 'domcontentloaded' });
       return page;
     }
+    const loginSelector = '#login-form[data-step=login]';
+    async function expectLogin(page) {
+      await page.waitForURL(origin + '/login');
+      const form = page.locator(loginSelector);
+      await form.waitFor();
+      assert.deepEqual(
+        await form.locator('[name]').evaluateAll((fields) => fields.map((field) => field.name).sort()),
+        ['password', 'username'],
+      );
+      assert.equal(await page.locator('#admin-login, #admin-setup, .admin-login-link, a[href="/admin"]').count(), 0);
+    }
     async function submit(page, selector, fields, endpoint) {
       const form = page.locator(selector);
+      if (endpoint === 'login') await expectLogin(page);
       for (const [name, value] of Object.entries(fields)) {
         const field = form.locator('[name="' + name + '"]');
         if (await field.evaluate((el) => el.tagName === 'SELECT')) await field.selectOption(value);
@@ -70,12 +87,29 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
         form.locator('button[type=submit]').click(),
       ]);
       assert(response.ok(), endpoint + ' ' + response.status());
+      if (endpoint === 'login') {
+        const identifier = fields.username.includes('@') ? 'email' : 'username';
+        const credentials = response.request().postDataJSON();
+        assert.deepEqual(Object.keys(credentials).sort(), [identifier, 'password'].sort());
+        assert.equal(credentials[identifier], fields.username);
+      }
     }
     const nav = (page, value) => page.locator('.sidebar [data-action=nav][data-value="' + value + '"]').click();
     const tenant = 'nest-browser';
     const password = 'Test-Only-Secret123';
     const email = 'owner@example.test';
+    async function expectFarm(page, role) {
+      await page.waitForURL(origin + '/');
+      await page.locator('.sidebar [data-value=dashboard][aria-current=page]').waitFor();
+      assert.equal(await page.locator('#tenant-code').textContent(), tenant);
+      const hasLink = (id) => page.locator('.sidebar [data-value="' + id + '"]').isVisible();
+      assert.equal(await hasLink('inventory'), true);
+      assert.equal(await hasLink('accounts'), role === 'owner' || role === 'accountant');
+      assert.equal(await hasLink('subscription'), role === 'owner');
+    }
     const owner = await open('/');
+    await expectLogin(owner);
+    await owner.locator('[data-action=register]').click();
     await submit(
       owner,
       '#login-form[data-step=register]',
@@ -107,10 +141,10 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     );
     const preference = 'select[data-user-language=worker]';
     await owner.locator(preference).waitFor();
-    const worker = await open('/');
-    await submit(worker, '#login-form[data-step=login]', { tenant, username: 'worker', password }, 'login');
+    const worker = await open('/login');
+    await submit(worker, loginSelector, { username: 'worker', password }, 'login');
     await worker.locator('html[lang=en][dir=ltr] .workspace').waitFor();
-    assert.equal(await worker.locator('.sidebar [data-value=accounts]').count(), 0);
+    await expectFarm(worker, 'worker');
     t.diagnostic('سُجّلت مزرعة، وأُنشئ موظف وطبّق النظام تفضيل اللغة عند الدخول.');
 
     await owner.locator(preference).selectOption('hi');
@@ -125,10 +159,40 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     assert.equal(await owner.locator('.titleline').innerText(), 'مزرعة النور');
     t.diagnostic('تزامنت اللغة في الاتجاهين وظهر النص المعدّل في جلسة الموظف دون إعادة تحميل.');
 
+    for (const role of ['warehouse', 'accountant']) {
+      const created = await owner.context().request.post(origin + '/api/users', {
+        headers: { Origin: origin },
+        data: { username: role, name: role, password, role, language: 'en' },
+      });
+      assert.equal(created.status(), 201, role);
+      const staff = await open('/login');
+      await submit(staff, loginSelector, { username: role, password }, 'login');
+      await expectFarm(staff, role);
+      await staff.goto(origin + '/login', { waitUntil: 'domcontentloaded' });
+      await expectFarm(staff, role);
+      await staff.locator('.top-actions [data-action=logout]').click();
+      await expectLogin(staff);
+      await staff.close();
+    }
+    t.diagnostic('احتفظ المحاسب وأمين المستودع بصلاحياتهما عند فتح صفحة الدخول بجلسة نشطة.');
+
+    const setup = await open('/admin');
+    await submit(setup, '#admin-setup', { code, username: 'platform', password }, 'admin/setup');
+    await setup.locator('#admin-farms').waitFor();
+    await setup.locator('.adm-tools [data-action=logout]').click();
+    await expectLogin(setup);
+    await setup.close();
+
     const admin = await open('/admin');
-    await submit(admin, '#admin-setup', { code, username: 'platform', password }, 'admin/setup');
+    await submit(admin, loginSelector, { username: 'platform', password }, 'login');
+    await admin.waitForURL(origin + '/admin');
     const farmRow = admin.locator('tr[data-tenant="' + tenant + '"]');
     await farmRow.waitFor();
+    assert.equal(await admin.locator('.adm-user').textContent(), 'platform');
+    await admin.goto(origin + '/login', { waitUntil: 'domcontentloaded' });
+    await admin.waitForURL(origin + '/admin');
+    await farmRow.waitFor();
+    t.diagnostic('عاد المدير بعد الخروج إلى شاشة الدخول الموحدة، وفتحت جلسة المدير النشطة لوحة الإدارة تلقائيًا.');
     await nav(owner, 'subscription');
     await owner.locator('[data-action=request-renewal]').click();
     await owner.locator('#renewal-form input[value=monthly]').check();
@@ -165,9 +229,10 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     assert.equal(await download.failure(), null);
     await owner.locator('.top-actions [data-action=logout]').click();
     const nextState = owner.waitForResponse((r) => new URL(r.url()).pathname === '/api/state');
-    await submit(owner, '#login-form[data-step=login]', { username: email, password }, 'login');
+    await submit(owner, loginSelector, { username: email, password }, 'login');
     assert.equal((await (await nextState).json()).report.cash, 125000);
-    await owner.locator('.workspace').waitFor();
+    await expectFarm(owner, 'owner');
+    assert.deepEqual(loginRequests, Array(5).fill('/api/login'));
     await nav(owner, 'reports');
     await owner.locator('[data-action=report-tab][data-value=journal]').click();
     await owner.locator('#ledgerAccount').waitFor();

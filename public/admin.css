@@ -20,7 +20,6 @@
   margin: auto;
 }
 .adm-row,
-.adm-wrap footer,
 .adm-header .adm-wrap {
   display: flex;
   align-items: center;
@@ -136,7 +135,7 @@
 }
 .adm-wrap footer {
   padding: 20px 2px 40px;
-  flex-wrap: wrap;
+  text-align: end;
 }
 .adm-back {
   font-size: 13px;

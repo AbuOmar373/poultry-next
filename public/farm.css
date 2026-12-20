@@ -31,18 +31,6 @@
   gap: 8px;
   margin-bottom: 14px;
 }
-.admin-login-link {
-  display: inline-flex;
-  gap: 5px;
-  align-items: center;
-  margin-inline-end: auto;
-  color: #35604e;
-  font-size: 13px;
-  font-weight: 600;
-  text-decoration: none;
-}
-.admin-login-link:hover, .admin-login-link:focus-visible { text-decoration: underline; }
-.admin-login-link .icon { width: 16px; height: 16px; }
 
 html[lang="hi"] { font-family: "Noto Sans Devanagari","Kohinoor Devanagari","Nirmala UI",sans-serif; }
 html[lang="hi"] h1, html[lang="hi"] .metric .value { letter-spacing:normal; }

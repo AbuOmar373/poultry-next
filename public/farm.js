@@ -76,7 +76,7 @@
         for (const input of login.querySelectorAll('input')) {
           next.elements.namedItem(input.name).value = input.value;
         }
-        syncLoginIdentifier(next);
+        if (login.elements.accountType) showAccountChoice(next, login.elements.accountType.value);
         if (login.expiredSubscription) expiredOffer(next, login.expiredSubscription, selectedPlan);
       } else if (view) {
         showView(view);
@@ -99,6 +99,8 @@
     stopLanguageUpdates?.();
     if (!user) return;
     const account = user;
+    const updates = new AbortController();
+    const { signal } = updates;
     let source,
       timer,
       stopped = false,
@@ -113,6 +115,7 @@
     window.addEventListener('online', invalidateView);
     stopLanguageUpdates = () => {
       stopped = true;
+      updates.abort();
       window.removeEventListener('online', invalidateView);
       clearTimeout(timer);
       source?.close();
@@ -160,7 +163,7 @@
         const revision = requested;
         const offline = !source || source.readyState !== EventSource.OPEN;
         const shell = root.querySelector('.shell');
-        const session = await api('session');
+        const session = await api('session', { signal });
         if (stopped || user !== account) return;
         if (session.user?.tenant !== account.tenant || session.user?.username !== account.username) {
           endSession();
@@ -172,9 +175,9 @@
         let view, listing;
         if (target !== language || revision !== applied || offline) {
           await loadMessages(target);
-          view = await loadView(target);
+          view = await loadView(target, signal);
         } else if (owner() && page === 'settings' && !translationView) {
-          listing = (await api('users')).users;
+          listing = (await api('users', { signal })).users;
         } else return;
         if (stopped || user !== account) return;
         // Navigation, a submission or a newer notification takes priority.
@@ -527,7 +530,7 @@
   const locName = (c) => state.locations.find((x) => x.code === c)?.name ?? c;
   const refText = (x) => `<span class="table-ref">${E(x)}</span>`;
   const resultClass = (x) => (x < 0 ? 'bad' : 'good');
-  async function api(path, { method = 'GET', body, lang = language } = {}) {
+  async function api(path, { method = 'GET', body, lang = language, signal } = {}) {
     // If another tab has signed in to a different farm, the shared session
     // cookie may have changed. The server checks this against its session.
     const account = user;
@@ -538,6 +541,7 @@
     try {
       r = await fetch('/api/' + u, {
         method,
+        signal,
         credentials: 'same-origin',
         headers: {
           'X-Farm-Language': lang,
@@ -556,6 +560,7 @@
       if (r.status === 401 && account) endSession();
       throw Object.assign(new Error(j.error || tr('تعذر الاتصال')), {
         status: r.status,
+        chooseAccount: path === 'login' && r.status === 409 && j.chooseAccount,
         expiredSubscription: path === 'login' && r.status === 403 ? j.expiredSubscription : undefined,
       });
     }
@@ -572,11 +577,12 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => x.remove(), 5500);
   }
-  async function loadView(lang) {
-    const data = await api('state?month=' + encodeURIComponent(month), { lang });
-    const accounts = page === 'settings' && owner() ? (await api('users', { lang })).users : [];
-    const entries = page === 'audit' && finance() ? (await api('audit', { lang })).audit : [];
-    const translations = translationView && finance() ? (await api('translations', { lang })).rows : null;
+  async function loadView(lang, signal) {
+    const options = { lang, signal };
+    const data = await api('state?month=' + encodeURIComponent(month), options);
+    const accounts = page === 'settings' && owner() ? (await api('users', options)).users : [];
+    const entries = page === 'audit' && finance() ? (await api('audit', options)).audit : [];
+    const translations = translationView && finance() ? (await api('translations', options)).rows : null;
     return { data, accounts, entries, translations };
   }
   function viewChanged(view) {
@@ -632,6 +638,7 @@
   function initialMonth() {
     return mode === 'demo' && user.legacyDemo ? '2026-06' : today().slice(0, 7);
   }
+  const isLoginPath = () => ['/login', '/login/'].includes(window.location.pathname);
   async function enterFarm(account, resume = false) {
     await useAccount(account);
     if (user !== account) return;
@@ -648,6 +655,7 @@
       if (user === account) initializationError(error);
       return;
     }
+    if (isLoginPath()) window.history.replaceState(null, '', '/');
     watchLanguage();
   }
   function initializationError(e) {
@@ -662,9 +670,12 @@
     }
     setLanguage(language);
     try {
-      const s = await api('session');
-      if (s.user) await enterFarm(s.user, true);
-      else loginScreen(s.setup && window.location.pathname !== '/login' ? 'register' : 'login');
+      const session = await api('session');
+      if (session.user) return await enterFarm(session.user, true);
+      // The platform cookie is deliberately scoped to /api/admin.
+      const platform = await api('admin/session');
+      if (platform.admin) return window.location.replace('/admin');
+      loginScreen();
     } catch (e) {
       initializationError(e);
     }
@@ -678,32 +689,28 @@
   });
   const emailPurpose = () => tr('استخدم بريدك لتسجيل الدخول واستعادة كلمة المرور.');
 
-  function syncLoginIdentifier(form) {
-    if (form?.dataset.step !== 'login') return;
-    const { username, tenant } = form.elements;
-    const byEmail = username.value.includes('@');
-    tenant.disabled = byEmail;
-    tenant.closest('.field').hidden = byEmail;
-  }
   function loginCredentials(form) {
     const raw = Object.fromEntries(new FormData(form));
-    if (form.dataset.step === 'login' && raw.username.includes('@'))
-      return { email: raw.username.trim(), password: raw.password };
-    return { ...raw, tenant: form.elements.tenant.value.trim().toLowerCase() };
+    if (form.dataset.step === 'register') return { ...raw, tenant: raw.tenant.trim().toLowerCase() };
+    const username = raw.username.trim();
+    if (username.includes('@')) return { email: username, password: raw.password };
+    const credentials = { username, password: raw.password };
+    if (raw.accountType) credentials.accountType = raw.accountType;
+    return credentials;
+  }
+  function showAccountChoice(form, value = '') {
+    const choice = field({
+      name: 'accountType',
+      label: tr('اختر الحساب الذي تريد الدخول إليه.'),
+      options: [
+        ['farm', tr('حساب المزرعة')],
+        ['admin', tr('إدارة النظام')],
+      ],
+      value,
+    });
+    form.querySelector('.form-error').insertAdjacentHTML('beforebegin', choice);
   }
   function loginFields(register) {
-    const tenant = field({
-      name: 'tenant',
-      label: tr('رمز المزرعة'),
-      value: register ? '' : farmPreference('farmTenant') || 'main',
-      autocomplete: 'off',
-      maxLength: 40,
-      help: register
-        ? tr(
-            'اختر رمزًا فريدًا للدخول من 3 إلى 40 حرفًا إنجليزيًا صغيرًا أو رقمًا. يمكنك استخدام الشرطة بين الكلمات.',
-          )
-        : tr('للحسابات السابقة استخدم الرمز main.'),
-    });
     const username = field({
       name: 'username',
       label: register ? tr('اسم المستخدم (بالإنجليزية)') : tr('البريد الإلكتروني أو اسم المستخدم'),
@@ -717,13 +724,22 @@
       type: 'password',
       autocomplete: register ? 'new-password' : 'current-password',
     });
-    const profile = register
-      ? field({ name: 'farmName', label: tr('اسم المزرعة'), autocomplete: 'organization' }) +
-        tenant +
-        `<div class="login-owner">${field({ name: 'name', label: tr('اسم المالك'), autocomplete: 'name', maxLength: 80 })}${username}</div>` +
-        field({ ...emailField(), help: emailPurpose() })
-      : username + tenant;
-    return profile + password;
+    if (!register) return username + password;
+    return (
+      field({ name: 'farmName', label: tr('اسم المزرعة'), autocomplete: 'organization' }) +
+      field({
+        name: 'tenant',
+        label: tr('رمز المزرعة'),
+        autocomplete: 'off',
+        maxLength: 40,
+        help: tr(
+          'اختر رمزًا فريدًا للمزرعة من 3 إلى 40 حرفًا إنجليزيًا صغيرًا أو رقمًا. يمكنك استخدام الشرطة بين الكلمات.',
+        ),
+      }) +
+      `<div class="login-owner">${field({ name: 'name', label: tr('اسم المالك'), autocomplete: 'name', maxLength: 80 })}${username}</div>` +
+      field({ ...emailField(), help: emailPurpose() }) +
+      password
+    );
   }
 
   function recoveryFields(reset) {
@@ -768,13 +784,14 @@
   }
 
   function loginScreen(step = 'login', email = '', resendAt = 0) {
+    if (!isLoginPath()) window.history.replaceState(null, '', '/login');
     const register = step === 'register';
     const reset = step === 'reset-password';
     const recovering = reset || step === 'forgot-password';
     const [title, description, submit] = {
       login: [
         tr('تسجيل الدخول'),
-        tr('أدخل بريدك الإلكتروني، أو استخدم اسم المستخدم مع رمز المزرعة.'),
+        tr('أدخل بريدك الإلكتروني أو اسم المستخدم وكلمة المرور.'),
         tr('دخول إلى النظام'),
       ],
       register: [
@@ -801,7 +818,7 @@
       </section>
       <section class="login-form">
         <div class="login-card">
-          <div class="login-tools"><a class="admin-login-link" href="/admin">${I('settings')}${tr('إدارة النظام')}</a>${languagePicker()}</div>
+          <div class="login-tools">${languagePicker()}</div>
           <h2>${title}</h2>
           ${register ? `<div class="trial-offer callout"><strong>${description}</strong><p>${trialPolicy()}</p></div>` : `<p>${description}</p>`}
           <form id="${recovering ? step : 'login'}-form" data-step="${step}" data-register="${register ? 'yes' : 'no'}">
@@ -826,10 +843,7 @@
     const form = root.querySelector('.login-card form');
     if (recovering) form.elements.email.value = email;
     if (reset) resendCountdown(form, resendAt);
-    if (step === 'login') {
-      if (email) form.elements.username.value = email;
-      syncLoginIdentifier(form);
-    }
+    if (step === 'login' && email) form.elements.username.value = email;
   }
 
   function initialLetter(name) {
@@ -3645,11 +3659,14 @@
 
       if (a === 'logout') {
         loading = true;
+        // Stop any in-flight view refresh before revoking its session.
+        stopLanguageUpdates?.();
         try {
           await api('logout', { method: 'POST', body: {} });
           endSession();
         } finally {
           loading = false;
+          if (user) watchLanguage();
         }
         return;
       }
@@ -3667,7 +3684,6 @@
         return;
       }
       if (el.id === 'language') return switchLanguage(el);
-      if (el.name === 'username') syncLoginIdentifier(el.form);
       if (el.closest('.renewal-filters')) return loadRenewalLog();
       if (translationView && (el.id === 'translation-kind' || el.id === 'translation-origin')) {
         translationView[el.id === 'translation-kind' ? 'kind' : 'origin'] = el.value;
@@ -3770,6 +3786,7 @@
         if (f.expiredSubscription) expiredOffer(f);
         const r = await save(register ? 'register' : 'login', loginCredentials(f));
         f.elements.password.value = '';
+        if (r.admin) return window.location.replace('/admin');
         await enterFarm(r.user);
         if (user && translationStatus) saved(tr('تم الحفظ بنجاح'));
         return;
@@ -3873,6 +3890,11 @@
       await refresh();
       saved(tr('تم الحفظ بنجاح'));
     } catch (err) {
+      if (f.id === 'login-form' && err.chooseAccount) {
+        showAccountChoice(f);
+        requestAnimationFrame(() => f.elements.accountType?.focus());
+        return;
+      }
       if (f.id === 'login-form' && err.expiredSubscription) return expiredOffer(f, err.expiredSubscription);
       if (f.id === 'expired-renewal-form' && err.status && err.status < 500) {
         expiredOffer(login);
@@ -3936,8 +3958,9 @@
   );
   root.addEventListener('input', (e) => {
     e.target.setCustomValidity?.('');
+    if (e.target.form?.id === 'login-form' && ['username', 'password'].includes(e.target.name))
+      e.target.form.elements.accountType?.closest('.field').remove();
     if (e.target.form?.expiredSubscription) expiredOffer(e.target.form);
-    if (e.target.name === 'username') syncLoginIdentifier(e.target.form);
     if (e.target.name === 'code' && e.target.form?.id === 'reset-password-form') {
       // Accept Arabic, Eastern Arabic and Devanagari digits without losing leading zeros.
       e.target.value = e.target.value.replace(/[٠-٩۰-۹०-९]/g, (digit) => {

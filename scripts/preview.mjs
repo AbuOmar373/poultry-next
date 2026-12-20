@@ -27,9 +27,9 @@ export async function servePreview(req, res) {
     res.end();
     return;
   }
-  if (['/', '/admin', '/admin/'].includes(url.pathname)) {
+  if (['/', '/login', '/login/', '/admin', '/admin/'].includes(url.pathname)) {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-    res.end(html(req, url.pathname !== '/'));
+    res.end(html(req, url.pathname.startsWith('/admin')));
     return;
   }
   const route = routes[url.pathname];
