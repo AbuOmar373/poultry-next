@@ -70,13 +70,13 @@
   text-overflow: ellipsis;
   font-weight: bold;
   font-size: 13px;
-  padding-inline-start: 16px;
-  margin-inline-start: 12px;
+  padding-inline-start: 10px;
+  margin-inline-start: 8px;
   border-inline-start: 1px solid #567668;
 }
 .adm-header .adm-wrap {
   min-height: 78px;
-  gap: clamp(16px, 2vw, 40px);
+  gap: 16px;
 }
 .adm-header nav {
   align-self: stretch;
@@ -87,7 +87,7 @@
   border-bottom: 3px solid transparent;
   background: none;
   color: #d5e6dd;
-  padding: 3px clamp(8px, 1vw, 16px) 0;
+  padding: 3px 9px 0;
   font-weight: bold;
   white-space: nowrap;
 }
@@ -252,6 +252,8 @@
 .adm-filters select {
   cursor: pointer;
   min-width: 148px;
+  max-width: min(28vw, 320px);
+  text-overflow: ellipsis;
 }
 #admin-renewal-history .adm-title {
   flex-wrap: wrap;
@@ -267,6 +269,9 @@
   padding: 8px 10px;
   font-size: 13px;
   text-overflow: ellipsis;
+}
+#email-recipient:placeholder-shown {
+  direction: inherit;
 }
 .email-filters .btn {
   min-height: 42px;
@@ -564,6 +569,168 @@
 #admin-password .field + .field {
   margin-top: 12px;
 }
+
+/* Plan prices apply to the whole term. Cards show the same benefits and
+   period the owner sees when requesting a subscription. */
+#admin-plans .adm-title {
+  flex-wrap: wrap;
+  padding-bottom: 12px;
+}
+.plan-hint {
+  font-size: 13px;
+  margin-bottom: 20px;
+}
+#admin-plans #adm-results {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 18px;
+  border: 0;
+  box-shadow: none;
+  background: none;
+  overflow: visible;
+}
+.adm-plan-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-radius: 15px;
+  border: 1px solid var(--line);
+  padding: clamp(16px, 2vw, 24px);
+  background: white;
+  box-shadow: var(--shadow);
+  overflow-wrap: anywhere;
+}
+.plan-heading {
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.plan-heading .adm-badge {
+  flex-shrink: 0;
+}
+.plan-heading h2 {
+  font-size: 19px;
+}
+.plan-cost,
+.plan-cost span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.plan-cost {
+  margin-block: 16px;
+  padding: 12px 14px;
+  gap: 5px 12px;
+  border-radius: 10px;
+  background: #f0f5ee;
+  color: var(--green);
+  justify-content: space-between;
+  font-size: 13px;
+  min-height: 58px;
+}
+.plan-cost strong {
+  font-size: 21px;
+  font-variant-numeric: tabular-nums;
+}
+.plan-cost .unpriced {
+  font-size: 14px;
+}
+.adm-plan-features {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  font-size: 13px;
+}
+.adm-plan-features li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 9px;
+}
+.adm-plan-features .icon {
+  margin-top: 2px;
+  width: 16px;
+  height: 16px;
+  color: var(--green);
+}
+.adm-plan-card details {
+  margin-bottom: 8px;
+}
+.adm-plan-card summary {
+  cursor: pointer;
+  font-weight: bold;
+  color: var(--green);
+  font-size: 13px;
+  padding-block: 6px;
+}
+.adm-plan-card .actions {
+  justify-content: space-between;
+  margin-top: auto;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.plan-selected {
+  font-weight: bold;
+  color: var(--green);
+  margin-top: 12px;
+}
+#adm-plan {
+  text-overflow: ellipsis;
+}
+.plan-languages {
+  display: flex;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--light);
+}
+.plan-languages button {
+  flex: 1;
+  min-width: 0;
+  font-weight: bold;
+  font-size: 13px;
+  background: transparent;
+  border: none;
+  border-radius: 7px;
+  color: var(--green);
+  padding: 7px 3px;
+}
+.plan-languages button[aria-pressed='true'] {
+  background: var(--green);
+  color: white;
+}
+#plan-form fieldset .field {
+  margin-top: 12px;
+}
+.plan-rates {
+  margin-block: 17px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: 12px;
+}
+.plan-visibility {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: bold;
+  color: var(--green);
+  cursor: pointer;
+}
+.plan-visibility input {
+  margin: 0;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--green);
+}
+@media (max-width: 480px) {
+  .plan-rates {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .plan-rates .field:first-child {
+    grid-column: 1 / -1;
+  }
+}
 #adm-dialog .caption {
   margin-top: 6px;
 }
@@ -659,6 +826,14 @@
     padding-inline: 8px;
   }
 }
+@media (min-width: 1281px) and (max-width: 1340px) {
+  .adm-header .adm-wrap {
+    width: 95%;
+  }
+  .adm-header nav {
+    gap: 4px;
+  }
+}
 @media (max-width: 1050px) {
   .adm-wrap {
     width: 95%;
@@ -684,10 +859,7 @@
     padding-inline: 8px;
   }
 }
-@media (max-width: 1160px) {
-  .adm-user {
-    display: none;
-  }
+@media (max-width: 1280px) {
   .adm-header .adm-wrap {
     flex-wrap: wrap;
     gap: 6px;
@@ -700,10 +872,10 @@
     gap: 8px;
   }
 }
-@media (max-width: 730px) {
+@media (max-width: 870px) {
   .adm-header nav {
     display: grid;
-    grid-template-columns: 0.9fr 1.45fr 1.1fr 1fr 1fr;
+    grid-template-columns: 0.9fr 0.85fr 1.45fr 1.1fr 1fr 1fr;
     gap: 2px;
   }
   .adm-header nav button {
@@ -843,6 +1015,9 @@
   }
 }
 @media (max-width: 640px) {
+  .adm-user {
+    display: none;
+  }
   .adm-wrap {
     width: calc(100% - 24px);
   }
@@ -1073,17 +1248,15 @@
     display: none;
   }
 }
-@media (max-width: 420px) {
+@media (max-width: 590px) {
   .adm-header nav {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .adm-header nav button {
-    grid-column: span 2;
     min-height: 40px;
   }
-  .adm-header nav button:nth-last-child(-n + 2) {
-    grid-column: span 3;
-  }
+}
+@media (max-width: 420px) {
   .email-filters {
     grid-template-columns: minmax(0, 1fr);
   }

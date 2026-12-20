@@ -121,9 +121,9 @@
     emailRetryOf: ['إعادة للرسالة {id}', 'Resend of {id}', '{id} को फिर भेजा'],
     resendEmail: ['إعادة الإرسال', 'Resend', 'फिर भेजें'],
     resendUnavailable: [
-      'الإرسال جارٍ أو لم يعد الحساب أو عنوانه صالحًا.',
-      'Sending in progress, or the account or email address is no longer valid.',
-      'ईमेल भेजा जा रहा है या खाता या ईमेल पता अब मान्य नहीं है।',
+      'الإرسال جارٍ أو لم تعد المزرعة أو الحساب أو عنوان البريد متاحًا.',
+      'Sending in progress, or the farm, account or address is unavailable.',
+      'ईमेल भेजा जा रहा है या फ़ार्म, खाता या ईमेल पता उपलब्ध नहीं है।',
     ],
     resendTitle: ['تأكيد إعادة الإرسال', 'Confirm resend', 'फिर से भेजने की पुष्टि करें'],
     resendTest: [
@@ -232,6 +232,8 @@
     ],
     receivedMany: ['وصلت طلبات تجديد جديدة', 'New renewal requests received', 'नवीनीकरण के नए अनुरोध आए हैं'],
     'renewal-request': ['طلب تجديد', 'Renewal request', 'नवीनीकरण का अनुरोध'],
+    requestedMonthly: ['طلب باقة شهرية', 'Monthly plan requested', 'मासिक प्लान का अनुरोध'],
+    requestedAnnual: ['طلب باقة سنوية', 'Annual plan requested', 'वार्षिक प्लान का अनुरोध'],
     review: ['مراجعة الطلب', 'Review request', 'अनुरोध देखें'],
     requestHint: [
       'للموافقة، مدّد الاشتراك أو اختر خطة بلا مدة محددة ثم احفظ التغييرات.',
@@ -276,10 +278,80 @@
     scheduled: ['لم يبدأ بعد', 'Scheduled', 'आगामी'],
     cancelled: ['اشتراك ملغى', 'Cancelled', 'रद्द'],
     expired: ['اشتراك منتهٍ', 'Expired', 'समाप्त'],
-    plans: ['جميع الخطط', 'All plans', 'सभी प्लान'],
+    allPlans: ['جميع الخطط', 'All plans', 'सभी प्लान'],
+    plans: ['الباقات', 'Plans', 'प्लान'],
+    planTitle: ['باقات الاشتراك', 'Subscription plans', 'सदस्यता प्लान'],
+    planHint: [
+      'تظهر الباقات المفعّلة لمالك المزرعة عند الاشتراك أو التجديد. السعر المعروض يشمل مدة الباقة كاملة.',
+      'Farm owners can choose an active plan when subscribing or renewing. Prices cover the full term.',
+      'फ़ार्म मालिक सदस्यता लेने या नवीनीकरण करने पर सक्रिय प्लान चुन सकते हैं। कीमत पूरी अवधि की है।',
+    ],
+    addPlan: ['إضافة باقة', 'Add plan', 'प्लान जोड़ें'],
+    editPlan: ['تعديل الباقة', 'Edit plan', 'प्लान बदलें'],
+    savePlan: ['حفظ الباقة', 'Save plan', 'प्लान सहेजें'],
+    enablePlan: ['تفعيل الباقة', 'Enable plan', 'प्लान चालू करें'],
+    disablePlan: ['إيقاف الباقة', 'Disable plan', 'प्लान बंद करें'],
+    enablePlanHint: [
+      'سيتمكّن مالكو المزارع من اختيار هذه الباقة للاشتراك أو التجديد.',
+      'Farm owners will be able to choose this plan for a new subscription or renewal.',
+      'फ़ार्म मालिक नई सदस्यता या नवीनीकरण के लिए यह प्लान चुन सकेंगे।',
+    ],
+    disablePlanHint: [
+      'ستختفي الباقة من الخيارات الجديدة. تبقى الاشتراكات القائمة والطلبات المعلّقة بشروطها السابقة.',
+      'This plan will no longer be offered. Existing subscriptions and pending requests keep their original terms.',
+      'यह प्लान अब विकल्पों में नहीं दिखेगा। मौजूदा सदस्यताओं और लंबित अनुरोधों की शर्तें वही रहेंगी।',
+    ],
+    planChanges: [
+      'تنطبق التغييرات على الاختيارات الجديدة فقط. تحتفظ الاشتراكات والطلبات السابقة بسعر الباقة ومدتها ومميزاتها.',
+      'Changes apply to new selections only. Existing subscriptions and requests keep their price, term and features.',
+      'बदलाव केवल नए चयन पर लागू होंगे। पुरानी सदस्यताओं और अनुरोधों की कीमत, अवधि और सुविधाएँ नहीं बदलेंगी।',
+    ],
+    planName: ['اسم الباقة', 'Plan name', 'प्लान का नाम'],
+    planFeatures: ['مميزات الباقة', 'Plan features', 'प्लान की सुविधाएँ'],
+    planFeaturesHint: [
+      'اكتب ميزة واحدة في كل سطر، بحد أقصى 20 ميزة و200 حرف للميزة.',
+      'Enter one feature per line, up to 20 features and 200 characters each.',
+      'हर पंक्ति में एक सुविधा लिखें। अधिकतम 20 सुविधाएँ और प्रत्येक में 200 अक्षर।',
+    ],
+    planLocales: [
+      'أدخل الاسم والمميزات بلغة واحدة على الأقل. إذا لم تتوفر ترجمة بلغة المالك، ستظهر له إحدى اللغات المتاحة.',
+      'Enter a name and features in at least one language. Owners see an available translation if theirs is missing.',
+      'कम से कम एक भाषा में नाम और सुविधाएँ लिखें। मालिक की भाषा न मिलने पर उपलब्ध भाषा दिखाई जाएगी।',
+    ],
+    planIncomplete: [
+      'أدخل اسم الباقة وميزة واحدة على الأقل في هذه اللغة، أو اترك الحقلين فارغين واستخدم لغة أخرى.',
+      'Enter a plan name and at least one feature in this language, or leave both fields blank and use another language.',
+      'इस भाषा में नाम और कम से कम एक सुविधा लिखें या दोनों फ़ील्ड खाली छोड़कर दूसरी भाषा का उपयोग करें।',
+    ],
+    planPrice: ['السعر بالريال السعودي', 'Price in SAR', 'कीमत (सऊदी रियाल)'],
+    planContact: ['تواصل مع الإدارة للسعر', 'Contact admin for price', 'कीमत के लिए व्यवस्थापक से संपर्क करें'],
+    planDuration: ['المدة', 'Duration', 'अवधि'],
+    planUnit: ['وحدة المدة', 'Time unit', 'इकाई'],
+    day: ['يوم', 'Days', 'दिन'],
+    month: ['شهر', 'Months', 'महीने'],
+    year: ['سنة', 'Years', 'वर्ष'],
+    planVisible: ['إتاحة الباقة لمالكي المزارع', 'Offer to farm owners', 'फ़ार्म मालिकों को प्लान दिखाएँ'],
+    planMore: ['عرض بقية المميزات', 'More features', 'अन्य सुविधाएँ'],
+    requestedPackage: ['الباقة المطلوبة', 'Requested plan', 'अनुरोधित प्लान'],
+    planLocked: [
+      'عند التجديد ستُعتمد الباقة بالسعر والمدة وقت تقديم الطلب.',
+      'Renewal uses the price and term from the original request.',
+      'नवीनीकरण मूल अनुरोध की कीमत और अवधि के अनुसार होगा।',
+    ],
+    planUnavailable: [
+      'هذه الباقة موقوفة. اختر باقة أخرى للتجديد.',
+      'This plan is disabled. Choose a different one to renew.',
+      'यह प्लान बंद है। नवीनीकरण के लिए दूसरा प्लान चुनें।',
+    ],
+    planChoose: ['اختر باقة', 'Select a plan', 'प्लान चुनें'],
     plan: ['خطة الاشتراك', 'Plan', 'सदस्यता प्लान'],
     unlimited: ['بلا مدة محددة', 'Unlimited', 'असीमित'],
-    trial: ['تجريبية', 'Trial', 'ट्रायल'],
+    trial: ['تجربة مجانية', 'Free trial', 'मुफ़्त ट्रायल'],
+    trialHint: [
+      'المدة الافتراضية للتجربة ثلاثة أشهر مجانًا دون طلب وسيلة دفع. يتوقف الدخول عند انتهائها ما لم تُفعّل باقة أو تجدّد الاشتراك.',
+      'The default trial is three months free. No payment method is required. Access ends unless you activate a plan or renew the subscription.',
+      'डिफ़ॉल्ट रूप से तीन महीने का मुफ़्त ट्रायल मिलता है। भुगतान का तरीका देना ज़रूरी नहीं है। प्लान चालू न करने या सदस्यता न बढ़ाने पर ट्रायल के बाद प्रवेश बंद हो जाएगा।',
+    ],
     monthly: ['شهرية', 'Monthly', 'मासिक'],
     annual: ['سنوية', 'Annual', 'वार्षिक'],
     custom: ['مدة مخصصة', 'Custom period', 'कस्टम अवधि'],
@@ -425,7 +497,7 @@
     );
   const locale = () => ({ ar: 'ar-SA-u-ca-gregory-nu-latn', en: 'en-GB', hi: 'hi-IN' })[lang];
   const byId = (id) => document.getElementById(id);
-  const plans = ['unlimited', 'trial', 'monthly', 'annual', 'custom'];
+  const planLimits = { day: 3650, month: 120, year: 10 };
   const size = 12;
   let admin,
     data,
@@ -448,6 +520,7 @@
     pending: ['emailPending', 'gold'],
   };
   let emailRows = [],
+    emailRefreshPending = false,
     emailSearchTimer;
   let historyRequest,
     historyExport,
@@ -477,6 +550,8 @@
     download: 'M12 3v12 M7 10l5 5 5-5 M4 16v5h16v-5',
     mail: 'M2 5h20v14H2zM2 6l10 7 10-7',
     send: 'M21 3 3 10l8 3 3 8zM11 13 21 3',
+    plans: 'M12 3 2 8l10 5 10-5-10-5ZM2 12l10 5 10-5M2 16l10 5 10-5',
+    edit: 'M15 5l4 4m-16 12 5-1L21 7l-4-4L4 16z',
   };
   const icon = (name) =>
     name ? `<svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="${paths[name]}"/></svg>` : '';
@@ -604,6 +679,146 @@
   const accessible = (row) => row.active && row.subscriptionStatus === 'active';
   const expiring = (row) => row.subscriptionStatus === 'active' && row.end && row.end <= shift(data.today, 7);
   const pending = (row) => row.renewal?.status === 'pending';
+  // Keep a package's name and features together when a translation is missing.
+  function localizedPlan(item) {
+    const code = [lang, 'ar', 'en', 'hi'].find((key) => item.names[key]);
+    return { code, name: item.names[code], features: item.features[code] };
+  }
+  const priceLabel = (item) =>
+    item.price == null
+      ? t('planContact')
+      : new Intl.NumberFormat(locale(), { style: 'currency', currency: 'SAR' }).format(Number(item.price));
+  const durationLabel = (item) =>
+    new Intl.NumberFormat(locale(), { style: 'unit', unit: item.unit, unitDisplay: 'long' }).format(item.duration);
+  const planTerms = (item) => `<bdi>${escape(priceLabel(item))}</bdi> · <bdi>${escape(durationLabel(item))}</bdi>`;
+  const planLabel = (record) =>
+    record.package ? `<bdi dir="auto">${escape(localizedPlan(record.package).name)}</bdi>` : t(record.plan);
+  const planSummary = (record) =>
+    planLabel(record) + (record.package ? `<small>${planTerms(record.package)}</small>` : '');
+  function requestedPlanLabel(request) {
+    if (request?.package) return `${t('requestedPackage')} · ${planLabel(request)}`;
+    return request?.plan === 'monthly'
+      ? t('requestedMonthly')
+      : request?.plan === 'annual'
+        ? t('requestedAnnual')
+        : '';
+  }
+  function planOptions(selected, items, filter = false) {
+    const catalog = items
+      ?.map(
+        (item) =>
+          `<option value="${escape(item.id)}" dir="auto" ${item.id === selected ? 'selected' : ''}>${escape(localizedPlan(item).name)}${!item.active && filter ? ' · ' + t('suspended') : ''}</option>`,
+      )
+      .join('');
+    return (
+      options(['unlimited', 'trial'], selected) +
+      (catalog ?? options(['monthly', 'annual'], selected)) +
+      options(['custom'], selected)
+    );
+  }
+  const planFeatures = (list) =>
+    `<ul class="adm-plan-features">${list
+      .map((line) => `<li>${icon('check')}<bdi dir="auto">${escape(line)}</bdi></li>`)
+      .join('')}</ul>`;
+  function planCard(item) {
+    const { name, code, features } = localizedPlan(item);
+    const more =
+      features.length > 4
+        ? `<details><summary>${t('planMore')}</summary>${planFeatures(features.slice(4))}</details>`
+        : '';
+    return `<article data-plan-id="${escape(item.id)}" class="adm-plan-card">
+      <div class="adm-row plan-heading">
+        <h2 lang="${code}"><bdi dir="auto">${escape(name)}</bdi></h2>
+        ${item.active ? badge('enabled', 'green') : badge('suspended', 'red')}
+      </div>
+      <div class="plan-cost">
+        <strong class="${item.price == null ? 'unpriced' : ''}"><bdi>${escape(priceLabel(item))}</bdi></strong>
+        <span>${icon('date')}${escape(durationLabel(item))}</span>
+      </div>
+      <div lang="${code}">${planFeatures(features.slice(0, 4))}</div>
+      ${more}
+      <div class="actions">
+        ${btn('edit-plan', 'editPlan', 'edit', 'small')}
+        ${btn('plan-status', item.active ? 'disablePlan' : 'enablePlan', item.active ? 'pause' : 'check', item.active ? 'small danger' : 'small primary')}
+      </div>
+    </article>`;
+  }
+  function planEditor(item) {
+    const textFields = Object.keys(languages)
+      .map(
+        (code) => `
+      <div id="plan-text-${code}" data-plan-fields="${code}">
+        <div class="field">
+          <label for="adm-name-${code}">${t('planName')} · ${languages[code]}</label>
+          <input id="adm-name-${code}" name="name-${code}" lang="${code}" dir="auto" maxlength="80" value="${escape(item?.names[code])}" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="adm-features-${code}">${t('planFeatures')} · ${languages[code]}</label>
+          <textarea id="adm-features-${code}" name="features-${code}" lang="${code}" dir="${code === 'ar' ? 'rtl' : 'ltr'}" rows="4" aria-describedby="plan-features-hint">${escape(item?.features[code]?.join('\n'))}</textarea>
+        </div>
+      </div>`,
+      )
+      .join('');
+    return `<form id="plan-form">
+      <fieldset>
+        <div class="plan-languages" role="group" aria-label="${t('language')}">${Object.keys(languages)
+          .map(
+            (code) =>
+              `<button type="button" lang="${code}" data-action="plan-language" data-plan-lang="${code}" aria-controls="plan-text-${code}">${languages[code]}</button>`,
+          )
+          .join('')}</div>
+        <p class="caption">${t('planLocales')}</p>
+        ${textFields}
+        <p id="plan-features-hint" class="caption">${t('planFeaturesHint')}</p>
+      </fieldset>
+      <div class="plan-rates">
+        ${input('price', 'planPrice', `type="number" step="0.01" min="0" max="99999999.99" inputmode="decimal" dir="ltr" placeholder="0.00" value="${escape(item?.price)}"`)}
+        ${input('duration', 'planDuration', `type="number" min="1" max="${planLimits[item?.unit ?? 'month']}" inputmode="numeric" dir="ltr" value="${escape(item?.duration ?? 1)}"`)}
+        <div class="field"><label for="adm-unit">${t('planUnit')}</label>
+          <select id="adm-unit" name="unit">${options(Object.keys(planLimits), item?.unit ?? 'month')}</select>
+        </div>
+      </div>
+      <label class="plan-visibility"><input type="checkbox" name="active" ${item?.active === false ? '' : 'checked'}>${t('planVisible')}</label>
+      ${item ? `<p class="caption">${t('planChanges')}</p>` : ''}
+      ${footer('savePlan')}
+    </form>`;
+  }
+  function planLanguage(form, code) {
+    for (const field of form.querySelectorAll('[data-plan-fields]'))
+      field.hidden = field.dataset.planFields !== code;
+    for (const button of form.querySelectorAll('[data-plan-lang]'))
+      button.setAttribute('aria-pressed', button.dataset.planLang === code);
+  }
+  function planValues(form) {
+    const fields = form.elements;
+    const names = {},
+      features = {};
+    const invalid = (field, code, key) => {
+      planLanguage(form, code);
+      fields[field + '-' + code].focus();
+      throw Error(t(key));
+    };
+    for (const code of Object.keys(languages)) {
+      names[code] = fields['name-' + code].value.trim();
+      features[code] = fields['features-' + code].value
+        .split('\n')
+        .map((value) => value.trim())
+        .filter(Boolean);
+      if (!!names[code] !== !!features[code].length)
+        invalid(names[code] ? 'features' : 'name', code, 'planIncomplete');
+      if (features[code].length > 20 || features[code].some((feature) => feature.length > 200))
+        invalid('features', code, 'planFeaturesHint');
+    }
+    if (!Object.values(names).some(Boolean)) invalid('name', lang, 'planLocales');
+    return {
+      names,
+      features,
+      price: Number(fields.price.value).toFixed(2),
+      unit: fields.unit.value,
+      duration: Number(fields.duration.value),
+      active: fields.active.checked,
+    };
+  }
   const match = (row, key) => {
     if (!key || key === 'total') return true;
     if (key === 'accessible') return accessible(row);
@@ -703,6 +918,7 @@
     historyRequest?.abort();
     const tabs = {
       farms: 'farm',
+      plans: 'plans',
       'renewal-history': 'date',
       activity: 'activity',
       smtp: 'mail',
@@ -710,6 +926,7 @@
     };
     const title = {
       farms: 'overview',
+      plans: 'planTitle',
       'renewal-history': 'renewalLog',
       activity: 'activity',
       smtp: 'smtpTitle',
@@ -730,17 +947,19 @@
         <div id="admin-${view}">
         <div class="adm-row adm-title">
           <div><h1>${t(title)}</h1><p><span id="adm-today">${date(data.today)}</span> · ${t('riyadh')}</p></div>
-          <div class="actions">${btn('refresh', 'refresh', 'refresh')}${view === 'farms' ? btn('create', 'create', 'plus', 'primary') : view === 'renewal-history' ? historyExportButtons() : ''}</div>
+          <div class="actions">${btn('refresh', 'refresh', 'refresh')}${view === 'farms' ? btn('create', 'create', 'plus', 'primary') : view === 'renewal-history' ? historyExportButtons() : view === 'plans' ? btn('add-plan', 'addPlan', 'plus', 'primary') : ''}</div>
         </div>
         ${
           view === 'renewal-history'
             ? historyFilters()
             : view === 'email-log'
               ? emailFilters()
-              : view !== 'farms'
-                ? ''
-                : overview() +
-                  `
+              : view === 'plans'
+                ? `<p class="plan-hint">${t('planHint')}</p>`
+                : view !== 'farms'
+                  ? ''
+                  : overview() +
+                    `
           <div class="adm-row adm-filters">
             <label class="adm-find">${icon('search')}<input type="search" id="tenant-search" dir="auto" placeholder="${t('search')}" aria-label="${t('search')}" value="${escape(query)}"></label>
             <select id="tenant-status" aria-label="${t('status')}">
@@ -748,7 +967,7 @@
               <optgroup label="${t('status')}">${options(['accessible', 'enabled', 'suspended'], status)}</optgroup>
               <optgroup label="${t('subscription')}">${options(['active', 'scheduled', 'expiring', 'pending', 'expired', 'cancelled'], status)}</optgroup>
             </select>
-            <select id="tenant-plan" aria-label="${t('plan')}"><option value="">${t('plans')}</option>${options(plans, plan)}</select>
+            <select id="tenant-plan" aria-label="${t('plan')}"><option value="">${t('allPlans')}</option>${planOptions(plan, data.plans, true)}</select>
             ${btn('clear', 'clear', '', 'ghost small')}
           </div>`
         }
@@ -909,6 +1128,7 @@
     `<strong dir="auto">${escape(row.farmName)}</strong><small class="mono">${escape(row.tenant)}</small>`;
   const farmStatus = (row) => (row.active ? badge('enabled', 'green') : badge('suspended', 'red'));
   function tenantCells(row) {
+    const requested = pending(row) && requestedPlanLabel(row.renewal);
     const manage = pending(row)
       ? btn('subscription', 'review', 'refresh', 'small adm-review')
       : btn('subscription', 'subscription', 'date', 'small');
@@ -917,7 +1137,7 @@
       `<span dir="auto">${escape(row.ownerName) || '—'}</span><small class="mono">${escape(row.ownerUsername)}</small>`,
       escape(row.userCount),
       farmStatus(row),
-      `<span>${t(row.plan)}</span>${subLabel(row)}`,
+      `<span>${planSummary(row)}</span>${subLabel(row)}${requested ? `<small>${requested}</small>` : ''}`,
       `<span class="${expiring(row) ? 'adm-soon' : ''}">${date(row.end)}</span>`,
       `<div class="actions">${manage}${btn('status', row.active ? 'suspend' : 'activate', row.active ? 'pause' : 'check', row.active ? 'small danger' : 'small primary')}</div>`,
     ];
@@ -929,7 +1149,7 @@
       t(row.action === 'subscription' ? 'edit' : row.action),
       `<bdi dir="auto">${escape(row.actor)}</bdi>`,
       farmStatus(row),
-      (row.plan ? t(row.plan) : '—') + (row.cancelled ? ' ' + badge('cancelled', 'red') : ''),
+      (row.plan ? planSummary(row) : '—') + (row.cancelled ? ' ' + badge('cancelled', 'red') : ''),
       date(row.start),
       date(row.end),
     ];
@@ -937,9 +1157,10 @@
   const requestDate = (value) => (value ? `<time datetime="${escape(value)}">${date(value, true)}</time>` : '—');
   function requestCells(row, farms) {
     const farm = farms.get(row.tenant);
+    const requested = requestedPlanLabel(row);
     return [
       farm ? farmLabel(farm) : `<bdi class="mono">${escape(row.tenant)}</bdi>`,
-      `<bdi class="mono">${escape(row.requestedBy)}</bdi>`,
+      `<bdi class="mono">${escape(row.requestedBy)}</bdi>${requested ? `<small>${requested}</small>` : ''}${row.package ? `<small>${planTerms(row.package)}</small>` : ''}`,
       requestDate(row.requestedAt),
       badge(...requestStates[row.status]),
       requestDate(row.resolvedAt) +
@@ -1006,6 +1227,7 @@
   // A later filter, tab switch or live event supersedes an in-flight page.
   // Keep the controls mounted while fetching to preserve keyboard focus.
   async function loadHistory(live = false) {
+    emailRefreshPending = false;
     clearTimeout(emailSearchTimer);
     historyRequest?.abort();
     historyRequest = new AbortController();
@@ -1075,11 +1297,18 @@
         target.insertAdjacentHTML('afterbegin', `<div class="adm-row adm-history-error">${retry}</div>`);
       } else target.innerHTML = `<div class="adm-empty">${retry}</div>`;
     } finally {
-      if (!signal.aborted) target.removeAttribute('aria-busy');
+      if (!signal.aborted) {
+        target.removeAttribute('aria-busy');
+        if (email && emailRefreshPending) loadHistory(true);
+      }
     }
   }
   function renderList() {
     if (view === 'renewal-history' || view === 'email-log') return loadHistory();
+    if (view === 'plans') {
+      byId('adm-results').innerHTML = data.plans.map(planCard).join('');
+      return;
+    }
     const activity = view === 'activity';
     const term = query.trim().toLowerCase();
     const list = activity
@@ -1144,13 +1373,17 @@
   }
 
   // Term dates are inclusive at the farm service's calendar boundary.
-  function termEnd(start, selected) {
-    if (!start || selected === 'unlimited' || selected === 'custom') return '';
-    if (selected === 'trial') return shift(start, 13);
+  function termEnd(start, selected, item) {
+    if (!start) return '';
+    if (item?.unit === 'day') return shift(start, item.duration - 1);
+    const months = item
+      ? item.duration * (item.unit === 'year' ? 12 : 1)
+      : { trial: 3, monthly: 1, annual: 12 }[selected];
+    if (!months) return '';
     const anchor = new Date(start);
     const next = new Date(start);
     next.setUTCDate(1);
-    next.setUTCMonth(anchor.getUTCMonth() + (selected === 'annual' ? 12 : 1));
+    next.setUTCMonth(anchor.getUTCMonth() + months);
     const last = new Date(next);
     last.setUTCMonth(last.getUTCMonth() + 1, 0);
     next.setUTCDate(Math.min(anchor.getUTCDate() - 1, last.getUTCDate()));
@@ -1159,37 +1392,86 @@
   function subscriptionFields(row) {
     return `<div class="adm-grid">
       <div class="field"><label for="adm-plan">${t('plan')}</label>
-        <select id="adm-plan" name="plan">${options(plans, row?.plan || 'unlimited')}</select>
+        <select id="adm-plan" name="plan" required></select>
       </div>
       ${input('start', 'start', `type="date" min="2000-01-01" max="2099-12-31" value="${escape(row?.start)}"`)}
       ${input('end', 'end', `type="date" max="2099-12-31" value="${escape(row?.end)}"`)}
     </div>
-    <p class="caption" data-dates>${t('dates')}</p>
+    <div data-dates id="adm-plan-help">
+      ${row ? '' : `<p class="callout" data-trial>${t('trialHint')}</p>`}
+      <p class="plan-selected" aria-live="polite" hidden></p>
+      <p class="caption">${t('dates')}</p>
+    </div>
     <div class="callout warning" data-block hidden>${t('datesBlock')}</div>`;
+  }
+  // Keep the terms visible when this editor opened. Live updates refresh the
+  // catalog behind it without silently changing which version gets submitted.
+  function planChoices(form, renewing = false) {
+    const row = form.record;
+    const request = renewing && pending(row) ? row.renewal : null;
+    const selected = request?.plan || row?.plan || 'trial';
+    let items = form.catalog?.filter((item) => item.active);
+    const snapshot = request?.package;
+    if (snapshot) items = [snapshot, ...items.filter((item) => item.id !== snapshot.id)];
+    form.choices = items;
+    const select = form.elements.plan;
+    select.innerHTML = planOptions(selected, items);
+    select.value = selected;
+    if (!select.value) {
+      const missing = document.createElement('option');
+      missing.value = renewing ? '' : selected;
+      missing.textContent = renewing
+        ? t('planChoose')
+        : row.package
+          ? localizedPlan(row.package).name
+          : t(selected);
+      missing.disabled = true;
+      select.add(missing, 0);
+      select.selectedIndex = 0;
+    }
   }
   function dateFields(form, source) {
     const { start, end, plan } = form.elements;
+    const item = form.choices?.find((entry) => entry.id === plan.value);
+    const renewing = form.dataset.renew === 'yes';
+    const missing = plan.selectedOptions[0]?.disabled;
     const dated = plan.value !== 'unlimited';
+    const selected = form.querySelector('.plan-selected');
+    const row = form.record;
+    const original = !renewing && row?.plan === plan.value && row.start === start.value;
+    const shown = original ? row.package : item;
+    selected.hidden = !shown && !missing;
+    selected.innerHTML = missing ? t('planUnavailable') : shown ? planTerms(shown) : '';
+    if (item) plan.selectedOptions[0].textContent = shown ? localizedPlan(shown).name : t(plan.value);
+    start.readOnly = !!missing || !!(renewing && item);
+    end.readOnly = !!missing || !!item;
     for (const field of [start, end]) {
       field.disabled = !dated;
       field.closest('.field').hidden = !dated;
     }
     form.querySelector('[data-dates]').hidden = !dated;
+    if (dated) plan.setAttribute('aria-describedby', 'adm-plan-help');
+    else plan.removeAttribute('aria-describedby');
+    if (!form.record) form.querySelector('[data-trial]').hidden = plan.value !== 'trial';
     if (dated && source === 'plan' && !start.value) start.value = data.today;
     if (!dated && form.dataset.renew === 'yes') {
       delete form.dataset.renew;
+      planChoices(form);
+      plan.value = 'unlimited';
       form.querySelector('[data-renewal]').hidden = true;
       form.querySelector('button[type=submit]').textContent = t(form.record.cancelled ? 'restore' : 'save');
     }
+    if (missing) return;
     if (source === 'renew' || (source === 'plan' && form.dataset.renew === 'yes')) {
-      const row = form.record;
       const extending = !row.cancelled && row.end >= data.today;
       start.value = extending ? row.start : data.today;
       const base = extending ? shift(row.end, 1) : data.today;
       const length = Date.parse(row.end) - Date.parse(row.start);
-      end.value = plan.value === 'custom' ? shift(base, length / 86400000) : termEnd(base, plan.value);
+      end.value = plan.value === 'custom' ? shift(base, length / 86400000) : termEnd(base, plan.value, item);
+    } else if (original && item) {
+      end.value = row.end;
     } else if (dated && (source === 'plan' || source === 'start') && plan.value !== 'custom') {
-      end.value = termEnd(start.value, plan.value);
+      end.value = termEnd(start.value, plan.value, item);
     }
     end.min = start.value;
     form.querySelector('[data-block]').hidden =
@@ -1218,10 +1500,11 @@
     }
     if (!pending(row)) return '';
     return `<div class="adm-request">
-      <strong>${t('renewal-request')}</strong>
+      <strong>${requestedPlanLabel(row.renewal) || t('renewal-request')}</strong>
+      ${row.renewal.package ? `<div>${planTerms(row.renewal.package)}</div>${planFeatures(localizedPlan(row.renewal.package).features)}` : ''}
       <div>${t('actor')} <bdi class="mono">${escape(row.renewal.requestedBy)}</bdi> ·
         <bdi>${date(row.renewal.requestedAt, true)}</bdi> · ${t('riyadh')}</div>
-      <p>${t('requestHint')}</p>
+      <p>${t(row.renewal.package ? 'planLocked' : 'requestHint')}</p>
       <div class="actions">
         ${btn('renew', 'renew', 'refresh', 'small primary')}
         ${btn('decline', 'decline', '', 'small danger')}
@@ -1231,7 +1514,20 @@
   function modal(action, row) {
     const dialog = byId('adm-dialog');
     let title, content;
-    if (action === 'create') {
+    if (action === 'add-plan' || action === 'edit-plan') {
+      title = row ? 'editPlan' : 'addPlan';
+      content = planEditor(row);
+    } else if (action === 'plan-status') {
+      title = row.active ? 'disablePlan' : 'enablePlan';
+      content = `<form id="plan-status-form">
+        <div class="adm-record"><div>
+          <strong><bdi dir="auto">${escape(localizedPlan(row).name)}</bdi></strong>
+          <small>${planTerms(row)}</small>
+        </div></div>
+        <p>${t(row.active ? 'disablePlanHint' : 'enablePlanHint')}</p>
+        ${footer(title, row.active ? 'danger' : 'primary')}
+      </form>`;
+    } else if (action === 'create') {
       title = 'create';
       content = `<form id="tenant-form">
         <fieldset><legend>${t('farm')}</legend>
@@ -1312,12 +1608,17 @@
     dialog.innerHTML = `<div class="dialog-head"><h2 id="adm-dialog-heading">${t(title)}</h2>
       ${iconBtn('close', 'close', 'close')}</div>
       <div class="dialog-body">
-        ${row && action !== 'resend-email' ? `<div class="adm-record"><div>${farmLabel(row)}</div>${farmStatus(row)}${subLabel(row)}</div>` : ''}
+        ${row?.tenant ? `<div class="adm-record"><div>${farmLabel(row)}${row.package ? `<small>${planLabel(row)} · ${planTerms(row.package)}</small>` : ''}</div>${farmStatus(row)}${subLabel(row)}</div>` : ''}
         ${content}
       </div>`;
     for (const form of dialog.querySelectorAll('form')) {
       form.record = row;
-      if (form.elements.namedItem('plan')) dateFields(form);
+      if (form.id === 'plan-form') planLanguage(form, row ? localizedPlan(row).code : lang);
+      if (form.elements.namedItem('plan')) {
+        form.catalog = data.plans;
+        planChoices(form);
+        dateFields(form, row ? undefined : 'plan');
+      }
     }
     dialog.showModal();
     dialog.scrollTop = 0;
@@ -1362,10 +1663,15 @@
   function refreshList(next) {
     const focused = document.activeElement?.closest('#adm-results button');
     const tenant = focused?.closest('tr')?.dataset.tenant;
+    const packageId = focused?.closest('[data-plan-id]')?.dataset.planId;
     const previous = data;
     data = next;
     byId('adm-today').textContent = date(data.today);
     if (view === 'smtp' || view === 'email-log') return;
+    if (view === 'plans' && JSON.stringify(data.plans) === JSON.stringify(previous.plans)) return;
+    const planFilter = byId('tenant-plan');
+    if (planFilter)
+      planFilter.innerHTML = `<option value="">${t('allPlans')}</option>${planOptions(plan, data.plans, true)}`;
     if (view === 'renewal-history') {
       if (
         next.tenants.length !== previous.tenants.length ||
@@ -1383,7 +1689,11 @@
     }
     renderList();
     if (focused) {
-      const scope = tenant ? `tr[data-tenant="${CSS.escape(tenant)}"] ` : '';
+      const scope = tenant
+        ? `tr[data-tenant="${CSS.escape(tenant)}"] `
+        : packageId
+          ? `[data-plan-id="${CSS.escape(packageId)}"] `
+          : '';
       const target = byId('adm-results').querySelector(
         `${scope}button[data-action="${focused.dataset.action}"]:enabled`,
       );
@@ -1444,7 +1754,10 @@
       }
     }
     function refreshEmailLog() {
-      if (!stopped && view === 'email-log' && byId('admin-email-log')) loadHistory(true);
+      if (stopped || view !== 'email-log' || !byId('admin-email-log')) return;
+      // Coalesce bursts of SMTP events without starving a slow list request.
+      if (byId('adm-results').hasAttribute('aria-busy')) emailRefreshPending = true;
+      else loadHistory(true);
     }
     function connect() {
       clearTimeout(reconnect);
@@ -1455,6 +1768,7 @@
       // The first event after LISTEN also covers the gap between loading the
       // initial list and connecting, and changes missed while disconnected.
       source.onmessage = invalidate;
+      source.addEventListener('plans', invalidate);
       source.addEventListener('email-log', refreshEmailLog);
       source.onopen = refreshEmailLog;
       source.onerror = disconnected;
@@ -1505,6 +1819,22 @@
     if (form.id === 'smtp-form' || form.id === 'smtp-test-form') return submitSmtp(form.id === 'smtp-test-form');
     const raw = Object.fromEntries(new FormData(form));
     const row = form.record;
+    if (form.id === 'plan-form' || form.id === 'plan-status-form') {
+      const current = row ? { id: row.id, version: row.version } : {};
+      const { plan: saved } =
+        form.id === 'plan-status-form'
+          ? await api('plans/status', { ...current, active: !row.active })
+          : await api('plans', { ...current, ...planValues(form) });
+      if (!form.isConnected) return;
+      closeDialog();
+      data.plans = row ? data.plans.map((item) => (item.id === row.id ? saved : item)) : [...data.plans, saved];
+      renderList();
+      byId('adm-results')
+        .querySelector(`[data-plan-id="${CSS.escape(saved.id)}"] [data-action="edit-plan"]`)
+        ?.focus();
+      notice(t('saved'));
+      return;
+    }
     if (form.id === 'resend-email-form') {
       form.querySelector('button[type=submit]').textContent = t('smtpSending');
       try {
@@ -1516,6 +1846,7 @@
       }
       // A failed SMTP handoff also creates an attempt. Dismiss the confirmation
       // before refreshing so a failed GET cannot repeat the POST.
+      if (!form.isConnected) return;
       closeDialog();
       return loadHistory(true);
     }
@@ -1525,6 +1856,16 @@
       localize(admin.language);
       root.innerHTML = `<div class="loading">${t('loading')}</div>`;
       return reload();
+    }
+    if (form.elements.plan) {
+      raw.plan = form.elements.plan.value;
+      const item = form.choices?.find((entry) => entry.id === raw.plan);
+      const renew = form.dataset.renew === 'yes';
+      if (!raw.plan) throw Error(t('planChoose'));
+      if (item && (renew || row?.plan !== raw.plan || row?.start !== raw.start || row?.end !== raw.end)) {
+        raw.planVersion = item.version;
+        if (renew && pending(row) && row.renewal.package?.id === item.id) raw.requestId = row.renewal.id;
+      }
     }
     if (raw.plan === 'unlimited') raw.start = raw.end = '';
     else if (raw.plan && raw.start > raw.end) throw Error(t('invalid'));
@@ -1556,9 +1897,11 @@
           reason: raw.reason?.trim(),
         });
       if (form.id === 'subscription-form') {
-        if (pending(row) && raw.plan === row.plan && raw.start === row.start && raw.end === row.end)
-          throw Error(t('requestHint'));
         const renew = form.dataset.renew === 'yes' && raw.plan !== 'unlimited';
+        if (!renew && !row.cancelled && raw.plan === row.plan && raw.start === row.start && raw.end === row.end) {
+          if (pending(row)) throw Error(t('requestHint'));
+          return closeDialog();
+        }
         await api('subscription', { ...current, ...raw, cancelled: false, renew });
       }
     }
@@ -1581,7 +1924,7 @@
       if (admin && err.status === 401) {
         sessionEnded();
       } else if (form?.isConnected) {
-        if (err.status === 409 && form.record) {
+        if (err.status === 409 && (form.record || form.id === 'tenant-form')) {
           byId('adm-dialog').dataset.stale = 'yes';
           form.dataset.stale = 'yes';
           form.querySelector('.form-error').textContent = t('stale');
@@ -1602,6 +1945,7 @@
   }
   root.addEventListener('submit', (e) => {
     e.preventDefault();
+    if (e.target.dataset.stale) return;
     run(() => submitForm(e.target), e.target);
   });
   root.addEventListener(
@@ -1633,6 +1977,7 @@
           login();
           return;
         case 'activity':
+        case 'plans':
         case 'smtp':
         case 'email-log':
         case 'renewal-history':
@@ -1677,6 +2022,16 @@
           if (row?.canResend) modal(action, row);
           return;
         }
+        case 'add-plan':
+          return modal(action);
+        case 'edit-plan':
+        case 'plan-status': {
+          const item = data.plans.find((entry) => entry.id === button.closest('[data-plan-id]').dataset.planId);
+          if (item) return modal(action, item);
+          return;
+        }
+        case 'plan-language':
+          return planLanguage(button.form, button.dataset.planLang);
         case 'create':
         case 'password':
         case 'status':
@@ -1687,9 +2042,9 @@
           form.dataset.renew = 'yes';
           form.querySelector('[data-renewal]').hidden = false;
           form.querySelector('button[type=submit]').textContent = t('saveRenewal');
-          form.elements.plan.value = form.record.plan;
+          planChoices(form, true);
           dateFields(form, 'renew');
-          form.elements.end.focus();
+          (form.elements.plan.value ? form.elements.end : form.elements.plan).focus();
           return;
         }
         case 'decline':
@@ -1706,6 +2061,9 @@
     });
   });
   root.addEventListener('input', (e) => {
+    if (e.target.form?.id === 'plan-form' && !e.target.form.dataset.stale) {
+      e.target.form.querySelector('.form-error').textContent = '';
+    }
     if (e.target.id === 'email-recipient') {
       emailFilter.recipient = e.target.value;
       emailFilter.page = 1;
@@ -1728,6 +2086,10 @@
   root.addEventListener('change', (e) => {
     const field = e.target;
     if (field.id === 'admin-language') return run(() => setLanguage(field.value));
+    if (field.id === 'adm-unit') {
+      field.form.elements.duration.max = planLimits[field.value];
+      return;
+    }
     if (field.id === 'email-type' || field.id === 'email-status') {
       emailFilter.type = byId('email-type').value;
       emailFilter.status = byId('email-status').value;

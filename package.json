@@ -7,18 +7,32 @@
   "engines": {
     "node": ">=22.16.0"
   },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "better-sqlite3"
+    ]
+  },
   "scripts": {
     "admin:setup": "node --env-file-if-exists=.env.local scripts/admin-setup.mjs",
-    "preview": "node --env-file-if-exists=.env.local scripts/preview.mjs",
-    "dev": "next dev --webpack --hostname 127.0.0.1",
-    "build": "next build --webpack",
-    "start": "next start --hostname 127.0.0.1",
-    "test": "node --test tests/*.test.mjs",
+    "preview": "pnpm run build:api && node --env-file-if-exists=.env.local backend/dist/main.js --preview",
+    "dev": "pnpm run build:api && node --env-file-if-exists=.env.local backend/dist/main.js --dev",
+    "build": "pnpm run build:api && next build --webpack",
+    "start": "node --env-file-if-exists=.env.local backend/dist/main.js",
+    "test": "pnpm run build:api && node --test --test-concurrency=3 tests/*.test.mjs",
+    "test:browser": "node --test tests/browser-integration.mjs",
     "translation:setup": "python3 scripts/setup-translation.py",
     "translation:backfill": "node --env-file-if-exists=.env.local scripts/backfill.mjs",
-    "backup": "node --env-file-if-exists=.env.local scripts/backup.mjs"
+    "backup": "node --env-file-if-exists=.env.local scripts/backup.mjs",
+    "build:api": "tsc -p backend/tsconfig.json",
+    "db:migrate": "node --env-file-if-exists=.env.local scripts/migrate.mjs",
+    "start:api": "node --env-file-if-exists=.env.local backend/dist/main.js --api-only"
   },
   "dependencies": {
+    "@nestjs/common": "^11.2.14",
+    "@nestjs/core": "^11.2.14",
+    "@nestjs/platform-express": "^11.2.14",
+    "@nestjs/typeorm": "^11.0.3",
+    "better-sqlite3": "^12.11.1",
     "exceljs": "4.4.0",
     "ipaddr.js": "^2.5.0",
     "next": "^16.0.0",
@@ -26,6 +40,14 @@
     "pg": "^8.23.1",
     "playwright-core": "1.62.1",
     "react": "^19.2.0",
-    "react-dom": "^19.2.0"
+    "react-dom": "^19.2.0",
+    "reflect-metadata": "~0.2.2",
+    "rxjs": "^7.8.2",
+    "typeorm": "~0.3.31"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^24.19.5",
+    "typescript": "^5.9.3"
   }
 }

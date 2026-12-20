@@ -117,7 +117,7 @@ test('إدارة المزارع والاشتراكات من حساب مدير ا
     const initial = await overview();
     assert.deepEqual(
       initial.tenants.map((r) => [r.tenant, r.plan, r.active]),
-      [[other.tenant, 'unlimited', true]],
+      [[other.tenant, 'trial', true]],
     );
     const body = { ...farm, ...period };
     await request('admin/tenants', admin, { ...body, email: undefined }, 400);

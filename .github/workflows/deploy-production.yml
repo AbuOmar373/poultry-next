@@ -1,0 +1,100 @@
+name: Deploy production
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: poultry-next-production
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.publish.outputs.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Validate release scripts
+        run: |
+          for script in .github/scripts/*.sh infrastructure/*.sh; do bash -n "$script"; done
+          POULTRY_IMAGE=poultry-next:test DATABASE_URL=test FARM_SMTP_KEY=test \
+            docker compose -f compose.production.yaml config --quiet
+      - name: Sign in to GHCR
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: printf '%s\n' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Build and publish the production image
+        id: publish
+        run: |
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}"
+          docker buildx build --platform linux/amd64 --push \
+            --tag "$repo:$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --metadata-file "$RUNNER_TEMP/image.json" .
+          digest=$(jq -er '."containerimage.digest" | select(test("^sha256:[a-f0-9]{64}$"))' "$RUNNER_TEMP/image.json")
+          echo "image=$repo@$digest" >> "$GITHUB_OUTPUT"
+      - name: Test this digest with PostgreSQL 18, SQLite and Chromium
+        env:
+          IMAGE: ${{ steps.publish.outputs.image }}
+        run: bash .github/scripts/test-image.sh
+      - name: Sign out of GHCR
+        if: always()
+        run: docker logout ghcr.io
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    environment:
+      name: production
+      url: https://poultry.alaram.net/login
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Confirm the tested revision is still main
+        id: revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$head" == "$GITHUB_SHA" ]]; then
+            echo 'current=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'Skipped deployment because main has moved.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Deploy the tested digest and verify the running revision
+        if: steps.revision.outputs.current == 'true'
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          GHCR_TOKEN: ${{ github.token }}
+          IMAGE: ${{ needs.build.outputs.image }}
+        run: bash .github/scripts/deploy-over-ssh.sh
+      - name: Check public login and database session
+        if: steps.revision.outputs.current == 'true'
+        run: |
+          curl -fsS --retry 4 --retry-all-errors --max-time 15 https://poultry.alaram.net/login | grep -F '/farm.js' >/dev/null
+          curl -fsS --retry 4 --retry-all-errors --max-time 15 https://poultry.alaram.net/api/session | jq -e '.user == null and (.setup | type == "boolean")' >/dev/null

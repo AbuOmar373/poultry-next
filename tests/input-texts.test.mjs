@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { closeDatabase } from '../lib/database.mjs';
 
 test('نصوص المدخلات حسب لغة الموقع', async (t) => {
   delete process.env.DATABASE_URL;
@@ -16,6 +17,7 @@ test('نصوص المدخلات حسب لغة الموقع', async (t) => {
     await admin.query('CREATE SCHEMA ' + schema);
     t.after(async () => {
       try {
+        await closeDatabase();
         await admin.query('DROP SCHEMA ' + schema + ' CASCADE');
       } finally {
         await admin.end();
@@ -27,9 +29,8 @@ test('نصوص المدخلات حسب لغة الموقع', async (t) => {
   } else {
     const dir = mkdtempSync(path.join(tmpdir(), 'poultry-texts-'));
     process.env.FARM_DATA_DIR = dir;
-    const { database } = await import('../lib/database.mjs');
-    t.after(() => {
-      database().close();
+    t.after(async () => {
+      await closeDatabase();
       rmSync(dir, { recursive: true, force: true });
     });
   }

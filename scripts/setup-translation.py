@@ -78,6 +78,8 @@ def install_model(name, digest):
 
 if __name__ == "__main__":
     install_runtime()
+    if sys.argv[1:] == ["--runtime-only"]:
+        sys.exit(0)
     for model_name, checksum in MODELS.items():
         install_model(model_name, checksum)
     print("Local translation is ready.")

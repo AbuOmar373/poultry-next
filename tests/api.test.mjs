@@ -20,13 +20,14 @@ if (testUrl) {
   process.env.DATABASE_URL = url.href;
 }
 const { handle } = await import('../lib/server.mjs');
-const { database } = await import('../lib/store.mjs');
+const { closeDatabase } = await import('../lib/database.mjs');
 test('API: المصادقة، فصل التجربة، الحفظ، منع التكرار، الصلاحيات، الإقفال', async (t) => {
   t.after(async () => {
+    await closeDatabase();
     if (admin) {
       await admin.query('DROP SCHEMA ' + schema + ' CASCADE');
       await admin.end();
-    } else database().close();
+    }
     rmSync(dir, { recursive: true, force: true });
   });
   const base = 'http://localhost:3000';

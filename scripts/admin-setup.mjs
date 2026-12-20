@@ -1,14 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { initializeAdmins, issueAdminSetup } from '../lib/admin-auth.mjs';
-import { transact } from '../lib/database.mjs';
+import { issueAdminSetup } from '../lib/admin-auth.mjs';
+import { runMigrations, transact } from '../lib/database.mjs';
 import { FarmError } from '../lib/engine.mjs';
 
 const output = path.resolve('.admin-setup.txt');
 try {
+  await runMigrations();
   await transact(async (db) => {
-    await initializeAdmins(db);
     const code = await issueAdminSetup(db);
     // A fresh private inode prevents following a symlink or preserving
     // permissive file modes from a previous issuance.

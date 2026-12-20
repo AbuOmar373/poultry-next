@@ -1,41 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
+import { isolate } from './fixtures/isolate.mjs';
 import test from 'node:test';
 import { compute } from '../lib/engine.mjs';
 
 test('ترجمة المدخلات السابقة مع حماية النصوص المحفوظة', async (t) => {
-  process.env.FARM_TRANSLATION = 'glossary';
-  delete process.env.DATABASE_URL;
-  const testUrl = process.env.FARM_TEST_POSTGRES;
-  if (testUrl) {
-    const { Client } = await import('pg');
-    const admin = new Client({ connectionString: testUrl });
-    await admin.connect();
-    const schema = 'poultry_backfill_test_' + process.pid + '_' + Date.now();
-    await admin.query('CREATE SCHEMA ' + schema);
-    t.after(async () => {
-      try {
-        await admin.query('DROP SCHEMA ' + schema + ' CASCADE');
-      } finally {
-        await admin.end();
-      }
-    });
-    const url = new URL(testUrl);
-    url.searchParams.set('options', '-c search_path=' + schema);
-    process.env.DATABASE_URL = url.href;
-  } else {
-    const dir = mkdtempSync(path.join(tmpdir(), 'poultry-backfill-'));
-    process.env.FARM_DATA_DIR = dir;
-    const { database } = await import('../lib/database.mjs');
-    t.after(() => {
-      database().close();
-      rmSync(dir, { recursive: true, force: true });
-    });
-  }
+  const transact = await isolate(t);
 
-  const { transact } = await import('../lib/database.mjs');
   const { withStore } = await import('../lib/store.mjs');
   await withStore(() => {}, false);
   // Insert legacy payloads directly so the normal save path cannot translate them.

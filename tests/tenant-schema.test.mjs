@@ -1,44 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
+import { isolate } from './fixtures/isolate.mjs';
 import test from 'node:test';
-import { database, transact } from '../lib/database.mjs';
 import { initializeSchema } from '../lib/tenant-schema.mjs';
 
-async function isolate(t) {
-  delete process.env.DATABASE_URL;
-  const url = process.env.FARM_TEST_POSTGRES;
-  if (!url) {
-    const dir = mkdtempSync(path.join(tmpdir(), 'poultry-tenant-schema-'));
-    process.env.FARM_DATA_DIR = dir;
-    t.after(() => {
-      database().close();
-      rmSync(dir, { recursive: true, force: true });
-    });
-    return;
-  }
-  const { Client } = await import('pg');
-  const client = new Client({ connectionString: url });
-  await client.connect();
-  const schema = 'poultry_tenant_schema_' + process.pid + '_' + Date.now();
-  await client.query('CREATE SCHEMA ' + schema);
-  t.after(async () => {
-    try {
-      await client.query('DROP SCHEMA ' + schema + ' CASCADE');
-    } finally {
-      await client.end();
-    }
-  });
-  const testUrl = new URL(url);
-  testUrl.searchParams.set('options', '-c search_path=' + schema);
-  process.env.DATABASE_URL = testUrl.href;
-  const row = await transact((db) => db.prepare('SELECT current_schema() AS name').get(), false);
-  assert.equal(row.name, schema);
-}
-
 test('ترحيل الجداول القديمة إلى مستأجر مستقل مع الحفاظ على الجلسات والمراجع والتصحيحات', async (t) => {
-  await isolate(t);
+  const transact = await isolate(t);
   await transact((db) => {
     const id = db.pg ? 'SERIAL PRIMARY KEY' : 'INTEGER PRIMARY KEY AUTOINCREMENT';
     return db.exec(`

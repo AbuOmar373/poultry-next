@@ -1,5 +1,6 @@
 node_modules/
 .next/
+backend/dist/
 data/
 backups/
 .env*

@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, chmodSync, existsSync } from 'node:fs';
 import path from 'node:path';
-import { database } from '../lib/database.mjs';
+import { getDataSource, closeDatabase } from '../lib/database.mjs';
 
 const out = path.resolve(process.env.FARM_BACKUP_DIR || 'backups');
 mkdirSync(out, { recursive: true, mode: 0o700 });
@@ -29,7 +29,12 @@ if (url) {
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error('فشل النسخ الاحتياطي');
 } else {
-  database().prepare('VACUUM INTO ?').run(file);
+  const db = await getDataSource();
+  try {
+    await db.query('VACUUM INTO ?', [file]);
+  } finally {
+    await closeDatabase();
+  }
 }
 chmodSync(file, 0o600);
 console.log('نسخة احتياطية كاملة: ' + file + '\nتشمل جميع المزارع والحسابات والجلسات. احتفظ بها في مكان آمن.');

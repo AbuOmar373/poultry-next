@@ -156,8 +156,7 @@ test('سجل البريد وإعادة الإرسال من لوحة مدير ا�
     assert.ok(rows[0].reason);
   });
 
-  await t.test('تظهر المحاولة الجارية ويرفض طلبًا متزامنًا قبل اكتمال الإرسال', async () => {
-    const original = (await list('?status=sent')).rows[0];
+  async function whileResending(id, check) {
     const entered = Promise.withResolvers();
     const release = Promise.withResolvers();
     const start = inbox.length;
@@ -166,9 +165,21 @@ test('سجل البريد وإعادة الإرسال من لوحة مدير ا�
       entered.resolve();
       return release.promise;
     };
-    const flight = resend(original.id);
+    const flight = resend(id);
     try {
       await Promise.race([entered.promise, flight.then(() => assert.fail('لم ينتظر رد خادم البريد'))]);
+      await check();
+    } finally {
+      release.resolve();
+      await flight;
+    }
+    assert.equal(inbox.length, start + 1);
+    assert.equal((await list('?status=pending')).total, 0);
+  }
+
+  await t.test('تظهر المحاولة الجارية ويرفض طلبًا متزامنًا قبل اكتمال الإرسال', async () => {
+    const original = (await list('?status=sent')).rows[0];
+    await whileResending(original.id, async () => {
       const {
         rows: [pending],
         total,
@@ -178,12 +189,7 @@ test('سجل البريد وإعادة الإرسال من لوحة مدير ا�
       assert.equal(pending.canResend, false);
       await resend(pending.id, 409);
       await resend(original.id, 409);
-    } finally {
-      release.resolve();
-      await flight;
-    }
-    assert.equal(inbox.length, start + 1);
-    assert.equal((await list('?status=pending')).total, 0);
+    });
   });
 
   const forgot = (email, status, queue) => request('forgot-password', '', { email }, status, { queue });
@@ -251,6 +257,22 @@ test('سجل البريد وإعادة الإرسال من لوحة مدير ا�
     assert.equal(inbox.at(-1).recipient, farm.email);
     assert.match(inbox.at(-1).code, /^\d{8}$/);
     assert.equal((await list('?type=reset&status=sent')).rows[0].retryOf, failed.id);
+  });
+
+  await t.test('يمنع إصدار رمزين متزامنين للحساب نفسه من محاولتين مختلفتين', async () => {
+    const query = '?type=reset&recipient=owner';
+    const before = (await list(query)).rows;
+    const [recent, earlier] = before;
+    assert.ok(recent.canResend && earlier.canResend);
+    await whileResending(recent.id, async () => {
+      assert.ok((await list(query)).rows.every((row) => !row.canResend));
+      await resend(earlier.id, 409);
+    });
+    const [retry, ...after] = (await list(query)).rows;
+    assert.equal(retry.retryOf, recent.id);
+    assert.equal(retry.canResend, true);
+    // Older entries for a different account that used this address stay disabled.
+    assert.deepEqual(after, before);
   });
 
   await t.test('يرفض إعادة الإرسال لحساب في مزرعة أوقفها المدير', async () => {

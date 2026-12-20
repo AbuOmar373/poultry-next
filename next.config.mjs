@@ -1,6 +1,5 @@
 const config = {
   poweredByHeader: false,
-  serverExternalPackages: ['pg', 'exceljs', 'playwright-core', 'nodemailer'],
   async headers() {
     return [{ source: '/:path*', headers: [
       {key:'X-Content-Type-Options',value:'nosniff'},

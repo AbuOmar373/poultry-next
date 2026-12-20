@@ -70,12 +70,14 @@
       document.querySelector('.toast')?.remove();
       if (login) {
         // Preserve drafts only in memory while rebuilding the current step.
+        const selectedPlan = document.querySelector('#expired-renewal-form input[name=plan]:checked')?.value;
         loginScreen(login.dataset.step, '', Number(login.dataset.resendAt));
         const next = document.getElementById(login.id);
         for (const input of login.querySelectorAll('input')) {
           next.elements.namedItem(input.name).value = input.value;
         }
         syncLoginIdentifier(next);
+        if (login.expiredSubscription) expiredOffer(next, login.expiredSubscription, selectedPlan);
       } else if (view) {
         showView(view);
         restore();
@@ -232,6 +234,7 @@
     const dialog = root.querySelector('dialog[open]');
     const dialogScroll = dialog?.scrollTop;
     const editor = dialog?.querySelector('#translation-form');
+    const previousPlan = dialog?.querySelector('#renewal-form input[name=plan]:checked');
     const active = document.activeElement;
     const selection =
       active?.selectionStart != null
@@ -265,7 +268,26 @@
         }
       } else dialog?.reopen();
       let focus = active?.id && !active.form ? document.getElementById(active.id) : null;
+      const renewal = document.getElementById('renewal-form');
+      if (renewal) {
+        // Restore only the exact offer the owner reviewed. Never silently
+        // switch a selection to a different price, duration or feature set.
+        const choices = [...renewal.querySelectorAll('input[name=plan]')];
+        const choice = choices.find(
+          (input) => input.value === previousPlan?.value && input.dataset.version === previousPlan.dataset.version,
+        );
+        for (const input of choices) input.checked = input === choice;
+        if (previousPlan === active && choice) focus = choice;
+        if (!choice) {
+          renewal.querySelector('.form-error').textContent = tr(
+            'تغيّرت الباقات المتاحة. راجع التفاصيل واختر باقة من جديد.',
+          );
+          renewal.querySelector('button[type=submit]').disabled = true;
+          focus = choices[0];
+        }
+      }
       for (const { field, formId, focused } of controls) {
+        if (formId === 'renewal-form') continue;
         const next = document.getElementById(formId)?.elements.namedItem(field.name);
         if (!next) continue;
         if (focused) focus = next;
@@ -532,7 +554,10 @@
     if (account !== user) throw new Error(tr('تغيّرت الجلسة. سجّل الدخول من جديد.'));
     if (!r.ok) {
       if (r.status === 401 && account) endSession();
-      throw Object.assign(new Error(j.error || tr('تعذر الاتصال')), { status: r.status });
+      throw Object.assign(new Error(j.error || tr('تعذر الاتصال')), {
+        status: r.status,
+        expiredSubscription: path === 'login' && r.status === 403 ? j.expiredSubscription : undefined,
+      });
     }
     if (r.headers.has('X-Farm-Translation')) j.translationStatus = r.headers.get('X-Farm-Translation');
     return j;
@@ -639,7 +664,7 @@
     try {
       const s = await api('session');
       if (s.user) await enterFarm(s.user, true);
-      else loginScreen(s.setup ? 'register' : 'login');
+      else loginScreen(s.setup && window.location.pathname !== '/login' ? 'register' : 'login');
     } catch (e) {
       initializationError(e);
     }
@@ -659,6 +684,12 @@
     const byEmail = username.value.includes('@');
     tenant.disabled = byEmail;
     tenant.closest('.field').hidden = byEmail;
+  }
+  function loginCredentials(form) {
+    const raw = Object.fromEntries(new FormData(form));
+    if (form.dataset.step === 'login' && raw.username.includes('@'))
+      return { email: raw.username.trim(), password: raw.password };
+    return { ...raw, tenant: form.elements.tenant.value.trim().toLowerCase() };
   }
   function loginFields(register) {
     const tenant = field({
@@ -748,7 +779,7 @@
       ],
       register: [
         tr('إنشاء مزرعة جديدة'),
-        tr('أنشئ حساب المالك وأضف فريقك لاحقًا. لكل مزرعة سجلاتها ومستخدموها.'),
+        tr('ثلاثة أشهر مجانًا دون الحاجة إلى وسيلة دفع.'),
         tr('إنشاء المزرعة والدخول'),
       ],
       'forgot-password': [
@@ -772,7 +803,7 @@
         <div class="login-card">
           <div class="login-tools"><a class="admin-login-link" href="/admin">${I('settings')}${tr('إدارة النظام')}</a>${languagePicker()}</div>
           <h2>${title}</h2>
-          <p>${description}</p>
+          ${register ? `<div class="trial-offer callout"><strong>${description}</strong><p>${trialPolicy()}</p></div>` : `<p>${description}</p>`}
           <form id="${recovering ? step : 'login'}-form" data-step="${step}" data-register="${register ? 'yes' : 'no'}">
             ${recovering ? recoveryFields(reset) : loginFields(register)}
             ${step === 'login' ? btn(tr('نسيت كلمة المرور؟'), 'forgot-password', '', 'small ghost auth-link') : ''}
@@ -2036,17 +2067,130 @@
       ...(includeTime ? { hour: '2-digit', minute: '2-digit' } : {}),
     }).format(new Date(value));
   }
-  function planName(plan) {
-    return {
-      unlimited: tr('بلا مدة محددة'),
-      monthly: tr('خطة شهرية'),
-      annual: tr('خطة سنوية'),
-      trial: tr('فترة تجريبية'),
-      custom: tr('مدة مخصصة'),
-    }[plan];
+  function planLanguage(offer) {
+    return [language, 'ar', 'en', 'hi'].find((code) => offer.names[code]);
+  }
+  function planName({ plan, package: offer }) {
+    if (offer) return offer.names[planLanguage(offer)];
+    return (
+      {
+        unlimited: tr('بلا مدة محددة'),
+        monthly: tr('خطة شهرية'),
+        annual: tr('خطة سنوية'),
+        trial: tr('فترة تجريبية'),
+        custom: tr('مدة مخصصة'),
+      }[plan] ?? tr('باقة اشتراك')
+    );
+  }
+  const trialPolicy = () =>
+    tr('بعد انتهاء التجربة يتوقف دخول فريق المزرعة حتى تفعيل باقة أو تجديد الاشتراك من الإدارة.');
+  function planTerms(offer) {
+    const price = offer.price == null ? tr('تواصل مع الإدارة لمعرفة السعر') : `${N(offer.price, 2)} ${tr('ر.س')}`;
+    const duration = new Intl.NumberFormat(locale(), {
+      style: 'unit',
+      unit: offer.unit,
+      unitDisplay: 'long',
+    }).format(offer.duration);
+    return `<span class="plan-terms"><span class="plan-price">${price}</span>
+      <span class="plan-duration">${I('calendar')}${E(duration)}</span></span>`;
+  }
+  function planFeatures(offer) {
+    const code = planLanguage(offer);
+    const features = offer.features[code] || [];
+    if (!features.length) return '';
+    return `<span class="plan-features" role="list" lang="${code}">${features
+      .map((feature) => `<span role="listitem">${I('check')}<bdi>${E(feature)}</bdi></span>`)
+      .join('')}</span>`;
+  }
+  function planSnapshot(record, showName = true) {
+    const offer = record.package;
+    const name = showName ? `<bdi>${E(planName(record))}</bdi>` : '';
+    if (!offer) return name;
+    const features = planFeatures(offer);
+    return `<div class="plan-snapshot">${name}${planTerms(offer)}
+      ${features ? `<details><summary>${tr('مميزات الباقة')}</summary>${features}</details>` : ''}</div>`;
+  }
+  const availablePlans = (sub) => (sub.plans ?? []).filter((offer) => offer.active);
+  const noPlans = () =>
+    `<p class="callout">${tr('لا توجد باقات متاحة حاليًا. تواصل مع مدير النظام لتجديد الاشتراك.')}</p>`;
+  function planField(sub, required, selection) {
+    const offers = availablePlans(sub);
+    const current = offers.find((offer) => offer.id === sub.plan);
+    const selected = selection ?? current?.id ?? (required ? offers[0]?.id : '');
+    const cards = offers
+      .map(
+        (offer) => `<label class="plan-card">
+        <span class="plan-name"><input type="radio" name="plan" value="${E(offer.id)}"
+          data-version="${E(offer.version)}" required ${selected === offer.id ? 'checked' : ''}>
+          <bdi lang="${planLanguage(offer)}">${E(planName({ package: offer }))}</bdi></span>
+        ${planTerms(offer)}${planFeatures(offer)}
+      </label>`,
+      )
+      .join('');
+    return `<fieldset class="plan-picker"><legend>${tr('الباقة المطلوبة')}</legend>
+      <div class="plan-choices">${cards}</div>
+      ${required ? '' : `<label class="plan-unspecified"><input type="radio" name="plan" value="" required ${!selected ? 'checked' : ''}>${tr('دون تفضيل')}</label>`}
+    </fieldset>`;
+  }
+  function selectedPlan(form) {
+    const choice = form.querySelector('input[name=plan]:checked');
+    if (!choice) throw new Error(tr('تغيّرت الباقات المتاحة. راجع التفاصيل واختر باقة من جديد.'));
+    return choice.value ? { plan: choice.value, planVersion: Number(choice.dataset.version) } : {};
+  }
+  function requestDetails(request) {
+    const plan = request.plan
+      ? `<div class="requested-plan">${tr('الباقة المطلوبة')} · ${planSnapshot(request)}</div>`
+      : '';
+    const refusal =
+      request.status === 'declined' && request.reason
+        ? `<div class="renewal-reason"><b>${tr('سبب الرفض')}</b><p dir="auto">${E(request.reason)}</p></div>`
+        : '';
+    return plan + refusal;
+  }
+  // Only validated owner credentials reveal the renewal option. The login
+  // form holds the credentials until submission, never the renewal panel.
+  function expiredOffer(login, sub, selection) {
+    document.getElementById('expired-subscription')?.remove();
+    login.expiredSubscription = sub;
+    if (!sub) return;
+    const request = sub.renewal;
+    const pending = request?.status === 'pending';
+    const offers = availablePlans(sub);
+    if (pending || !offers.length) login.elements.password.value = '';
+    const title = sub.plan === 'trial' ? tr('انتهت التجربة المجانية') : tr('انتهى اشتراك المزرعة');
+    const details =
+      request && request.status !== 'approved'
+        ? `<div class="renewal-history" data-renewal="${E(request.status)}">
+          <strong>${E(renewalLabel(request))}</strong>${requestDetails(request)}</div>`
+        : '';
+    const action = pending
+      ? `<p>${tr('يمكنك تسجيل الدخول بعد موافقة مدير النظام على طلبك.')}</p>`
+      : !offers.length
+        ? noPlans()
+        : `<form id="expired-renewal-form">
+          <p>${tr('اختر باقة واطلب تفعيلها من مدير النظام لاستئناف الدخول.')}</p>
+          ${planField(sub, true, selection)}
+          <div class="form-error" role="alert"></div>
+          <button type="submit" class="btn primary">${I('check')}${tr('إرسال الطلب')}</button>
+        </form>`;
+    login.insertAdjacentHTML(
+      'afterend',
+      `<section id="expired-subscription" aria-labelledby="expired-title" tabindex="-1">
+      <h3 id="expired-title">${title}</h3>
+      <p>${tr('رمز المزرعة')} · <bdi dir="ltr">${E(sub.tenant)}</bdi></p>
+      <p>${tr('تاريخ الانتهاء')} · ${E(subscriptionDate(sub.end))}</p>
+      ${details}${action}
+    </section>`,
+    );
+    document.getElementById('expired-subscription').focus();
   }
   function subscriptionAlert() {
     const sub = state.subscription;
+    if (owner() && page === 'dashboard' && sub?.plan === 'trial' && !sub.expiring)
+      return `<aside class="trial-overview">
+        ${I('calendar')}<div><strong>${tr('تجربتك المجانية سارية حتى نهاية يوم {date}', { date: E(subscriptionDate(sub.end)) })}</strong></div>
+        ${btn(tr('عرض الاشتراك'), 'nav', 'subscription', 'small', 'calendar')}
+      </aside>`;
     if (!owner() || !sub?.expiring) return '';
     const days = sub.daysRemaining;
     const message =
@@ -2070,12 +2214,8 @@
   function latestRenewal(sub, details) {
     const request = sub?.renewal;
     if (!request || (!details && !sub.decisionUnread)) return '';
-    const { status, reason } = request;
+    const { status } = request;
     const unread = sub.decisionUnread && status !== 'pending';
-    const refusal =
-      status === 'declined' && reason
-        ? `<div class="renewal-reason"><b>${tr('سبب الرفض')}</b><p dir="auto">${E(reason)}</p></div>`
-        : '';
     const issued = details
       ? `<div>${tr('تاريخ الطلب')} · ${E(subscriptionDate(request.requestedAt, true))} · <bdi>${E(request.requestedBy)}</bdi></div>`
       : '';
@@ -2090,7 +2230,7 @@
         ${unread ? `id="renewal-notification" data-decision="${E(status)}"` : ''}>
       <div role="status" aria-atomic="true">
         <strong>${I(status === 'pending' ? 'clock' : status === 'approved' ? 'check' : 'close')}${E(renewalLabel(request))}</strong>
-        ${refusal}${issued}${resolved}${duration}
+        ${requestDetails(request)}${issued}${resolved}${duration}
       </div>
       ${unread ? btn(tr('تم الاطلاع'), 'read-renewal', String(request.id), 'small', 'check') : ''}
     </div>`;
@@ -2098,10 +2238,16 @@
   function renewalSection(sub) {
     const request = sub.renewal;
     const waiting = request?.status === 'pending';
-    const action =
-      !waiting && sub.end
-        ? btn(tr('طلب التجديد'), 'request-renewal', String(sub.version), 'primary', 'refresh')
-        : '';
+    const canChoose = !waiting && sub.end && availablePlans(sub).length;
+    const action = canChoose
+      ? btn(
+          sub.plan === 'trial' ? tr('اختيار باقة') : tr('طلب التجديد'),
+          'request-renewal',
+          String(sub.version),
+          'primary',
+          'refresh',
+        )
+      : '';
     let explanation;
     if (!sub.end) explanation = tr('خطة مزرعتك مستمرة ولا تحتاج إلى طلب تجديد.');
     else if (request?.status === 'approved')
@@ -2110,8 +2256,8 @@
       explanation = tr('لم يتغيّر تاريخ الانتهاء بسبب الرفض. يمكنك إرسال طلب جديد.');
     else explanation = tr('يراجع مدير النظام الطلب. يبقى تاريخ الانتهاء الحالي ساريًا حتى اعتماد التجديد.');
     return `<section class="panel renewal-panel">
-      <div class="renewal-controls"><div><h2>${tr('تجديد الاشتراك')}</h2>
-        <p>${E(explanation)}</p></div>${action}</div>${latestRenewal(sub, true)}
+      <div class="renewal-controls"><div><h2>${sub.plan === 'trial' ? tr('باقات الاشتراك') : tr('تجديد الاشتراك')}</h2>
+        ${!waiting && sub.end && !canChoose ? noPlans() : `<p>${E(explanation)}</p>`}</div>${action}</div>${latestRenewal(sub, true)}
     </section>`;
   }
   function renewalStatuses() {
@@ -2133,7 +2279,7 @@
     const records = rows
       .map((row) => {
         const cells = [
-          stamp(row.requestedAt),
+          stamp(row.requestedAt) + (row.plan ? `<div class="caption">${planSnapshot(row)}</div>` : ''),
           `<bdi class="mono">${E(row.requestedBy)}</bdi>`,
           pill(
             statuses[row.status],
@@ -2289,10 +2435,12 @@
       <section class="panel subscription-plan">
         <div class="subscription-title">
           <span class="metric-icon">${I('calendar')}</span>
-          <div><p>${tr('الخطة الحالية')}</p><h2>${E(planName(sub.plan))}</h2></div>
+          <div><p>${tr('الخطة الحالية')}</p><h2><bdi>${E(planName(sub))}</bdi></h2></div>
           ${pill(tr('اشتراك سارٍ'), 'closed')}
         </div>
+        ${planSnapshot(sub, false)}
         ${dates}
+        ${sub.plan === 'trial' ? `<p class="callout">${trialPolicy()}</p>` : ''}
       </section>
       ${renewalSection(sub)}
       ${renewalLogPanel()}
@@ -2302,19 +2450,29 @@
     const sub = state.subscription;
     // A different owner or the administrator may have changed the term while
     // this dialog was open. Never apply a previous confirmation to a new term.
-    if (!owner() || !sub?.end || sub.renewal?.status === 'pending' || Number(version) !== sub.version) return;
+    if (
+      !owner() ||
+      !sub?.end ||
+      sub.renewal?.status === 'pending' ||
+      Number(version) !== sub.version ||
+      !availablePlans(sub).length
+    )
+      return;
     dialog(
-      tr('طلب تجديد الاشتراك'),
+      sub.plan === 'trial' ? tr('اختيار باقة') : tr('طلب تجديد الاشتراك'),
       tr('رمز المزرعة') + ' · ' + sub.tenant,
       `<form id="renewal-form" data-version="${sub.version}">
         ${list([
-          [tr('الخطة الحالية'), E(planName(sub.plan))],
+          [tr('الخطة الحالية'), `<bdi>${E(planName(sub))}</bdi>`],
           [tr('تاريخ الانتهاء'), E(subscriptionDate(sub.end))],
         ])}
-        <p class="callout">${tr('سيصل طلب تجديد اشتراك هذه المزرعة إلى مدير النظام لمراجعته. هذا الطلب فعلي حتى في وضع التدريب.')}</p>
-        <div class="form-error" role="alert"></div>
-        <div class="form-foot"><button type="submit" class="btn primary">${I('check')}${tr('إرسال الطلب')}</button>
-        ${btn(tr('رجوع'), 'close-dialog')}</div>
+        <p class="callout">${tr('يراجع مدير النظام طلبك قبل تفعيل الاشتراك. يُرسل الطلب فعليًا حتى في وضع التدريب.')}</p>
+        ${planField(sub, sub.plan === 'trial')}
+        <div class="plan-actions">
+          <div class="form-error" role="alert"></div>
+          <div class="form-foot"><button type="submit" class="btn primary">${I('check')}${tr('إرسال الطلب')}</button>
+          ${btn(tr('رجوع'), 'close-dialog')}</div>
+        </div>
       </form>`,
     );
   }
@@ -3502,6 +3660,12 @@
   async function change(e) {
     const el = e.target;
     try {
+      if (el.closest('.plan-picker')) {
+        el.form.querySelector('.form-error').textContent = '';
+        for (const option of el.form.querySelectorAll('input[name=plan]')) option.setCustomValidity('');
+        if (!loading) el.form.querySelector('button[type=submit]').disabled = false;
+        return;
+      }
       if (el.id === 'language') return switchLanguage(el);
       if (el.name === 'username') syncLoginIdentifier(el.form);
       if (el.closest('.renewal-filters')) return loadRenewalLog();
@@ -3585,6 +3749,8 @@
     if (button) button.disabled = true;
     if (error) error.textContent = '';
     const raw = Object.fromEntries(new FormData(f));
+    const login = document.getElementById('login-form');
+    if (login) login.inert = true;
     let translationStatus;
     const save = async (path, body) => {
       const result = await api(path, { method: 'POST', body });
@@ -3601,14 +3767,24 @@
     try {
       if (f.id === 'login-form') {
         const register = f.dataset.step === 'register';
-        const byEmail = !register && raw.username.includes('@');
-        const body = byEmail
-          ? { email: raw.username.trim(), password: raw.password }
-          : { ...raw, tenant: f.elements.tenant.value.trim().toLowerCase() };
-        const r = await save(register ? 'register' : 'login', body);
+        if (f.expiredSubscription) expiredOffer(f);
+        const r = await save(register ? 'register' : 'login', loginCredentials(f));
         f.elements.password.value = '';
         await enterFarm(r.user);
         if (user && translationStatus) saved(tr('تم الحفظ بنجاح'));
+        return;
+      }
+      if (f.id === 'expired-renewal-form') {
+        const sub = login?.expiredSubscription;
+        if (!sub || sub.renewal?.status === 'pending') return;
+        const result = await save('expired-renewal', {
+          ...loginCredentials(login),
+          tenant: sub.tenant,
+          version: sub.version,
+          ...selectedPlan(f),
+        });
+        if (f.isConnected) expiredOffer(login, result);
+        saved(tr('أُرسل طلب التجديد إلى مدير النظام.'));
         return;
       }
       if (f.id === 'forgot-password-form') {
@@ -3629,7 +3805,10 @@
         return;
       }
       if (f.id === 'renewal-form') {
-        state.subscription = await save('renewal-request', { version: Number(f.dataset.version) });
+        state.subscription = await save('renewal-request', {
+          version: Number(f.dataset.version),
+          ...selectedPlan(f),
+        });
         document.getElementById('dialog')?.close();
         draw();
         saved(tr('أُرسل طلب التجديد إلى مدير النظام.'));
@@ -3694,6 +3873,13 @@
       await refresh();
       saved(tr('تم الحفظ بنجاح'));
     } catch (err) {
+      if (f.id === 'login-form' && err.expiredSubscription) return expiredOffer(f, err.expiredSubscription);
+      if (f.id === 'expired-renewal-form' && err.status && err.status < 500) {
+        expiredOffer(login);
+        login.elements.password.value = '';
+        login.querySelector('.form-error').textContent = err.message;
+        return;
+      }
       if (err.status === 409 && f.id === 'renewal-form') {
         document.getElementById('dialog')?.close();
         try {
@@ -3719,6 +3905,7 @@
       else toast(err.message, true);
     } finally {
       loading = false;
+      if (login) login.inert = false;
       if (button && button.isConnected) button.disabled = false;
     }
   }
@@ -3749,6 +3936,7 @@
   );
   root.addEventListener('input', (e) => {
     e.target.setCustomValidity?.('');
+    if (e.target.form?.expiredSubscription) expiredOffer(e.target.form);
     if (e.target.name === 'username') syncLoginIdentifier(e.target.form);
     if (e.target.name === 'code' && e.target.form?.id === 'reset-password-form') {
       // Accept Arabic, Eastern Arabic and Devanagari digits without losing leading zeros.

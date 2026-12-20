@@ -180,11 +180,13 @@ test('اشتراك مالك المزرعة وطلبات التجديد', { timeo
   );
 
   await t.test('لا تنبيه ولا تجديد لخطة بلا تاريخ انتهاء', async () => {
+    await change(await farm(b), { plan: 'unlimited', start: '', end: '' });
     const unlimited = await read(east);
     assert.equal(unlimited.plan, 'unlimited');
     assert.equal(unlimited.daysRemaining, null);
     assert.equal(unlimited.expiring, false);
     await submit(east, unlimited, 400);
+    await transact(initializeSubscriptions);
     assert.deepEqual(await read(east), unlimited);
     assert.deepEqual(await pending(), []);
   });

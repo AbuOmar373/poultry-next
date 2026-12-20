@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { messages } from '../lib/server-messages.mjs';
 import { handle } from '../lib/server.mjs';
-import { database } from '../lib/store.mjs';
+import { closeDatabase } from '../lib/database.mjs';
 
 test('Every server translation preserves its placeholders', () => {
   const fields = (text) => (text.match(/\{\w+\}/g) || []).sort();
@@ -23,8 +23,8 @@ test('API uses request language and preserves original data and accounting value
   delete process.env.DATABASE_URL;
   const dir = mkdtempSync(path.join(tmpdir(), 'poultry-locales-'));
   process.env.FARM_DATA_DIR = dir;
-  t.after(() => {
-    database().close();
+  t.after(async () => {
+    await closeDatabase();
     rmSync(dir, { recursive: true, force: true });
   });
 
