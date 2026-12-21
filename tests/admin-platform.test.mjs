@@ -112,7 +112,7 @@ test('إدارة المزارع والاشتراكات من حساب مدير ا
 
   const { today } = await overview();
   const period = { plan: 'trial', start: today, end: today };
-  await t.test('إنشاء مزرعة فارغة دون الدخول بحساب مالكها أو تغيير اشتراك مزرعة أخرى', async () => {
+  await t.test('إنشاء مزرعة بأصناف مبدئية دون الدخول بحساب مالكها أو تغيير اشتراك مزرعة أخرى', async () => {
     assert.equal(today, new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(new Date()));
     const initial = await overview();
     assert.deepEqual(
@@ -163,8 +163,16 @@ test('إدارة المزارع والاشتراكات من حساب مدير ا
       state.locations.map((l) => l.code),
       ['MAIN'],
     );
-    assert.deepEqual(state.events, []);
-    assert.equal(state.trialTotal, 0);
+    const labels = ({ code, name, group, unit }) => [code, name, group, unit];
+    const registered = (await request('state', otherOwner)).items.map(labels);
+    assert.deepEqual(registered.map(([code]) => code), ['F01', 'F02', 'F03', 'L01', 'M01', 'P01']);
+    for (const initial of [state, await request('state?mode=demo', owner.cookie)]) {
+      assert.deepEqual(initial.items.map(labels), registered);
+      assert.deepEqual(initial.inventory.map(labels), registered);
+      assert.ok(initial.inventory.every(({ qty, value }) => qty === 0 && value === 0));
+      assert.deepEqual(initial.events, []);
+      assert.equal(initial.trialTotal, 0);
+    }
   });
 
   if (process.env.FARM_TEST_POSTGRES) {

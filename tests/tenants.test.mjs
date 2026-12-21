@@ -96,7 +96,16 @@ test('عزل المزارع في قاعدة بيانات مشتركة', { timeou
     });
   }
 
-  await t.test('البدء بدليل الحسابات ومستودع وحظيرة بلا عمليات أو أرصدة في الوضعين', async () => {
+  await t.test('البدء بدليل الحسابات ومستودع وحظيرة وستة أصناف بلا عمليات أو أرصدة في الوضعين', async () => {
+    const starterItems = [
+      ['F01', 'علف بادئ', 'feed', 'كجم'],
+      ['F02', 'علف نامي', 'feed', 'كجم'],
+      ['F03', 'علف بياض', 'feed', 'كجم'],
+      ['L01', 'فرشة', 'other', 'كجم'],
+      ['M01', 'مستلزم بيطري', 'medicine', 'عبوة'],
+      ['P01', 'أطباق بيض فارغة', 'packing', 'طبق'],
+    ];
+    const labels = ({ code, name, group, unit }) => [code, name, group, unit];
     for (const [as, farm] of [
       [a, first],
       [b, second],
@@ -122,12 +131,38 @@ test('عزل المزارع في قاعدة بيانات مشتركة', { timeou
         assert.ok(Object.keys(initial.accounts).length > 0);
         assert.equal(initial.trialTotal, 0);
         assert.ok(Object.values(initial.balances).every((value) => value === 0));
-        for (const key of ['items', 'events', 'flocks', 'journal', 'assets', 'invoices', 'inventory'])
+        assert.deepEqual(initial.items.map(labels), starterItems);
+        assert.deepEqual(initial.inventory.map(labels), starterItems);
+        for (const item of initial.items) {
+          assert.equal(item.used, false);
+          assert.ok(!item.disabled && initial.units.some((unit) => unit.code === item.unitCode && unit.enabled));
+        }
+        for (const { qty, value, locations } of initial.inventory) {
+          assert.equal(qty, 0);
+          assert.equal(value, 0);
+          assert.deepEqual(locations, { MAIN: 0 });
+        }
+        for (const key of ['events', 'flocks', 'journal', 'assets', 'invoices'])
           assert.deepEqual(initial[key], []);
       }
     }
     assert.equal((await state(again, 'en')).name, 'Al Nakheel Farm');
     assert.equal((await state(b, 'en')).name, 'Al Salam Farm');
+  });
+
+  await t.test('تعديل صنف مبدئي يخص المزرعة والوضع المحددين فقط', async () => {
+    const feed = (data) => data.items.find((item) => item.code === 'F01');
+    const original = feed(await state(a));
+    await request(a, 'master', {
+      kind: 'item',
+      originalCode: original.code,
+      value: { ...original, name: 'علف بادئ خاص' },
+    });
+    assert.equal(feed(await state(again)).name, 'علف بادئ خاص');
+    assert.equal(feed(await request(a, 'state?mode=demo')).name, 'علف بادئ');
+    assert.equal(feed(await state(b)).name, 'علف بادئ');
+    assert.equal(feed(await state(b, 'en')).name, 'Starter feed');
+    assert.equal(feed(await state(b, 'hi')).name, 'स्टार्टर दाना');
   });
 
   await t.test('لا يبدّل طلب أو تبويب قديم المستأجر المرتبط بملف الجلسة', async () => {

@@ -343,6 +343,22 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     await nav(owner, 'items');
     const addItem = owner.locator('.workspace [data-action=master][data-value=item]');
     const itemName = (name) => owner.locator('.workspace').getByText(name, { exact: true });
+    const visibleRows = owner.locator('#item-results tbody tr');
+    const starterItems = [
+      ['F01', 'علف بادئ', 'أعلاف', 'كجم'],
+      ['F02', 'علف نامي', 'أعلاف', 'كجم'],
+      ['F03', 'علف بياض', 'أعلاف', 'كجم'],
+      ['M01', 'مستلزم بيطري', 'أدوية', 'عبوة'],
+      ['P01', 'أطباق بيض فارغة', 'تعبئة', 'طبق'],
+      ['L01', 'فرشة', 'مواد أخرى', 'كجم'],
+    ];
+    await visibleRows.first().waitFor();
+    assert.equal(await visibleRows.count(), starterItems.length);
+    for (const [code, name, group, unit] of starterItems) {
+      const row = visibleRows.filter({ has: owner.locator('[data-action=item-edit][data-value="' + code + '"]') });
+      assert.deepEqual(await row.locator('a').allTextContents(), [name, group, unit], code);
+    }
+    t.diagnostic('ظهرت الأصناف الستة في المزرعة الجديدة بأسمائها ومجموعاتها ووحدات قياسها.');
     const carton = { code: 'PACK-01', name: 'كرتون بيض', group: 'packing', unit: 'قطعة' };
     await addItem.click();
     await submit(owner, '#master-form', carton, 'master');
@@ -391,7 +407,7 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     await editor.locator('[data-action=item-list]').click();
     await owner.locator('#item-variantOf').selectOption(draft.code);
     await itemName('طبق صغير').waitFor();
-    assert.equal(await owner.locator('#item-results tbody tr').count(), 1);
+    assert.equal(await visibleRows.count(), 1);
     await owner.locator('.item-add summary').click();
     await owner.locator('[data-action=item-import]').click();
     const sheet = Array.from({ length: 21 }, (_, i) => 'LOT-' + i + '\tدفعة ' + i + '\tpacking\tقطعة');
@@ -399,11 +415,10 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     await owner.locator('[data-action=import-save]').click();
     const more = owner.locator('[data-action=item-more]');
     await more.waitFor();
-    const visibleRows = owner.locator('#item-results tbody tr');
     assert.equal(await visibleRows.count(), 20);
     await visibleRows.first().locator('input').check();
     await more.click();
-    assert.equal(await visibleRows.count(), 23);
+    assert.equal(await visibleRows.count(), starterItems.length + sheet.length + 2); // Template and variant are active.
     assert.equal(await owner.locator('#item-results tbody input:checked').count(), 1);
     assert.equal(await more.count(), 0);
     await owner.setViewportSize({ width: 1440, height: 960 });

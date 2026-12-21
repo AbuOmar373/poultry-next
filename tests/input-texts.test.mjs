@@ -93,7 +93,7 @@ test('نصوص المدخلات حسب لغة الموقع', async (t) => {
   for (const [kind, value] of [
     ['item', item],
     ['location', { code: 'H01', name: 'المخزن' }],
-    ['item', { code: 'F01', name: 'علف', unit: 'kg', group: 'feed' }],
+    ['item', { code: 'CUSTOM-FEED', name: 'علف', unit: 'kg', group: 'feed' }],
   ]) {
     await request('master', 'ar', { kind, value }, { status: 201 });
   }
@@ -201,7 +201,7 @@ test('نصوص المدخلات حسب لغة الموقع', async (t) => {
       ['item', 'H01', { name: '  ' }],
       ['item', 'H01', { unit: 'kg' }],
       ['item', 'H01', { unit: 'x'.repeat(31) }],
-      ['item', 'F01', { unit: 'bag' }],
+      ['item', 'CUSTOM-FEED', { unit: 'bag' }],
       ['barn', 'missing', { name: 'Missing' }],
       ['barn', 'H01', {}],
       ['event', 'INV', { party: 'Denied', price: '1' }],

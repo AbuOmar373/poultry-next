@@ -39,6 +39,8 @@ test('إضافة الأصناف وتحريرها وحماية الحركات ا�
   const edit = (value, options) =>
     request('master', { kind: 'item', originalCode: value.code, value }, options);
   const item = { code: 'PACK', name: 'أطباق البيض', group: 'packing', unit: 'صندوق' };
+  const starterCodes = ['F01', 'F02', 'F03', 'L01', 'M01', 'P01'];
+  const pack = (rows) => rows.find((entry) => entry.code === item.code);
   const invalid = { status: 400 };
   const denied = { as: 'warehouse', status: 403 };
   const en = { lang: 'en' };
@@ -49,8 +51,26 @@ test('إضافة الأصناف وتحريرها وحماية الحركات ا�
   await edit(item, { mode: 'demo', ...invalid });
   await request('master', { kind: 'barn', originalCode: 'H01', value: { code: 'H01', name: 'X' } }, invalid);
   await request('master', { kind: 'item', originalCode: item.code, value: { ...item, code: 'X' } }, invalid);
-  assert.equal((await state()).items.length, 1);
-  assert.deepEqual((await state({ mode: 'demo' })).items, []);
+  assert.deepEqual((await state()).items.map((x) => x.code), [...starterCodes, item.code]);
+  assert.deepEqual((await state({ mode: 'demo' })).items.map((x) => x.code), starterCodes);
+
+  await t.test('يبقى تصحيح ترجمة الصنف المبدئي محفوظًا عند تعديل إعداداته', async () => {
+    const trays = async (options) => (await state(options)).items.find((row) => row.code === 'P01');
+    const initial = await trays(en);
+    assert.equal(initial.name, 'Empty egg trays');
+    assert.equal(initial.unit, 'Tray');
+    await edit({ ...initial, name: 'Spare egg trays' }, en);
+    const arabic = await trays();
+    assert.equal(arabic.name, 'أطباق بيض فارغة');
+    assert.equal(arabic.unit, 'طبق');
+    await edit({ ...arabic, safetyStock: '2' });
+    const edited = await trays(en);
+    assert.equal(edited.name, 'Spare egg trays');
+    assert.equal(edited.unitCode, 'tray');
+    const hindi = await trays({ lang: 'hi' });
+    assert.equal(hindi.name, 'अंडों की खाली ट्रे');
+    assert.equal(hindi.unit, 'ट्रे');
+  });
 
   const purchase = {
     type: 'purchase',
@@ -64,20 +84,22 @@ test('إضافة الأصناف وتحريرها وحماية الحركات ا�
   };
   await request('event', { event: purchase }, { status: 201 });
   const before = await state();
-  assert.equal(before.items[0].used, true);
+  const original = pack(before.items);
+  assert.equal(original.used, true);
   for (const changes of [{ group: 'other' }, { unit: 'قطعة' }, { isStockItem: false }, { hasVariants: true }])
     await edit({ ...item, ...changes }, invalid);
-  const translated = (await state(en)).items[0];
+  const translated = pack((await state(en)).items);
   assert.equal(translated.unit, 'Box');
   await edit({ ...translated, name: 'New trays', disabled: true }, { ...en, as: 'accountant' });
-  assert.equal((await state(en)).items[0].name, 'New trays');
+  assert.equal(pack((await state(en)).items).name, 'New trays');
   const after = await state();
   await edit(translated, { ...en, status: 409 });
-  assert.equal(after.items[0].created, before.items[0].created);
-  assert.ok(after.items[0].modified > before.items[0].modified);
-  assert.equal(after.items[0].name, item.name);
-  assert.equal(after.items[0].unit, item.unit);
-  assert.equal(after.items[0].disabled, true);
+  const updated = pack(after.items);
+  assert.equal(updated.created, original.created);
+  assert.ok(updated.modified > original.modified);
+  assert.equal(updated.name, item.name);
+  assert.equal(updated.unit, item.unit);
+  assert.equal(updated.disabled, true);
   assert.deepEqual(after.report, before.report);
   assert.deepEqual(after.journal, before.journal);
   const retry = await request('event', { event: purchase }, { status: 201 });
@@ -86,8 +108,8 @@ test('إضافة الأصناف وتحريرها وحماية الحركات ا�
   await request('event', another, invalid);
   await edit({ ...item, disabled: false });
   await request('event', another, { status: 201 });
-  assert.equal((await state()).inventory[0].qty, 6000);
-  assert.equal((await state(en)).items[0].name, 'New trays');
+  assert.equal(pack((await state()).inventory).qty, 6000);
+  assert.equal(pack((await state(en)).items).name, 'New trays');
   const { audit } = await request('audit', undefined, en);
   assert.ok(
     audit.some(
@@ -157,7 +179,7 @@ test('إضافة الأصناف وتحريرها وحماية الحركات ا�
       await request('event', { event: { ...purchase, item: definition.code, ref: definition.code } }, invalid);
     }
     const inventory = (await state()).inventory.map((entry) => entry.code);
-    assert.deepEqual(inventory, ['OLD', 'PACK', 'PACK2', 'SUPPLIED']);
+    assert.deepEqual(inventory, [...starterCodes, 'OLD', 'PACK', 'PACK2', 'SUPPLIED'].sort());
     for (const value of [
       null,
       { ...item, code: 'X', group: 'feed' },

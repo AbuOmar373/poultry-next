@@ -15,6 +15,7 @@ const eggs = {
   purchaseUom: 'كرتون', salesUom: 'طبق',
 };
 const byRef = (rows, ref) => rows.find((row) => row.ref === ref);
+const byCode = (rows, code) => rows.find((row) => row.code === code);
 
 test('تحويل وحدات الأصناف ومطابقة القيود مع المخزون', async (t) => {
   await isolate(t);
@@ -60,6 +61,26 @@ test('تحويل وحدات الأصناف ومطابقة القيود مع ال
     return { api, save, state, create, edit, openFlock, produceEggs };
   }
 
+  await t.test('شراء علف بادئ مباشرة من أصناف المزرعة الجديدة وتعديل اسمه دون تغيير المخزون', async () => {
+    const { save, state, edit } = await farm('starter-feed');
+    const item = 'F01';
+    const initial = await state();
+    assert.equal(byCode(initial.inventory, item).qty, 0);
+    assert.equal(byCode(initial.items, item).unitCode, 'kg');
+    await save({ type: 'purchase', ref: 'START', item, location: 'MAIN', qty: '5', price: '2', party: 'المورد' });
+    const purchased = await state();
+    const starter = byCode(purchased.items, item);
+    assert.equal(starter.used, true);
+    assert.equal(byCode(purchased.inventory, item).qty, 5000);
+    assert.equal(purchased.balances['121'], 1000);
+    const name = 'علف بادئ محلي';
+    await edit({ ...starter, name });
+    const renamed = await state();
+    assert.equal(byCode(renamed.inventory, item).name, name);
+    assert.equal(byCode(renamed.inventory, item).qty, 5000);
+    assert.deepEqual(renamed.journal, purchased.journal);
+  });
+
   await t.test('شراء كيس ٢٠ كجم ونقل نصفه وصرف العلف بالجرام مع تثبيت المعامل وقت الحركة', async () => {
     const { save, state, create, edit, produceEggs } = await farm('feed-units', ['warehouse', 'worker']);
     const privateUnit = { unit: 'مكيال', factor: '2' };
@@ -80,7 +101,7 @@ test('تحويل وحدات الأصناف ومطابقة القيود مع ال
     }, 201, 'warehouse');
     await save(consume, 201, 'worker');
     const before = await state();
-    const stock = before.inventory[0];
+    const stock = byCode(before.inventory, feed.code);
     assert.deepEqual(stock.locations, { MAIN: 10000, SILO: 8749 });
     assert.equal(stock.qty, 18749);
     assert.equal(stock.value, 3750);
@@ -97,9 +118,9 @@ test('تحويل وحدات الأصناف ومطابقة القيود مع ال
       ['P', 20000, 4000], ['T', 10000, 0], ['C', -1251, -250],
     ]);
     const worker = await state('worker');
-    assert.deepEqual(worker.items[0].uoms, [...feed.uoms, privateUnit]);
-    assert.equal(worker.inventory[0].qty, stock.qty);
-    assert.equal(worker.inventory[0].value, undefined);
+    assert.deepEqual(byCode(worker.items, feed.code).uoms, [...feed.uoms, privateUnit]);
+    assert.equal(byCode(worker.inventory, feed.code).qty, stock.qty);
+    assert.equal(byCode(worker.inventory, feed.code).value, undefined);
     assert.equal(byRef(worker.events, 'P'), undefined);
     assert.equal(byRef((await state('warehouse')).events, 'P').price, undefined);
 
@@ -114,7 +135,7 @@ test('تحويل وحدات الأصناف ومطابقة القيود مع ال
       assert.deepEqual(replay[key], before[key], key);
     await save({ ...purchase, ref: 'P2', expectedFactor: '25', date: '2024-07-01' });
     const july = await state('owner', '2024-07');
-    assert.equal(july.inventory[0].qty, stock.qty + 25000);
+    assert.equal(byCode(july.inventory, feed.code).qty, stock.qty + 25000);
     assert.deepEqual(july.history[0], before.report);
   });
 
@@ -142,8 +163,8 @@ test('تحويل وحدات الأصناف ومطابقة القيود مع ال
     const sold = await state();
     const { report, balances } = sold;
     // 720 eggs cost 180 SAR. Two 30-egg trays and one loose egg cost 15.25 SAR.
-    assert.equal(sold.inventory[0].qty, 659000);
-    assert.equal(sold.inventory[0].value, 16475);
+    assert.equal(byCode(sold.inventory, eggs.code).qty, 659000);
+    assert.equal(byCode(sold.inventory, eggs.code).value, 16475);
     assert.equal(balances['125'], 16475);
     assert.equal(report.itemSales, 2450);
     assert.equal(report.itemCogs, 1525);
@@ -169,7 +190,7 @@ test('تحويل وحدات الأصناف ومطابقة القيود مع ال
     const partial = await state();
     assert.equal(byRef(partial.events, 'PART').stockQty, '3');
     assert.equal(byRef(partial.invoices, 'PART').total, 120);
-    assert.equal(partial.inventory[0].qty, 656000);
+    assert.equal(byCode(partial.inventory, eggs.code).qty, 656000);
     await api('void', { ref: 'PART', reason: 'إرجاع ثلاث حبات' });
     await edit({ ...eggs, isSalesItem: false });
     await save({ ...tray, ref: 'NOT-FOR-SALE' }, 400);
@@ -177,7 +198,7 @@ test('تحويل وحدات الأصناف ومطابقة القيود مع ال
     await api('void', { ref: 'T', reason: 'مرتبط بتحصيل' }, 400);
     await api('void', { ref: 'S', reason: 'إرجاع الحبة' });
     const restored = await state();
-    assert.equal(restored.inventory[0].qty, 660000);
+    assert.equal(byCode(restored.inventory, eggs.code).qty, 660000);
     assert.equal(restored.report.result, 900);
     assert.equal(restored.report.receivables, 1400);
     const next = await state('owner', '2024-07');
@@ -204,7 +225,7 @@ test('تحويل وحدات الأصناف ومطابقة القيود مع ال
       [30000, 6000], [-250, -50], [-1, 0], [-9749, -1950],
     ]);
     assert.equal(july.balances['121'], 4000);
-    assert.equal(july.inventory[0].qty, 20000);
+    assert.equal(byCode(july.inventory, feed.code).qty, 20000);
     assert.equal(july.report.result, -2000);
   });
 

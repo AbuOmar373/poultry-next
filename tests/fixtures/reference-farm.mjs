@@ -11,8 +11,9 @@ export async function loadReferenceFarm() {
     await db
       .prepare("UPDATE datasets SET start=?,name=? WHERE tenant_id='main' AND mode='demo'")
       .run(data.start, data.name);
+    // Restore the original legacy payloads even for codes in today's starter catalog.
     const master = db.prepare(`INSERT INTO masters(tenant_id,mode,kind,code,payload)
-      VALUES('main','demo',?,?,?) ON CONFLICT DO NOTHING`);
+      VALUES('main','demo',?,?,?) ON CONFLICT(tenant_id,mode,kind,code) DO UPDATE SET payload=excluded.payload`);
     for (const kind of ['barn', 'location', 'item'])
       for (const entry of data[kind + 's']) await master.run(kind, entry.code, JSON.stringify(entry));
     const event = db.prepare(`INSERT INTO events(tenant_id,mode,ref,date,type,payload,author,created)
