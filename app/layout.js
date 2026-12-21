@@ -12,6 +12,7 @@ export default async function RootLayout({ children }) {
     <html lang={lang} dir={dir}>
       <head>
         <link rel="stylesheet" href="/farm.css" />
+        <link rel="stylesheet" href="/item-units.css" />
       </head>
       <body>{children}</body>
     </html>

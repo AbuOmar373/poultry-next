@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createStockUnits, stockConversions, stockThousandths, suggestedRate } from '../public/stock-units.js';
+
+const catalog = () => ({
+  units: [
+    { code: 'gram', name: 'Gram', aliases: ['جرام'], categoryCode: 'mass', enabled: true },
+    { code: 'kg', name: 'kg', categoryCode: 'mass', enabled: true },
+    { code: 'ton', name: 'Ton', categoryCode: 'mass', enabled: false },
+    { code: 'bag', name: 'Bag', categoryCode: 'packing', enabled: true },
+  ],
+  unitConversions: [
+    { code: '1', categoryCode: 'mass', fromCode: 'kg', toCode: 'gram', value: '1000' },
+    { code: '2', categoryCode: 'mass', fromCode: 'ton', toCode: 'kg', value: '1000' },
+  ],
+  items: [{ code: 'A', unit: 'Translated stock label', unitCode: 'kg', uoms: [{ unit: 'Bag', factor: '20' }] }],
+});
+const stockClient = (data) => createStockUnits({ farm: () => data, tr: String, E: String, locale: () => 'en' });
+
+test('Stock uses the base first, keeps explicit conversions and adds active global alternatives once', () => {
+  const data = catalog();
+  const [item] = data.items;
+  assert.deepEqual(stockConversions(data, item), [
+    { unit: item.unit, code: 'kg', factor: '1' },
+    { unit: 'Bag', code: 'bag', factor: '20' },
+    { unit: 'Gram', code: 'gram', factor: '0.001' },
+  ]);
+  const stock = stockClient(data);
+  const inventory = { code: 'A', qty: 2000 };
+  assert.match(stock.equivalents(inventory), /2,000.*Gram/);
+  item.uoms.push({ unit: 'جرام', factor: '0.002' });
+  const labeled = stock.equivalents(inventory);
+  assert.match(labeled, /1,000.*جرام/);
+  assert.doesNotMatch(labeled, /Gram|Ton/);
+  assert.equal(stockConversions(data, item).length, 3);
+});
+
+test('A transaction submits the selected snapshot and rejects a changed or disabled global conversion', () => {
+  const data = catalog();
+  const stock = stockClient(data);
+  const base = { dataset: { code: 'kg', factor: '1' } };
+  const alt = { dataset: { code: 'gram', factor: '0.001' } };
+  const uom = { value: 'Gram', selectedIndex: 1, options: [base, alt], selectedOptions: [alt] };
+  const form = { elements: { uom, namedItem: () => ({ value: 'A' }) } };
+  const movement = { qty: '3', uom: 'Gram' };
+  stock.prepare(form, movement);
+  assert.deepEqual(movement, { qty: '3', uom: 'Gram', expectedFactor: '0.001' });
+  data.unitConversions[0].value = '500';
+  assert.throws(() => stock.prepare(form, {}), /تغيّرت/);
+  assert.equal(movement.expectedFactor, '0.001');
+  data.unitConversions[0].value = '1000';
+  data.units[0].enabled = false;
+  assert.throws(() => stock.prepare(form, {}), /تغيّرت/);
+  Object.assign(uom, { value: data.items[0].unit, selectedIndex: 0, selectedOptions: [base] });
+  const standard = { uom: uom.value };
+  stock.prepare(form, standard);
+  assert.deepEqual(standard, { expectedFactor: '1' });
+});
+
+test('stock preview keeps exact quantities and rejects sub-gram stock changes', () => {
+  assert.equal(stockThousandths('1', '360'), 360000);
+  assert.equal(stockThousandths('1250', '0.001'), 1250);
+  assert.equal(stockThousandths('.1', '0.001'), null);
+  assert.equal(stockThousandths('1000000', '0.000000001'), 1);
+  assert.equal(stockThousandths('1', '0'), null);
+});
+
+test('suggested selling rate rounds half up to four places and never proposes a zero price', () => {
+  assert.equal(suggestedRate('0.50', '30'), '15');
+  assert.equal(suggestedRate('1.2345', '0.5'), '0.6173');
+  assert.equal(suggestedRate('0.0001', '0.001'), '');
+  assert.equal(suggestedRate('100000000', '20'), '');
+  assert.equal(suggestedRate(undefined, '30'), '');
+});

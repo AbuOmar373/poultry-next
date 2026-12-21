@@ -8,7 +8,7 @@ const read = (file) => readFileSync(new URL('../public/' + file, import.meta.url
 test('Every UI message has English and Hindi text with matching placeholders', () => {
   const keys = new Set();
   const params = (text) => (text.match(/\{\w+\}/g) ?? []).sort();
-  for (const name of ['main', 'reports', 'forms']) {
+  for (const name of ['main', 'reports', 'forms', 'units']) {
     for (const [source, translations] of Object.entries(JSON.parse(read('i18n/' + name + '.json')))) {
       assert.ok(!keys.has(source), 'Duplicate message: ' + source);
       keys.add(source);
@@ -21,7 +21,13 @@ test('Every UI message has English and Hindi text with matching placeholders', (
     }
   }
   // Each call uses a literal Arabic key. Dynamic values are passed as parameters.
-  const calls = [...read('farm.js').matchAll(/\btr\(\s*['"]([^'"]+)['"]/gu)];
+  const calls = [
+    'farm.js', 'items.js', 'item-import.js', 'item-groups.js', 'stock-units.js',
+    'units.js', 'unit-import.js', 'unit-categories.js', 'unit-directory.js',
+    'unit-conversions.js', 'conversion-factors.js',
+  ].flatMap((file) =>
+    [...read(file).matchAll(/\btr\(\s*['"]([^'"]+)['"]/gu)],
+  );
   assert.deepEqual(new Set(calls.map((match) => match[1])), keys);
 });
 

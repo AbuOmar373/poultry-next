@@ -10,7 +10,7 @@ export default async function Home() {
         <main className="loading">{loading}</main>
       </div>
       <noscript>{noscript}</noscript>
-      <Script src="/farm.js" strategy="afterInteractive" />
+      <Script src="/farm.js" type="module" strategy="afterInteractive" />
     </>
   );
 }

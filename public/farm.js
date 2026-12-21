@@ -1,3 +1,10 @@
+import { createItemDesk, isItemsPath } from './items.js';
+import { createItemGroups, isGroupsPath, itemGroupCode } from './item-groups.js';
+import { createStockUnits } from './stock-units.js';
+import { createUnitDesk, isUnitsPath, findUnit } from './units.js';
+import { createCategoryDesk, isCategoriesPath, unitsInCategoryURL } from './unit-categories.js';
+import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
+
 (() => {
   'use strict';
   const root = document.getElementById('app');
@@ -14,7 +21,7 @@
   async function loadMessages(target) {
     if (target === 'ar' || messages) return;
     const files = await Promise.all(
-      ['main', 'reports', 'forms'].map(async (name) => {
+      ['main', 'reports', 'forms', 'units'].map(async (name) => {
         const r = await fetch('/i18n/' + name + '.json');
         if (!r.ok) throw Error('Dictionary unavailable');
         return r.json();
@@ -156,7 +163,7 @@
         pending = true;
         return;
       }
-      if (loading || refreshing || !state) return schedule(100);
+      if (loading || refreshing || !state || itemDialogBusy()) return schedule(100);
       running = true;
       let retry;
       try {
@@ -181,7 +188,7 @@
         } else return;
         if (stopped || user !== account) return;
         // Navigation, a submission or a newer notification takes priority.
-        if (pending || revision !== requested || loading || refreshing || !shell?.isConnected) {
+        if (pending || revision !== requested || loading || refreshing || itemDialogBusy() || !shell?.isConnected) {
           retry = 80;
           return;
         }
@@ -219,6 +226,7 @@
     renewalExport?.controller.abort();
     renewalExport = null;
     translationView = null;
+    for (const desk of Object.values(masterDesks)) desk.reset();
     page = 'dashboard';
     mode = 'live';
     month = today().slice(0, 7);
@@ -234,9 +242,16 @@
   // actual input nodes (including partially typed numbers) out of serialized HTML.
   function captureWorkspace() {
     const previousLanguage = language;
+    const restoreItem = itemDesk.capture();
+    const restoreGroup = groupDesk.capture();
+    const restoreUnit = unitDesk.capture();
+    const dirtyCategory = categoryDesk.dirty();
+    const restoreConversion = conversionDesk.capture();
     const dialog = root.querySelector('dialog[open]');
     const dialogScroll = dialog?.scrollTop;
     const editor = dialog?.querySelector('#translation-form');
+    const editingAsset = dialog?.querySelector('#event-form[data-type="asset_edit"]');
+    const restoreUnits = stockUnits.capture(dialog?.querySelector('#event-form'));
     const previousPlan = dialog?.querySelector('#renewal-form input[name=plan]:checked');
     const active = document.activeElement;
     const selection =
@@ -244,7 +259,7 @@
         ? [active.selectionStart, active.selectionEnd, active.selectionDirection]
         : null;
     const controls = [
-      ...root.querySelectorAll(':is(#settings-form, dialog[open] form) :is(input,textarea,select)'),
+      ...root.querySelectorAll(':is(#settings-form, #item-form[data-dirty], #group-form[data-dirty], #unit-form[data-dirty], #category-form[data-dirty], dialog[open] form) :is(input,textarea,select)'),
     ].map((field) => ({
       field,
       formId: field.form.id,
@@ -290,11 +305,13 @@
         }
       }
       for (const { field, formId, focused } of controls) {
-        if (formId === 'renewal-form') continue;
+        if (formId === 'renewal-form' || (formId === 'item-form' && ['factor', 'altUnit'].includes(field.name))) continue;
         const next = document.getElementById(formId)?.elements.namedItem(field.name);
         if (!next) continue;
         if (focused) focus = next;
-        if (formId === 'input-text-form' || (formId === 'settings-form' && field.name === 'name')) {
+        if (formId === 'input-text-form' ||
+            (formId === 'item-form' && next.form.dataset.original && ['name','unit'].includes(field.name)) ||
+            (field.name === 'name' && (formId === 'settings-form' || next.form.dataset.type === 'asset_edit'))) {
           // The loaded value belongs to a different language. Keep drafts only
           // for the lifetime of this editor, including when a session switches remotely.
           const drafts = field.languageDrafts ?? new Map();
@@ -312,6 +329,12 @@
           if (focused) focus = field;
         }
       }
+      restoreItem();
+      restoreGroup?.();
+      restoreUnit?.();
+      const category = document.getElementById('category-form');
+      if (dirtyCategory && category) category.dataset.dirty = 'yes';
+      restoreConversion?.();
       if (query) {
         const input = document.getElementById(query.id);
         if (input) input.value = query.value;
@@ -322,7 +345,15 @@
       }
       if (confirmed) root.querySelector('#closeConfirm').checked = true;
       if (dialog) {
-        updateAssetForm(document.getElementById('event-form'));
+        const form = document.getElementById('event-form');
+        if (editingAsset && form && editingAsset.dataset.previousRef !== form.dataset.previousRef) {
+          // Never attach a draft to an unseen revision after a live update.
+          form.dataset.previousRef = editingAsset.dataset.previousRef;
+          form.querySelector('button[type=submit]').disabled = true;
+          form.querySelector('.form-error').textContent = tr('تغيّرت بيانات الأصل. انسخ مسودتك ثم أعد فتح الأصل لمراجعة التعديل.');
+        }
+        updateAssetForm(form);
+        restoreUnits?.(form);
         dailyPreview();
         document.getElementById('dialog').scrollTop = dialogScroll;
       }
@@ -396,6 +427,9 @@
     audit: 'M8 3h9l4 4v14H4V3z M8 10h9 M8 14h9 M8 18h6',
     plus: 'M12 5v14 M5 12h14',
     download: 'M12 3v12 M7 10l5 5 5-5 M4 16v5h16v-5',
+    upload: 'M5 14v7h14v-7 M12 3v12 M7 8l5-5 5 5',
+    sortDown: 'M4 5h11M4 10h8M4 15h5M18 5v15m-4-4 4 4 4-4',
+    sortUp: 'M4 5h5M4 10h8M4 15h11M18 20V4m-4 4 4-4 4 4',
     check: 'M4 12l5 5L20 6',
     alert: 'M12 3 2 21h20L12 3Z M12 9v5 M12 17h.01',
     arrow: 'M6 4l8 8-8 8',
@@ -405,6 +439,11 @@
     calculator: 'M5 2h14v20H5z M8 5h8v4H8z M8 13h1 M15 13h1 M8 17h1 M15 17h1',
     close: 'M6 6l12 12 M18 6 6 18',
     box: 'M3 8h18v13H3z M2 3h20v5H2z M9 12h6',
+    tree: 'M9 3h6v5H9z M3 16h6v5H3z M15 16h6v5h-6z M12 8v4m-6 4v-4h12v4',
+    ruler: 'M3 15 15 3l6 6L9 21z M12 6l3 3 M9 9l2 2 M6 12l3 3',
+    categories: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+    convert: 'M3 7h18l-4-4m4 14H3l4 4',
+    list: 'M4 5h1M4 12h1M4 19h1M9 5h11M9 12h11M9 19h11',
     cash: 'M2 5h20v14H2z M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M5 12h.01 M19 12h.01',
     user: 'M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M4 21v-2a8 8 0 0 1 16 0v2',
     help: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20 M9 8a3 3 0 1 1 4 3c-1 1-1 2-1 3 M12 17h.01',
@@ -425,6 +464,7 @@
       capital: tr('تمويل المالك'),
       draw: tr('مسحوبات المالك'),
       asset: tr('شراء أصل / إنشاء'),
+      asset_edit: tr('تعديل أصل'),
       asset_add: tr('تكلفة إنشاء إضافية'),
       asset_ready: tr('اعتماد أصل جاهز'),
       flock: tr('استلام قطيع'),
@@ -473,6 +513,11 @@
       ['assets', tr('الحظائر والأصول'), 'barn'],
       ['flocks', tr('القطعان'), 'bird'],
       ['inventory', tr('المشتريات والمخزون'), 'stock'],
+      ['items', tr('الأصناف'), 'box'],
+      ['item-groups', tr('مجموعات الأصناف'), 'tree'],
+      ['units', tr('وحدات القياس'), 'ruler'],
+      ['unit-categories', tr('فئات وحدات القياس'), 'categories'],
+      ['unit-conversions', tr('معاملات التحويل'), 'convert'],
       ['daily', tr('الإنتاج اليومي'), 'daily'],
       ['sales', tr('المبيعات'), 'sale'],
       ['accounts', tr('المحاسبة'), 'wallet'],
@@ -529,6 +574,7 @@
   const selectedRows = () => state.report.flocks.filter((r) => !flockFilter || r.flock === flockFilter);
   const selectedEvents = (types) => periodRows(state.events).filter((e) => types.includes(e.type));
   const itemName = (c) => state.items.find((x) => x.code === c)?.name ?? c;
+  const stockUnits = createStockUnits({ tr, E, M, locale, farm: () => state });
   const barnName = (c) => state.barns.find((x) => x.code === c)?.name ?? c;
   const locName = (c) => state.locations.find((x) => x.code === c)?.name ?? c;
   const refText = (x) => `<span class="table-ref">${E(x)}</span>`;
@@ -619,7 +665,7 @@
       const view = await loadView(language);
       // Saving one record on the settings page must not discard an unfinished
       // farm name in another language, or a pending change to the start date.
-      const restore = page === 'settings' && state?.mode === mode ? captureWorkspace() : null;
+      const restore = (page === 'settings' || masterDirty()) && state?.mode === mode ? captureWorkspace() : null;
       showView(view);
       restore?.();
     } finally {
@@ -642,6 +688,12 @@
     return mode === 'demo' && user.legacyDemo ? '2026-06' : today().slice(0, 7);
   }
   const isLoginPath = () => ['/login', '/login/'].includes(window.location.pathname);
+  // Keep the requested item route through the initial login, never through a logout.
+  const itemRoute = () => isConversionsPath() ? 'unit-conversions' : isCategoriesPath() ? 'unit-categories' : isUnitsPath() ? 'units' :
+    isGroupsPath() ? 'item-groups' : isItemsPath() ? 'items' : null;
+  const masterDirty = () => Object.values(masterDesks).some((desk) => desk.dirty());
+  const canLeave = () => Object.values(masterDesks).every((desk) => desk.canLeave());
+  let initialItemURL = itemRoute() ? location.pathname + location.search + location.hash : null;
   async function enterFarm(account, resume = false) {
     await useAccount(account);
     if (user !== account) return;
@@ -649,7 +701,10 @@
     mode = resume && farmPreference('farmMode') === 'demo' ? 'demo' : 'live';
     farmPreference('farmMode', mode);
     month = initialMonth();
-    page = 'dashboard';
+    if (initialItemURL && finance()) history.replaceState(null, '', initialItemURL);
+    else if (itemRoute()) history.replaceState(null, '', '/');
+    page = itemRoute() || 'dashboard';
+    initialItemURL = null;
     try {
       await refresh();
     } catch (error) {
@@ -898,6 +953,11 @@
         assets,
         flocks,
         inventory,
+        items: itemDesk.render,
+        'item-groups': groupDesk.render,
+        units: unitDesk.render,
+        'unit-categories': categoryDesk.render,
+        'unit-conversions': conversionDesk.render,
         daily,
         sales,
         accounts,
@@ -911,6 +971,13 @@
         ? ''
         : `<label class="screen-reader-only" for="mode">${tr('وضع العمل')}</label><select id="mode" class="select-top"><option value="demo" ${mode === 'demo' ? 'selected' : ''}>${tr('وضع التدريب')}</option><option value="live" ${mode === 'live' ? 'selected' : ''}>${tr('مزرعتي الفعلية')}</option></select>${periodPicker()}`;
     root.innerHTML = `<div class="shell"><aside class="sidebar"><div class="brand"><div class="brandmark">${I('egg')}</div><div><b>${tr('بيّاض')}</b><small>${tr('إدارة وتكاليف المزرعة')}</small></div></div><div class="nav-label">${tr('مساحة العمل')}</div><nav class="nav">${navButtons}</nav><div class="side-bottom"><strong>${tr('رمز المزرعة')} <bdi id="tenant-code" dir="ltr">${E(user.tenant)}</bdi></strong><bdi>${E(user.name)}</bdi> · ${E(ROLE[user.role])}</div></aside><div class="content"><div class="app-controls"><div class="topbar"><div class="titleline"><div class="brandmark" style="display:none">${I('egg')}</div>${E(state.name)}</div><div class="top-actions">${languagePicker()}${farmControls}<bdi class="mobile-tenant" dir="ltr" title="${tr('رمز المزرعة')} · ${E(user.tenant)}">${E(user.tenant)}</bdi><div class="userbox"><div class="avatar">${E(initialLetter(user.name))}</div><span class="caption">${E(ROLE[user.role])}</span></div>${btn('', 'logout', '', 'icon-only ghost', 'logout')}</div></div><nav class="mobile-nav">${navButtons}</nav></div><main class="workspace">${subscriptionAlert()}${body}<footer class="footer">${tr('بيّاض · التقارير إدارية وليست قوائم نظامية معتمدة.')}</footer></main></div></div><dialog id="dialog" class="dialog"></dialog>`;
+    if (masterDesks[page]) {
+      masterDesks[page].mounted?.();
+      const mobileNav = root.querySelector('.mobile-nav');
+      const current = mobileNav.querySelector('.active');
+      if (mobileNav.clientWidth) mobileNav.scrollLeft = current.offsetLeft - mobileNav.offsetLeft -
+        (mobileNav.clientWidth - current.offsetWidth) / 2;
+    }
     // Submission and decisions update the subscription version. Reading a
     // notification or changing the UI language reuses the same history.
     if (page === 'subscription') {
@@ -1029,14 +1096,18 @@
       k.push(
         [tr('تكلفة البيضة'), F(unit, 4), tr('ريال / متوسط الإنتاج'), 'calculator'],
         [tr('تكلفة الطبق'), F(unit === null ? null : unit * 30, 2), tr('ريال / 30 بيضة'), 'box'],
-        [tr('مبيعات البيض'), F(r.sales / 100, 2), tr('ريال · دون السماد'), 'sale'],
+        [tr('مبيعات بيض القطيع'), F(r.sales / 100, 2), tr('ريال · دون السماد'), 'sale'],
+        ...(r.itemSales || r.itemCogs ? [
+          [tr('مبيعات الأصناف'), F(r.itemSales / 100, 2), tr('ريال'), 'box'],
+          [tr('مجمل ربح الأصناف'), F((r.itemSales - r.itemCogs) / 100, 2), tr('ريال'), 'chart'],
+        ] : []),
         [tr('نتيجة التشغيل'), F(r.result / 100, 2), tr('ريال · على أساس التكلفة'), 'chart', resultClass(r.result)],
-        [tr('مخزون البيض'), F(r.eggQty), tr('بيضة متبقية'), 'stock'],
+        [tr('مخزون بيض القطيع'), F(r.eggQty), tr('بيضة متبقية'), 'stock'],
         [tr('النقدية'), F(r.cash / 100, 2), tr('ريال · رصيد المزرعة'), 'wallet'],
       );
     else
       k.push(
-        [tr('مخزون البيض'), F(r.eggQty), tr('بيضة متبقية'), 'stock'],
+        [tr('مخزون بيض القطيع'), F(r.eggQty), tr('بيضة متبقية'), 'stock'],
         [tr('أيام الإنتاج المسجلة'), F(rows.reduce((s, r) => s + r.daysRecorded, 0)), tr('سجلات يومية'), 'daily'],
       );
     const first = mode === 'live' && !state.events.length && finance();
@@ -1107,7 +1178,9 @@
     multiple: tr('عدة حظائر'),
     farm: tr('المزرعة بالكامل'),
   });
-  const assetPeriod = (asset) => asset.allocations.reduce((sum, row) => sum + row.periodDepreciation, 0);
+  // A house removed during the month keeps its share up to the effective date.
+  const allAssetShares = (asset) => asset.allocations.concat(asset.priorAllocations ?? []);
+  const assetPeriod = (asset) => allAssetShares(asset).reduce((sum, row) => sum + row.periodDepreciation, 0);
   const sharePercent = (weight, total) =>
     (weight / total).toLocaleString(locale(), { style: 'percent', maximumFractionDigits: 2 });
   function allocationLabel(asset) {
@@ -1116,9 +1189,11 @@
   }
   function assets() {
     const rows = state.assets ?? [];
+    const editable = finance() && !(state.closedThrough >= endMonth(month)) &&
+      (mode === 'demo' || month <= today().slice(0, 7));
     const byHouse = new Map();
     for (const asset of rows) {
-      for (const { barn, periodDepreciation } of asset.allocations)
+      for (const { barn, periodDepreciation } of allAssetShares(asset))
         byHouse.set(barn, (byHouse.get(barn) ?? 0) + periodDepreciation);
     }
     const houses = state.barns.map(({ code, name }) => `
@@ -1152,7 +1227,7 @@
       panel(
         tr('سجل الأصول'),
         tr('أصول تحت التنفيذ') + ' · ' + F(rows.filter((a) => !a.ready).length) + ' · ' + tr('الإهلاك بحسب تاريخ الجاهزية والأيام الفعلية للعمر'),
-        `<div class="asset-register">${table(
+        `<div class="asset-register">${!editable && rows.length ? `<p class="callout">${tr('اختر شهرًا مفتوحًا لتعديل الأصول.')}</p>` : ''}${table(
           [
             tr('الأصل'),
             tr('التخصيص'),
@@ -1163,7 +1238,10 @@
             tr('الجاهزية'),
           ],
           rows.map((a) => [
-            `<bdi>${E(a.name)}</bdi><br>${refText(a.code)} · ${E(assetCategories()[a.category])}`,
+            `<bdi>${E(a.name)}</bdi><br>${refText(a.code)} · ${E(assetCategories()[a.category])}
+             <br><button type="button" class="btn small ghost" data-action="edit-asset" data-value="${E(a.code)}" ${editable ? '' : 'disabled'}>
+               ${I('edit')}${tr('تعديل أصل')}<span class="screen-reader-only"> ${E(a.code)}</span>
+             </button>`,
             `<div>${E(allocationLabel(a))}</div>${btn(tr('تفاصيل التوزيع'), 'asset-allocation', a.code, 'small ghost', 'chart')}`,
             M(a.cost),
             M(assetPeriod(a)),
@@ -1183,14 +1261,15 @@
     const asset = state.assets.find((row) => row.code === code);
     if (!asset || !finance()) return;
     const total = asset.allocations.reduce((sum, row) => sum + row.weight, 0);
+    const edits = state.events.filter((e) => e.type === 'asset_edit' && e.asset === code).reverse();
     dialog(
       tr('تفاصيل التوزيع') + ' · ' + asset.name,
       [asset.code, assetCategories()[asset.category], assetScopes()[asset.allocationScope], monthName(month)].join(' · '),
       '<div class="allocation-details">' + table(
         [tr('الحظيرة'), tr('النسبة'), tr('إهلاك الشهر'), tr('منذ بدء التسجيل')],
-        asset.allocations.map((row) => [
+        allAssetShares(asset).map((row) => [
           E(barnName(row.barn)) + '<br>' + refText(row.barn),
-          E(sharePercent(row.weight, total)),
+          row.weight ? E(sharePercent(row.weight, total)) : pill(tr('تخصيص سابق')),
           M(row.periodDepreciation),
           M(row.accumulated),
         ]),
@@ -1205,7 +1284,16 @@
       ]) +
       `<p class="callout">${asset.category === 'land'
         ? tr('لا تخضع الأرض للإهلاك.')
-        : tr('تُحمّل حصة كل حظيرة على قطيعها بحسب أيام التربية والإنتاج. تُسجّل حصة أيام الخلو ضمن الإهلاك غير الموزع.')}</p>`,
+        : tr('تُحمّل حصة كل حظيرة على قطيعها بحسب أيام التربية والإنتاج. تُسجّل حصة أيام الخلو ضمن الإهلاك غير الموزع.')}</p>` +
+      (edits.length ? `<h3>${tr('سجل تعديلات الأصل')}</h3>` + table(
+        [tr('تاريخ السريان'), tr('التخصيص'), tr('المرجع')],
+        edits.map((edit) => [
+          refText(edit.date),
+          E(edit.barn ? barnName(edit.barn) : assetScopes()[edit.allocationScope] ?? '—'),
+          btn(edit.ref, 'detail', edit.ref, 'small ghost'),
+        ]),
+        { compact: true },
+      ) : ''),
     );
   }
   function flocks() {
@@ -1281,6 +1369,7 @@
         tr('المشتريات والمخزون'),
         tr('الشراء يزيد المخزون؛ الاستهلاك الفعلي وحده يدخل تكلفة القطيع'),
         eventBtn('purchase', tr('شراء مواد'), 'primary') +
+          (finance() ? btn(tr('بيع صنف'), 'sell-stock', '', '', 'sale') : '') +
           eventBtn('consume', tr('استهلاك فعلي'), wh() ? '' : 'primary') +
           eventBtn('transfer', tr('نقل')) +
           eventBtn('adjust', tr('جرد')) +
@@ -1296,14 +1385,16 @@
             tr('المجموعة'),
             tr('الوحدة'),
             tr('المتاح'),
+            tr('ما يعادله بالوحدات الأخرى'),
             ...(finance() ? [tr('القيمة'), tr('متوسط الوحدة')] : []),
             tr('المواقع'),
           ],
           r.map((i) => [
             `${E(i.name)}<br>${refText(i.code)}`,
-            E(GROUP[i.group]),
+            E(groupDesk.get(itemGroupCode(i))?.name ?? GROUP[i.group]),
             E(i.unit),
             Q(i.qty),
+            stockUnits.equivalents(i),
             ...(finance() ? [M(i.value), i.qty ? N((i.value * 10) / i.qty, 4) : '—'] : []),
             Object.entries(i.locations)
               .filter(([, q]) => q)
@@ -1311,11 +1402,12 @@
               .join('<br>') || '—',
           ]),
         ),
-        finance() ? btn(tr('تصدير CSV'), 'export', 'inventory', 'small', 'download') : '',
+        finance() ? btn(tr('الأصناف'), 'nav', 'items', 'small', 'box') +
+          btn(tr('تصدير CSV'), 'export', 'inventory', 'small', 'download') : '',
       ) +
       panel(
         tr('حركات المواد في الشهر'),
-        tr('الصرف والتلف والنقل والجرد حسب المستند والتاريخ'),
+        tr('تظهر الكمية كما سُجّلت، وأثرها في الرصيد بوحدة المخزون.'),
         table(
           [
             tr('التاريخ'),
@@ -1324,7 +1416,9 @@
             tr('الصنف'),
             tr('الموقع'),
             tr('القطيع'),
-            tr('الكمية'),
+            tr('الكمية المدخلة'),
+            tr('حركة المخزون'),
+            tr('الرصيد'),
             ...(finance() ? [tr('قيمة الحركة')] : []),
           ],
           periodRows(state.materialMoves)
@@ -1337,21 +1431,29 @@
               E(itemName(x.item)),
               E(locName(x.location) + (x.to ? ' → ' + locName(x.to) : '')),
               E(x.flock || '—'),
-              Q(x.qty),
+              stockUnits.entered(x),
+              stockUnits.amount(x.qty / 1000, stockUnits.stockLabel(x.item)),
+              stockUnits.amount(x.balance / 1000, stockUnits.stockLabel(x.item)),
               ...(finance() ? [M(x.value)] : []),
             ]),
         ),
+        finance() ? btn(tr('تصدير الحركات'), 'export', 'moves', 'small', 'download') : '',
       ) +
       `<div class="callout">${tr('نقل المواد من المستودع إلى صومعة الحظيرة لا ينشئ تكلفة. عند استهلاك العلف سجّل الكمية من الموقع الصحيح؛ تسجيل البيض لا يخصم العلف مرة أخرى.')}</div>`
     );
   }
-  function daily() {
-    const rows = periodRows(state.dailyRecords);
+  function dailyFeed() {
     const feeds = periodRows(state.materialMoves).filter(
       (x) => x.type === 'consume' && state.items.find((i) => i.code === x.item)?.group === 'feed',
     );
     const feedBy = {};
     for (const x of feeds) feedBy[x.date + '|' + x.flock] = (feedBy[x.date + '|' + x.flock] ?? 0) - x.qty;
+    return feedBy;
+  }
+  function daily() {
+    const rows = periodRows(state.dailyRecords);
+    const entries = new Map(state.events.filter((e) => e.type === 'daily').map((e) => [e.ref, e]));
+    const feedBy = dailyFeed();
     const r = state.report;
     return (
       header(
@@ -1365,7 +1467,7 @@
         [tr('البيض المجمع'), F(r.flocks.reduce((s, x) => s + x.collected, 0)), tr('بيضة'), 'egg'],
         [tr('البيض المرفوض'), F(r.flocks.reduce((s, x) => s + x.rejected, 0)), tr('بيضة قبل المخزون'), 'alert'],
         [tr('البيض الصالح'), F(r.produced), tr('بيضة للمخزون'), 'stock'],
-        [tr('العلف المستهلك'), F(r.flocks.reduce((s, x) => s + x.feedQty, 0) / 1000, 2), tr('كجم'), 'box'],
+        [tr('العلف المستهلك'), F(r.flocks.reduce((s, x) => s + x.feedQty, 0) / 1000, 3), tr('كجم'), 'box'],
       ]) +
       panel(
         tr('السجل اليومي'),
@@ -1390,7 +1492,8 @@
               refText(x.date),
               refText(x.flock),
               N(x.birds),
-              N(x.collected),
+              N(x.collected) + (entries.get(x.ref)?.eggUom ?
+                `<br><small>${stockUnits.amount(entries.get(x.ref).collected, entries.get(x.ref).eggUom)}</small>` : ''),
               N(x.rejected),
               N(x.good),
               N(x.dead),
@@ -1415,17 +1518,18 @@
     return (
       header(
         tr('المبيعات والعملاء'),
-        tr('البيع يختلف عن القبض؛ المخزون يخرج بحسب عدد البيض الفعلي'),
+        tr('اختر مصدر البيع من المخزون أو من إنتاج القطيع. سجّل القبض عند استلام المبلغ.'),
         eventBtn('sale', tr('فاتورة بيع'), 'primary') +
           eventBtn('receive', tr('قبض عميل')) +
           eventBtn('open_due', tr('ذمة افتتاحية')) +
           eventBtn('open_egg', tr('بيض افتتاحي')),
       ) +
       metrics([
-        [tr('مبيعات البيض'), F(state.report.sales / 100, 2), tr('ريال'), 'sale'],
-        [tr('عدد البيض المباع'), F(state.report.flocks.reduce((s, r) => s + r.sold, 0)), tr('بيضة'), 'egg'],
+        [tr('مبيعات بيض القطيع'), F(state.report.sales / 100, 2), tr('ريال'), 'sale'],
+        [tr('مبيعات الأصناف'), F(state.report.itemSales / 100, 2), tr('ريال'), 'box'],
+        [tr('عدد بيض القطيع المباع'), F(state.report.flocks.reduce((s, r) => s + r.sold, 0)), tr('بيضة'), 'egg'],
         [tr('ذمم العملاء'), F(state.report.receivables / 100, 2), tr('ريال'), 'wallet'],
-        [tr('مخزون البيض'), F(state.report.eggQty), tr('بيضة'), 'stock'],
+        [tr('مخزون بيض القطيع'), F(state.report.eggQty), tr('بيضة'), 'stock'],
       ]) +
       panel(
         tr('فواتير الشهر'),
@@ -1435,9 +1539,10 @@
             tr('التاريخ'),
             tr('الفاتورة'),
             tr('العميل'),
-            tr('القطيع'),
+            tr('القطيع أو المستودع'),
             tr('النوع'),
             tr('الكمية'),
+            tr('سعر الوحدة'),
             tr('القيمة'),
             tr('الباقي'),
             '',
@@ -1451,17 +1556,19 @@
                 refText(e.date),
                 refText(e.ref),
                 E(e.party || '—'),
-                refText(e.flock),
-                E(e.type === 'dispose' ? tr('استبعاد قطيع') : e.product === 'eggs' ? tr('بيض') : tr('سماد')),
-                e.type === 'sale'
-                  ? `${N(Number(e.qty))}${e.product === 'eggs' ? ' × ' + N(Number(e.pack)) + ' ' + tr('بيضة') : ''}`
-                  : '—',
+                e.item ? E(locName(e.location)) : refText(e.flock),
+                E(e.item ? itemName(e.item) : e.type === 'dispose' ? tr('استبعاد قطيع') : e.product === 'eggs' ? tr('بيض') : tr('سماد')),
+                e.item ? stockUnits.entered(e) + (e.uom ? `<br><small>${stockUnits.base(e)}</small>` : '')
+                  : e.product === 'eggs' ? `${N(e.qty)} ${E(e.eggUom)} × ${N(e.pack)} ${tr('بيضة')}`
+                  : e.product === 'manure' ? N(e.qty) : '—',
+                e.price == null ? '—' : N(e.price, 4),
                 M(inv?.total ?? 0),
                 M(inv?.balance ?? 0),
                 inv?.balance > 0 ? btn(tr('قبض'), 'settle', e.ref, 'small', 'wallet') : '—',
               ];
             }),
         ),
+        btn(tr('تصدير CSV'), 'export', 'sales', 'small', 'download'),
       ) +
       panel(tr('كشف العملاء حتى نهاية الشهر'), tr('تُربط كل دفعة بالفاتورة المستحقة'), dues('ar'))
     );
@@ -1686,7 +1793,7 @@
         flockFilter ? tr('نتيجة القطيع') + ' ' + flockFilter : tr('نتيجة التشغيل للمزرعة'),
         tr('قبل التمويل والضرائب — على أساس التكلفة الإدارية'),
         list([
-          [tr('مبيعات البيض'), M(revenue)],
+          [tr('مبيعات بيض القطيع'), M(revenue)],
           [tr('ناقص: تكلفة المبيعات'), M(-cogs)],
           [tr('مجمل ربح البيض'), M(gross)],
           [tr('إيراد السماد'), M(sumKey('manure'))],
@@ -1697,8 +1804,11 @@
           [tr('ناقص: إنتاج غير موزع'), M(-sumKey('unallocated'))],
           ...(!flockFilter
             ? [
-                [tr('إيرادات جرد مواد'), M(r.farmIncome)],
-                [tr('خسائر مواد وإهلاك غير موزع'), M(-r.farmExpense)],
+                [tr('مبيعات الأصناف'), M(r.itemSales)],
+                [tr('تكلفة مبيعات الأصناف'), M(-r.itemCogs)],
+                [tr('مجمل ربح الأصناف'), M(r.itemSales - r.itemCogs)],
+                [tr('إيرادات جرد مواد'), M(r.farmIncome - r.itemSales)],
+                [tr('خسائر مواد وإهلاك غير موزع'), M(r.itemCogs - r.farmExpense)],
               ]
             : []),
         ]) +
@@ -1711,7 +1821,7 @@
     const rows = selectedRows();
     return (
       panel(
-        tr('مطابقة مخزون البيض'),
+        tr('مطابقة مخزون بيض القطيع'),
         tr('متوسط دوري مرجح للبيض حسب القطيع، مع ترحيل كمية وقيمة أول المدة'),
         table(
           [
@@ -1742,9 +1852,10 @@
         tr('مخزون المواد حتى نهاية الفترة'),
         tr('الأصناف لا تخلط عند حساب المتوسط المتحرك'),
         table(
-          [tr('الصنف'), tr('الكمية'), tr('القيمة')],
-          state.inventory.map((i) => [E(i.name), Q(i.qty), M(i.value)]),
+          [tr('الصنف'), tr('الكمية'), tr('وحدة المخزون'), tr('ما يعادله بالوحدات الأخرى'), tr('القيمة')],
+          state.inventory.map((i) => [E(i.name), Q(i.qty), E(i.unit), stockUnits.equivalents(i), M(i.value)]),
         ),
+        btn(tr('تصدير CSV'), 'export', 'inventory', 'small', 'download'),
       )
     );
   }
@@ -2593,7 +2704,10 @@
               )
               .join('')
           : empty(tr('لا توجد تعريفات'), tr('أضف تعريفًا أولًا.'));
-      body += `<div class="master-grid">${defs.map(([k, l, rs]) => panel(l, tr('رموز ثابتة'), cards(k, rs), btn(tr('إضافة'), 'master', k, 'small', 'plus'))).join('')}</div>`;
+      body += `<div class="master-grid">${defs.map(([k, l, rs]) => panel(l, tr('رموز ثابتة'), cards(k, rs),
+        k === 'item' ? btn(tr('الأصناف'), 'nav', 'items', 'small', 'box') +
+          btn(tr('تعريف صنف'), 'master', 'item', 'small', 'plus') : btn(tr('إضافة'), 'master', k, 'small', 'plus')
+      )).join('')}</div>`;
       body += panel(
         tr('البدء بمزرعة قائمة'),
         tr('أدخل الأرصدة في تاريخ البداية، دون تكرار تاريخها السابق.'),
@@ -2653,12 +2767,13 @@
       readOnly = false,
     } = f;
     const id = f.id || 'f-' + name;
-    const common = `id="${E(id)}" name="${E(name)}" ${required ? 'required' : ''} ${autocomplete ? `autocomplete="${E(autocomplete)}"` : ''} ${readOnly ? 'readonly' : ''}`;
+    const common = `id="${E(id)}" name="${E(name)}" ${required ? 'required' : ''} ${autocomplete ? `autocomplete="${E(autocomplete)}"` : ''} ${readOnly ? 'readonly' : ''}
+      ${f.disabled ? 'disabled' : ''} ${f.list ? `list="${E(f.list)}"` : ''} ${f.max !== undefined ? `max="${E(f.max)}"` : ''}`;
     let input;
     if (options) {
       input = `<select ${common}><option value="">${E(f.emptyLabel ?? tr('— اختر —'))}</option>${options.map(([v, l]) => `<option value="${E(v)}" ${String(v) === String(value) ? 'selected' : ''}>${E(l)}</option>`).join('')}</select>`;
     } else if (type === 'textarea') {
-      input = `<textarea ${common} dir="auto" maxlength="500">${E(value)}</textarea>`;
+      input = `<textarea ${common} dir="auto" maxlength="${f.maxLength || 500}">${E(value)}</textarea>`;
     } else {
       input = `<input ${common} type="${E(type)}" value="${E(value)}" ${step ? `step="${E(step)}"` : ''} ${min !== undefined ? `min="${E(min)}"` : ''} ${type === 'text' ? `dir="auto" maxlength="${f.maxLength || 160}"` : ''} ${type === 'email' ? 'dir="ltr" maxlength="254"' : ''} ${f.inputMode ? `inputmode="${E(f.inputMode)}"` : ''}>`;
     }
@@ -2723,7 +2838,11 @@
   function eventFields(t, preset = {}) {
     const barnOpts = state.barns.map((x) => [x.code, x.code + ' · ' + x.name]),
       locOpts = state.locations.map((x) => [x.code, x.name]),
-      itemOpts = state.items.map((x) => [x.code, x.code + ' · ' + x.name + ' (' + x.unit + ')']),
+      itemOpts = state.items.filter((x) => !x.disabled && x.isStockItem !== false && !x.isFixedAsset &&
+        findUnit(state, x.unit, x.unitCode)?.enabled !== false &&
+        !x.hasVariants && (t !== 'purchase' || x.isPurchaseItem !== false) &&
+        (t !== 'sale' || x.isSalesItem !== false))
+        .map((x) => [x.code, x.code + ' · ' + x.name + ' (' + x.unit + ')']),
       active = state.flocks.filter((f) => !f.disposed),
       fo = (fs) =>
         fs.map((f) => [f.code, f.code + ' · ' + barnName(f.barn) + (f.disposed ? ' ' + tr('(مستبعد)') : '')]),
@@ -2738,7 +2857,8 @@
         'location',
         tr('المستودع / الصومعة'),
         locOpts,
-        locOpts.find((x) => x[0] === 'MAIN') ? 'MAIN' : choose(locOpts),
+        state.items.find(x => x.code === choose(itemOpts))?.defaultLocation ||
+          (locOpts.find((x) => x[0] === 'MAIN') ? 'MAIN' : choose(locOpts)),
       );
     const item = () => sf('item', tr('الصنف'), itemOpts, choose(itemOpts));
     const fl = (opts = activeOpts, required = true) => sf('flock', tr('القطيع'), opts, choose(opts), required);
@@ -2755,11 +2875,20 @@
     const flockCode = () => tf('code', tr('رمز القطيع'), firstFlock ? 'F01' : '');
     const amount = (label = tr('المبلغ (ريال)'), value = '') => nf('amount', label, value);
     const qty = (label = tr('الكمية'), value = '', step = '0.001') => nf('qty', label, value, step);
+    const uom = () => sf('uom', tr('وحدة القياس'), []);
+    const eggUnits = (initial = '1') => {
+      const options = stockUnits.eggOptions();
+      const size = options.some(([v]) => v === initial) ? initial : options.some(([v]) => v === '1') ? '1' : '';
+      return [
+        sf('eggUnit', tr('وحدة القياس'), options, size || 'custom'),
+        nf(t === 'sale' ? 'pack' : 'eggPack', tr('عدد البيض في الوحدة'), size, '1', 1),
+      ];
+    };
     const price = (label = tr('سعر الوحدة (ريال)'), value = '') => nf('price', label, value, '0.0001');
     const party = (label = tr('اسم المورد / المستحق'), required = true) =>
       tf('party', label, '', required, tr('استخدم الاسم نفسه للطرف.'));
     const assetFields = () => [
-      tf('code', tr('رمز الأصل')),
+      { ...tf('code', tr('رمز الأصل')), readOnly: t === 'asset_edit' },
       tf('name', tr('اسم الأصل')),
       sf('category', tr('نوع الأصل'), Object.entries(assetCategories()), 'building'),
       sf('allocationScope', tr('التخصيص'), Object.entries(assetScopes()), 'single'),
@@ -2790,6 +2919,19 @@
           flag('readyNow', tr('هل الأصل جاهز الآن؟'), 'yes'),
         ];
         help = tr('للإنشاء المستمر اختر «لا»، ثم أضف المستخلصات واعتمد الجاهزية لاحقًا.');
+        break;
+      case 'asset_edit':
+        fields = [
+          df('date', tr('تاريخ السريان')),
+          { ...tf('ref', tr('رقم المستند'), newRef(t)), readOnly: true },
+        ];
+        specific = [
+          ...assetFields(),
+          amount(tr('التكلفة الإجمالية (ريال)')),
+          nf('residual', tr('القيمة المتبقية')),
+          { ...nf('lifeMonths', tr('العمر الكلي من تاريخ الجاهزية بالشهور'), '', '1'), full: true },
+        ];
+        help = tr('يسري التعديل من التاريخ المحدد. تبقى حسابات الفترات المقفلة والإهلاك السابق كما هي.');
         break;
       case 'asset_add':
         specific = [
@@ -2858,6 +3000,7 @@
         specific = [
           fl(producing),
           nf('collected', tr('البيض المجمع'), '', '1'),
+          ...eggUnits(),
           nf('rejected', tr('المرفوض عند الجمع'), '0', '1'),
           nf('dead', tr('النفوق المعتاد خلال اليوم'), '0', '1'),
           nf('waste', tr('تالف بعد دخول المخزون'), '0', '1'),
@@ -2867,21 +3010,21 @@
         );
         break;
       case 'purchase':
-        specific = [item(), loc(), qty(), price(), nf('freight', tr('نقل مباشر للمواد'), '0'), party()];
+        specific = [item(), loc(), qty(), uom(), price(), nf('freight', tr('نقل مباشر للمواد'), '0'), party()];
         help = tr('يزيد المخزون ويحسب المتوسط المتحرك ويثبت المستحق على المورد.');
         break;
       case 'consume':
-        specific = [fl(), item(), loc(), qty(tr('المستهلك فعليًا'))];
+        specific = [fl(), item(), loc(), qty(tr('المستهلك فعليًا')), uom()];
         help = tr(
           'تدخل الكمية في تكلفة التربية أو الإنتاج حسب التاريخ. إذا كانت صفرًا، اكتب السبب. لا يتغير عدد البيض.',
         );
         break;
       case 'transfer':
-        specific = [item(), loc(), sf('to', tr('الموقع المستلم'), locOpts), qty()];
+        specific = [item(), loc(), sf('to', tr('الموقع المستلم'), locOpts), qty(), uom()];
         help = tr('النقل بين المواقع لا ينشئ مصروفًا.');
         break;
       case 'waste':
-        specific = [item(), loc(), qty(tr('التالف'))];
+        specific = [item(), loc(), qty(tr('التالف')), uom()];
         help = tr('تلف المواد خسارة مستقلة، لا يُسجل أيضًا كاستهلاك.');
         break;
       case 'adjust':
@@ -2889,20 +3032,21 @@
           item(),
           loc(),
           qty(tr('الكمية الفعلية بعد الجرد')),
+          uom(),
           price(tr('تكلفة الوحدة عند زيادة من رصيد صفر'), '0'),
         ];
         help = tr('يُسجل الفرق عن الرصيد الدفتري. عند الزيادة من رصيد صفر يلزم سعر موثق.');
         break;
       case 'open_stock':
-        specific = [item(), loc(), qty(tr('كمية الافتتاح')), amount(tr('قيمة المخزون الافتتاحي'))];
+        specific = [item(), loc(), qty(tr('كمية الافتتاح')), uom(), amount(tr('قيمة المخزون الافتتاحي'))];
         help = tr('لا يعد الرصيد الافتتاحي شراءً جديدًا.');
         break;
       case 'open_egg':
-        specific = [fl(producing), qty(tr('عدد البيض الافتتاحي'), '', '1'), amount(tr('قيمة البيض الافتتاحي'))];
+        specific = [fl(producing), qty(tr('عدد البيض الافتتاحي'), '', '1'), ...eggUnits(), amount(tr('قيمة البيض الافتتاحي'))];
         help = tr('مخزون موجود قبل بداية التسجيل، وليس إنتاجًا جديدًا.');
         break;
       case 'egg_waste':
-        specific = [fl(flockOpts), qty(tr('عدد البيض التالف'), '', '1')];
+        specific = [fl(flockOpts), qty(tr('عدد البيض التالف'), '', '1'), ...eggUnits()];
         help = tr('للتلف بعد التخزين، ولا تكرر التلف المسجل في اليومية.');
         break;
       case 'expense':
@@ -2918,29 +3062,26 @@
         break;
       case 'sale':
         specific = [
-          fl(flockOpts),
-          party(tr('اسم العميل')),
           sf(
             'product',
             tr('المنتج'),
             [
-              ['eggs', tr('بيض')],
+              ['item', tr('صنف من المخزون')],
+              ['eggs', tr('بيض من إنتاج القطيع')],
               ['manure', tr('سماد')],
             ],
-            'eggs',
+            flockOpts.length ? 'eggs' : 'item',
           ),
+          party(tr('اسم العميل')),
+          fl(flockOpts),
+          item(),
+          loc(),
+          ...eggUnits('30'),
           qty(tr('عدد الأطباق / العبوات / الدفعات'), '', '1'),
+          uom(),
           price(tr('سعر البيع للوحدة')),
-          nf(
-            'pack',
-            tr('عدد البيض في الوحدة'),
-            '30',
-            '1',
-            1,
-            tr('للبيع بالبيضة اختر 1؛ للسماد يتجاهل النظام الحقل.'),
-          ),
         ];
-        help = tr('تثبت الفاتورة الإيراد والذمة، وتخرج كمية البيض. التقييم المالي دوري عند الإقفال.');
+        help = tr('لبيع البيض المشترى اختر صنفًا من المخزون. لبيع إنتاج المزرعة اختر القطيع.');
         break;
       case 'receive':
       case 'pay': {
@@ -2987,6 +3128,7 @@
     'edit-translation': translationDialog,
     'request-renewal': renewalDialog,
     event: eventDialog,
+    'edit-asset': assetEditDialog,
     'asset-allocation': assetAllocationDialog,
     'barn-asset': (code) => eventDialog('asset', { barn: code, category: 'building', name: barnName(code) }),
     master: masterDialog,
@@ -3066,8 +3208,7 @@
     element.reopen = () => openDialog(kind, value, preset);
     dialogRenderers[kind](value, preset);
   }
-  function dialog(title, subtitle, form) {
-    const d = document.getElementById('dialog');
+  function dialog(title, subtitle, form, d = document.getElementById('dialog')) {
     if (!d) return;
     d.innerHTML = `<div class="dialog-head"><div><h2>${E(title)}</h2>${subtitle ? `<p class="caption">${E(subtitle)}</p>` : ''}</div><button type="button" class="btn icon-only ghost" aria-label="${tr('إغلاق')}" data-action="close-dialog">${I('close')}</button></div><div class="dialog-body">${form}</div>`;
     d.showModal();
@@ -3079,8 +3220,30 @@
       : '';
     return `<form id="${E(id)}" ${attrs}><div class="form-grid">${fields.map(field).join('')}</div>${extra}${hint}<div class="form-error" role="alert"></div><div class="form-foot"><button type="submit" class="btn primary">${I('check')} ${tr('حفظ واعتماد')}</button><button type="button" class="btn" data-action="close-dialog">${tr('رجوع')}</button></div></form>`;
   }
-  function eventDialog(t, preset = {}) {
-    if (!eventTypes().includes(t)) return;
+  function assetEditDialog(code) {
+    const asset = state.assets.find((row) => row.code === code);
+    if (!asset || !finance()) return;
+    const first = [month + '-01', state.start, asset.versionDate].sort().at(-1);
+    const last = mode === 'live' && endMonth(month) > today() ? today() : endMonth(month);
+    if (first <= state.closedThrough || first > last) return toast(tr('اختر شهرًا مفتوحًا لتعديل الأصول.'), true);
+    eventDialog('asset_edit', {
+      date: first,
+      code,
+      name: asset.name,
+      category: asset.category,
+      amount: (asset.cost / 100).toFixed(2),
+      residual: (asset.residual / 100).toFixed(2),
+      lifeMonths: asset.lifeMonths,
+      allocationScope: asset.allocationScope,
+      barn: asset.barn ?? '',
+    }, asset);
+    const form = document.getElementById('event-form');
+    form.dataset.previousRef = asset.versionRef;
+    form.elements.date.min = first;
+    form.elements.date.max = last;
+  }
+  function eventDialog(t, preset = {}, asset) {
+    if (!eventTypes().includes(t) || (t === 'asset_edit' && !asset)) return;
     const { fields, help } = eventFields(t, preset);
     dialog(
       TYPE[t],
@@ -3094,33 +3257,62 @@
         `data-type="${E(t)}"`,
       ),
     );
-    if (t === 'asset' || t === 'open_asset') {
+    if (t === 'asset' || t === 'open_asset' || t === 'asset_edit') {
       const form = document.getElementById('event-form');
-      form.elements.barn.closest('.field').insertAdjacentHTML('afterend', assetAllocationFields());
+      form.elements.barn.closest('.field').insertAdjacentHTML('afterend', assetAllocationFields(asset));
+      if (asset) {
+        const opening = state.events.some((e) => e.type === 'open_asset' && e.code === asset.code);
+        const message = opening
+          ? tr('يُسجّل فرق التكلفة فقط في حقوق الملكية الافتتاحية بتاريخ السريان.')
+          : tr('يُضاف فرق التكلفة إلى الرصيد غير المسدد لفاتورة الشراء الأصلية أو يُخصم منه بتاريخ السريان.');
+        form.elements.amount.min = '0.01';
+        // Any depreciation before this month rules out conversion to land.
+        // The server also checks days earlier in the chosen month.
+        if (!asset.ready || asset.accumulated > assetPeriod(asset))
+          form.elements.category.querySelector('[value=land]').disabled = true;
+        form.elements.residual.closest('.field').insertAdjacentHTML('afterend',
+          `<p class="asset-cost-note callout warning" role="status" hidden>${E(message)}</p>`);
+      }
       updateAssetForm(form);
     }
+    stockUnits.mount(document.getElementById('event-form'));
     if (t === 'daily') dailyPreview();
   }
-  function assetAllocationFields() {
-    const rows = state.barns.map(({ code, name }, i) => `
+  function assetAllocationFields(asset) {
+    const weights = new Map(asset?.allocations.map((row) => [row.barn, row.weight]));
+    const custom = asset?.allocationScope === 'multiple' && asset.allocations.some((row) => row.weight !== 1);
+    const snapshot = asset?.allocationScope === 'farm';
+    const refresh = snapshot && weights.size < state.barns.length;
+    // Preserve the stored order for rounding when editing an existing split.
+    const barns = asset?.allocationScope === 'multiple'
+      ? [...weights.keys()].map((code) => ({ code, name: barnName(code) })).concat(state.barns.filter((b) => !weights.has(b.code)))
+      : state.barns;
+    const rows = barns.map(({ code, name }, i) => `
       <div class="share-row">
         <label>
-          <input type="checkbox" name="include-${E(code)}" data-barn-code="${E(code)}">
+          <input type="checkbox" name="include-${E(code)}" data-barn-code="${E(code)}" ${weights.has(code) ? 'checked' : ''}>
           <span>${refText(code)} <bdi>${E(name)}</bdi></span>
         </label>
         <span class="equal-share"></span>
         <label class="custom-share">
           <span class="screen-reader-only">${E(tr('النسبة'))} · ${E(name)} ${E(code)}</span>
-          <input type="number" id="share-${i}" name="percent-${E(code)}" min="0.01" max="99.99" step="0.01" inputmode="decimal" dir="ltr">
+          <input type="number" id="share-${i}" name="percent-${E(code)}" min="0.01" max="99.99" step="0.01" inputmode="decimal" dir="ltr"
+            value="${custom && weights.has(code) ? weights.get(code) / 100 : ''}">
           <span aria-hidden="true">%</span>
         </label>
       </div>`).join('');
-    return `<p class="farm-distribution caption" hidden>${tr('يتوزع الإهلاك بالتساوي على الحظائر المسجلة وقت الحفظ وعددها {count}.', { count: F(state.barns.length) })}</p>
+    return `<div class="farm-distribution caption" hidden>
+        ${snapshot
+          ? tr('يشمل التخصيص الحالي {count} من الحظائر بالتساوي.', { count: F(weights.size) })
+          : tr('يتوزع الإهلاك بالتساوي على الحظائر المسجلة وقت الحفظ وعددها {count}.', { count: F(state.barns.length) })}
+        ${refresh ? `<label class="checkbox-row"><input type="checkbox" name="refreshFarm">
+          ${tr('تضمين الحظائر الجديدة وتوزيع النسب بالتساوي على جميع الحظائر ({count})', { count: F(state.barns.length) })}</label>` : ''}
+      </div>
       <fieldset class="asset-distribution" hidden>
         <legend></legend>
         ${field(sf('distributionMethod', tr('طريقة التوزيع'), [
           ['equal', tr('بالتساوي')], ['custom', tr('نسب مخصصة')],
-        ], 'equal'))}
+        ], custom ? 'custom' : 'equal'))}
         <div class="share-rows">${rows}</div>
         <p class="share-total" role="status"></p>
       </fieldset>
@@ -3138,9 +3330,15 @@
     };
     for (const key of ['residual', 'lifeMonths', 'accumulated', 'readyNow']) showField(fields[key], !land);
     form.querySelector('.land-note').hidden = !land;
-    form.querySelector('.callout').hidden = land;
+    const costNote = form.querySelector('.asset-cost-note');
+    if (costNote) {
+      costNote.hidden = !fields.amount.value || Number(fields.amount.value) === Number(fields.amount.defaultValue);
+    } else {
+      form.querySelector('.callout').hidden = land;
+    }
     showField(fields.barn, scope === 'single');
-    form.querySelector('.farm-distribution').hidden = land || scope !== 'farm';
+    form.querySelector('.farm-distribution').hidden = scope !== 'farm' || (land && !fields.refreshFarm);
+    if (fields.refreshFarm) fields.refreshFarm.disabled = scope !== 'farm';
     const box = form.querySelector('.asset-distribution');
     box.hidden = box.disabled = scope !== 'multiple';
     if (box.hidden) return;
@@ -3172,7 +3370,15 @@
       raw.lifeMonths = '0';
       raw.residual = raw.amount;
       if (form.dataset.type === 'open_asset') raw.accumulated = '0';
-      else raw.readyNow = 'yes';
+      if (form.dataset.type === 'asset') raw.readyNow = 'yes';
+    }
+    if (form.dataset.type === 'asset_edit') {
+      raw.asset = raw.code;
+      delete raw.code;
+      raw.previousRef = form.dataset.previousRef;
+      if (raw.refreshFarm) raw.refreshFarm = true;
+      if (raw.name.trim() === form.elements.namedItem('name').defaultValue.trim()) delete raw.name;
+      if (Number(raw.amount) === Number(form.elements.amount.defaultValue)) delete raw.amount;
     }
     if (raw.allocationScope !== 'multiple') return;
     const allocations = [];
@@ -3193,19 +3399,15 @@
       x = document.getElementById('daily-preview');
     if (!f || !x) return;
     const v = Object.fromEntries(new FormData(f)),
-      c = Number(v.collected),
+      c = v.eggPack ? Number(v.collected) * Number(v.eggPack) : NaN,
       r = Number(v.rejected);
     x.innerHTML = `<div class="mini"><span class="caption">${tr('البيض الصالح')}</span><strong>${v.collected !== '' && c >= r ? N(c - r) : '—'}</strong><span class="caption">${tr('بيضة للمخزون')}</span></div>`;
   }
   function masterDialog(k) {
-    const titles = { barn: tr('تعريف حظيرة'), item: tr('تعريف صنف'), location: tr('تعريف مستودع / صومعة') };
+    if (k === 'item') return itemDesk.quick();
+    const titles = { barn: tr('تعريف حظيرة'), location: tr('تعريف مستودع / صومعة') };
     const suggestedCode = k === 'barn' && !state.barns.length ? 'H01' : '';
     const fs = [tf('code', tr('الرمز'), suggestedCode), tf('name', tr('الاسم'))];
-    if (k === 'item')
-      fs.push(sf('group', tr('المجموعة'), Object.entries(GROUP), 'feed'), {
-        ...tf('unit', tr('وحدة القياس'), tr('كجم')),
-        maxLength: 30,
-      });
     dialog(
       titles[k],
       entryLanguage() + ' · ' + tr('استخدم رمزًا ثابتًا لا يعاد استخدامه.'),
@@ -3276,11 +3478,16 @@
   }
   function detailValue(event, key, value) {
     if (key === 'type') return TYPE[value];
+    if (key === 'item') return itemName(value) + ' · ' + value;
+    if (key === 'stockQty') return value + ' ' + stockUnits.stockLabel(event.item);
+    if (key === 'qty' && event.item) return value + ' ' + (event.uom || stockUnits.stockLabel(event.item));
+    if (key === 'qty' && (event.product === 'eggs' || event.eggPack) || key === 'collected' && event.eggPack)
+      return value + ' × ' + (event.pack || event.eggPack) + ' = ' + (Number(value) * Number(event.pack || event.eggPack)) + ' ' + tr('بيضة');
     if (['admin', 'wages', 'readyNow', 'producing'].includes(key)) return value === 'yes' ? tr('نعم') : tr('لا');
-    if (key === 'product') return value === 'eggs' ? tr('بيض') : tr('سماد');
+    if (key === 'product') return value === 'item' ? tr('صنف من المخزون') : value === 'eggs' ? tr('بيض') : tr('سماد');
     if (key === 'direction') return { ar: tr('عميل'), ap: tr('مورد'), wages: tr('أجور مستحقة') }[value];
     if (key === 'category' && event.type !== 'expense') return assetCategories()[value] ?? value;
-    if (key === 'allocationScope') return assetScopes()[value];
+    if (key === 'allocationScope') return assetScopes()[value] ?? '—';
     if (key === 'allocations') {
       const total = value.reduce((sum, row) => sum + row.weight, 0);
       return value.map((row) => barnName(row.barn) + ' · ' + sharePercent(row.weight, total)).join(' / ');
@@ -3297,11 +3504,18 @@
       ref: tr('المرجع'),
       note: tr('ملاحظة'),
       code: tr('الرمز'),
+      asset: tr('رمز الأصل'),
+      previousRef: tr('مرجع المستند السابق'),
       name: tr('الاسم'),
       barn: tr('الحظيرة'),
-      amount: tr('المبلغ'),
+      amount: e.type === 'asset_edit' ? tr('التكلفة الإجمالية (ريال)') : tr('المبلغ'),
       price: tr('سعر الوحدة'),
       qty: tr('الكمية'),
+      uom: tr('وحدة القياس'),
+      stockQty: tr('كمية المخزون'),
+      factor: tr('معامل التحويل'),
+      eggPack: tr('عدد البيض في الوحدة'),
+      eggUom: tr('وحدة القياس'),
       freight: tr('النقل'),
       item: tr('الصنف'),
       location: tr('الموقع'),
@@ -3334,10 +3548,11 @@
     const lines = state.journal
       .filter((j) => j.ref === ref)
       .flatMap((j) => j.lines.map((l) => [E(state.accounts[l.account][0]), M(l.debit), M(l.credit)]));
+    const details = e.type === 'asset_edit' && !e.barn && !e.allocationScope ? { ...e, allocationScope: null } : e;
     dialog(
       tr('تفاصيل المستند'),
       tr('المعلومات الأصلية والقيود المباشرة.'),
-      `<div class="detail-list">${Object.entries(e)
+      `<div class="detail-list">${Object.entries(details)
         .filter(([k]) => labels[k])
         .map(([k, v]) => `<div><span>${E(labels[k])}</span><strong>${E(detailValue(e, k, v))}</strong></div>`)
         .join(
@@ -3371,7 +3586,9 @@
     const r = state.report,
       rows = selectedRows();
     switch (which) {
-      case 'daily':
+      case 'daily': {
+        const feed = dailyFeed();
+        const entries = new Map(state.events.filter((e) => e.type === 'daily').map((e) => [e.ref, e]));
         return csv(
           which,
           [
@@ -3384,6 +3601,8 @@
             tr('النفوق'),
             tr('تالف المخزون'),
             tr('نهاية الطيور'),
+            tr('علف (كجم)'),
+            tr('الكمية المدخلة'), tr('وحدة القياس'), tr('عدد البيض في الوحدة'),
           ],
           periodRows(state.dailyRecords).map((x) => [
             x.date,
@@ -3395,8 +3614,45 @@
             x.dead,
             x.waste,
             x.endBirds,
+            feed[x.date + '|' + x.flock] === undefined ? '' : feed[x.date + '|' + x.flock] / 1000,
+            entries.get(x.ref)?.collected ?? x.collected,
+            entries.get(x.ref)?.eggUom || stockUnits.packName(entries.get(x.ref)?.eggPack || '1'),
+            entries.get(x.ref)?.eggPack || '1',
           ]),
         );
+      }
+      case 'moves':
+        return csv(
+          which,
+          [tr('التاريخ'), tr('المرجع'), tr('العملية'), tr('الرمز'), tr('الصنف'), tr('الموقع'), tr('الموقع المستلم'),
+            tr('الكمية المدخلة'), tr('وحدة القياس'), tr('معامل التحويل'), tr('كمية المخزون'), tr('وحدة المخزون'),
+            tr('حركة المخزون'), tr('الرصيد'), tr('قيمة الحركة')],
+          periodRows(state.materialMoves).map((x) => [
+            x.date, x.ref, TYPE[x.type], x.item, itemName(x.item), locName(x.location), x.to ? locName(x.to) : '',
+            x.enteredQty, x.uom || stockUnits.stockLabel(x.item), x.factor, x.stockQty, stockUnits.stockLabel(x.item),
+            x.qty / 1000, x.balance / 1000, x.value / 100,
+          ]),
+        );
+      case 'sales': {
+        const invoices = new Map(state.invoices.map((x) => [x.ref, x]));
+        return csv(
+          which,
+          [tr('التاريخ'), tr('الفاتورة'), tr('العميل'), tr('المنتج'), tr('القطيع أو المستودع'), tr('الكمية المدخلة'),
+            tr('وحدة القياس'), tr('معامل التحويل'), tr('كمية المخزون'), tr('وحدة المخزون'), tr('سعر الوحدة'), tr('القيمة'), tr('الباقي')],
+          selectedEvents(['sale', 'dispose']).map((e) => {
+            const invoice = invoices.get(e.ref);
+            const eggs = e.product === 'eggs';
+            const stock = e.item && stockUnits.stockLabel(e.item);
+            return [
+              e.date, e.ref, e.party, e.item ? itemName(e.item) : e.type === 'dispose' ? tr('استبعاد قطيع') : eggs ? tr('بيض') : tr('سماد'),
+              e.item ? locName(e.location) : e.flock, e.qty,
+              eggs ? e.eggUom || stockUnits.packName(e.pack) : e.uom || stock, eggs ? e.pack : e.factor,
+              eggs ? e.qty * e.pack : e.stockQty, eggs ? tr('بيضة') : stock,
+              e.price, (invoice?.total ?? 0) / 100, (invoice?.balance ?? 0) / 100,
+            ];
+          }),
+        );
+      }
       case 'inventory':
         return csv(
           which,
@@ -3439,7 +3695,7 @@
           which,
           [
             tr('القطيع'),
-            tr('مبيعات البيض'),
+            tr('مبيعات بيض القطيع'),
             tr('تكلفة المبيعات'),
             tr('السماد'),
             tr('التلف'),
@@ -3447,6 +3703,8 @@
             tr('بيع القطيع'),
             tr('تكلفة الاستبعاد'),
             tr('غير موزع'),
+            tr('مبيعات الأصناف'),
+            tr('تكلفة مبيعات الأصناف'),
             tr('النتيجة'),
           ],
           [
@@ -3460,6 +3718,9 @@
               x.disposalSales / 100,
               x.disposalCost / 100,
               x.unallocated / 100,
+              '',
+              '',
+              x.result / 100,
             ]),
             ...(!flockFilter
               ? [
@@ -3473,9 +3734,11 @@
                     '',
                     '',
                     '',
+                    r.itemSales / 100,
+                    r.itemCogs / 100,
                     (r.farmIncome - r.farmExpense) / 100,
                   ],
-                  [tr('المزرعة كاملة'), '', '', '', '', '', '', '', '', r.result / 100],
+                  [tr('المزرعة كاملة'), '', '', '', '', '', '', '', '', '', '', r.result / 100],
                 ]
               : []),
           ],
@@ -3570,12 +3833,24 @@
               .map((l) => [j.date, j.ref, j.desc, l.debit / 100, l.credit / 100]),
           ),
         );
-      case 'records':
+      case 'records': {
+        const events = new Map(state.events.map((e) => [e.ref, e]));
         return csv(
           which,
-          [tr('التاريخ'), tr('المرجع'), tr('العملية'), tr('البيان'), tr('القيمة'), tr('ملاحظة')],
-          state.records.map((x) => [x.date, x.ref, TYPE[x.type], x.detail, x.value / 100, x.note]),
+          [tr('التاريخ'), tr('المرجع'), tr('العملية'), tr('البيان'), tr('القيمة'), tr('ملاحظة'),
+            tr('الكمية المدخلة'), tr('وحدة القياس'), tr('معامل التحويل'), tr('كمية المخزون'), tr('وحدة المخزون')],
+          state.records.map((x) => {
+            const e = events.get(x.ref);
+            const stock = e?.item && stockUnits.stockLabel(e.item);
+            const eggs = e?.product === 'eggs' || ['daily','egg_waste','open_egg'].includes(x.type);
+            const qty = e?.qty ?? e?.collected;
+            const factor = eggs ? e.pack ?? e.eggPack ?? '1' : e?.factor ?? (stock && '1');
+            return [x.date, x.ref, TYPE[x.type], x.detail, x.value / 100, x.note,
+              qty, eggs ? e.eggUom || stockUnits.packName(factor) : e?.uom || stock, factor,
+              eggs ? qty * factor : stock && (e.stockQty ?? qty), eggs ? tr('بيضة') : stock];
+          }),
         );
+      }
       case 'close':
         return csv(
           which,
@@ -3589,13 +3864,145 @@
         );
     }
   }
+  const itemDialogBusy = () => root.querySelector('dialog[open] :is(#item-import, #unit-import), #group-overlay[open], #unit-overlay[open], #category-overlay[open]');
+  async function importItem() {
+    const account = user, dataset = mode;
+    const { openItemImport } = await import('/item-import.js');
+    if (user !== account || mode !== dataset || page !== 'items') return;
+    openItemImport({
+      dialog, tr, E, btn, groups: Object.fromEntries(groupDesk.options()), data: state, csv, toast,
+      save(value) {
+        if (user !== account || mode !== dataset) throw Error(tr('تغيّرت الجلسة. سجّل الدخول من جديد.'));
+        return api('master', { method: 'POST', body: { kind: 'item', value } });
+      },
+      refresh() {
+        itemDesk.reset();
+        history.replaceState(null, '', '/items?disabled=0');
+        return refresh();
+      },
+    });
+  }
+  function showItems() {
+    page = 'items';
+    translationView = null;
+    draw();
+  }
+  const groupDesk = createItemGroups({
+    tr, E, I, btn, field, dialog, draw, refresh, farm: () => state, categories: () => GROUP,
+    showItems(code) {
+      itemDesk.reset();
+      history.pushState(null, '', '/items?disabled=0&group=' + encodeURIComponent(code));
+      showItems();
+      window.scrollTo(0, 0);
+    },
+  });
+  const itemDesk = createItemDesk({
+    tr, E, I, btn, field, today, csv, dialog, assetCategories, refresh, toast, importItem,
+    farm: () => state,
+    groups: groupDesk, showItems,
+  });
+  const unitDesk = createUnitDesk({
+    tr, E, I, btn, field, csv, dialog, draw, refresh, toast, farm: () => state,
+    showItems(code) {
+      itemDesk.reset();
+      history.pushState(null, '', '/items?disabled=all&unit=' + encodeURIComponent(code));
+      showItems();
+      window.scrollTo(0, 0);
+    },
+    async importUnits() {
+      const account = user, dataset = mode;
+      const { openUnitImport } = await import('/unit-import.js');
+      if (user !== account || mode !== dataset || page !== 'units') return;
+      openUnitImport({
+        dialog, tr, E, btn, csv, toast,
+        save(value) {
+          if (user !== account || mode !== dataset) throw Error(tr('تغيّرت الجلسة. سجّل الدخول من جديد.'));
+          return api('master', { method: 'POST', body: { kind: 'unit', value } });
+        },
+        done(count) {
+          if (!count || user !== account || mode !== dataset) return;
+          unitDesk.reset(count);
+          history.replaceState(null, '', '/units');
+          return refresh();
+        },
+      });
+    },
+  });
+  const categoryDesk = createCategoryDesk({
+    tr, E, I, btn, field, csv, dialog, draw, refresh, farm: () => state,
+    showUnits(code, create = false) {
+      unitDesk.reset();
+      page = 'units';
+      translationView = null;
+      history.pushState(null, '', unitsInCategoryURL(code) + (create ? '&new=1' : ''));
+      draw();
+      window.scrollTo(0, 0);
+    },
+    showItems(code) {
+      itemDesk.reset();
+      history.pushState(null, '', '/items?disabled=all&unitCategory=' + encodeURIComponent(code));
+      showItems();
+      window.scrollTo(0, 0);
+    },
+  });
+  const conversionDesk = createConversionDesk({
+    tr, E, I, btn, field, csv, dialog, draw, refresh, farm: () => state,
+  });
+  const masterDesks = {
+    items: itemDesk, 'item-groups': groupDesk, units: unitDesk,
+    'unit-categories': categoryDesk, 'unit-conversions': conversionDesk,
+  };
   async function action(e) {
+    const menu = root.querySelector('.item-add details[open]');
+    if (menu && !menu.contains(e.target)) menu.open = false;
     const b = e.target.closest('[data-action]');
     if (!b) return;
     const a = b.dataset.action,
       v = b.dataset.value ?? '';
-    if (loading && a !== 'close-dialog') return;
+    if (['item-edit', 'group-edit', 'unit-edit', 'category-edit', 'category-units', 'conversion-edit'].includes(a) && b.tagName === 'A') {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+    }
+    if (loading && (a !== 'close-dialog' || b.closest('dialog')?.querySelector('.item-quick'))) return;
     try {
+      if (['unit-conversions', 'category-conversions'].includes(a) && finance()) {
+        if (!canLeave()) return;
+        conversionDesk.reset();
+        page = 'unit-conversions';
+        const key = a === 'unit-conversions' ? 'unit' : 'category';
+        history.pushState(null, '', '/unit-conversions?' + key + '=' + encodeURIComponent(v));
+        draw();
+        window.scrollTo(0, 0);
+        return;
+      }
+      if (/^(unit|category|conversion)-/.test(a) && finance()) {
+        const destination = a.startsWith('conversion-') ? 'unit-conversions' :
+          a.startsWith('category-') ? 'unit-categories' : 'units';
+        const desk = masterDesks[destination];
+        if (['unit-edit', 'category-edit'].includes(a) && page !== destination) {
+          if (!canLeave()) return;
+          desk.reset();
+          page = destination;
+        }
+        loading = true;
+        try {
+          return await desk.action(b);
+        } finally {
+          loading = false;
+        }
+      }
+      if ((a.startsWith('item-') || a.startsWith('group-')) && finance()) {
+        if (a === 'group-edit' && page === 'items') {
+          groupDesk.reset();
+          page = 'item-groups';
+        }
+        loading = true;
+        try {
+          return await (a.startsWith('group-') ? groupDesk : itemDesk).action(b);
+        } finally {
+          loading = false;
+        }
+      }
       if (a === 'retry') return initial();
       if (!user && ['register', 'login', 'forgot-password'].includes(a)) {
         const form = root.querySelector('.login-card form');
@@ -3625,7 +4032,7 @@
         return;
       }
       if (a === 'close-dialog') {
-        document.getElementById('dialog')?.close();
+        b.closest('dialog')?.close();
         return;
       }
       if (owner() && page === 'subscription') {
@@ -3713,6 +4120,11 @@
         }
       }
       if (a === 'nav') {
+        if (!canLeave()) return;
+        if (masterDesks[v] && finance()) {
+          masterDesks[v].reset();
+          history.pushState(null, '', v === 'items' ? '/items?disabled=0' : '/' + v);
+        } else if (itemRoute()) history.pushState(null, '', '/');
         translationView = null;
         page = v;
         search = '';
@@ -3733,6 +4145,7 @@
         openDialog(a, v);
         return;
       }
+      if (a === 'sell-stock') return openDialog('event', 'sale', { product: 'item' });
       if (a === 'settle') {
         const i = state.invoices.find((x) => x.ref === v);
         if (i) {
@@ -3808,6 +4221,7 @@
       }
 
       if (a === 'logout') {
+        if (!canLeave()) return;
         loading = true;
         // Stop any in-flight view refresh before revoking its session.
         stopLanguageUpdates?.();
@@ -3827,6 +4241,7 @@
   async function change(e) {
     const el = e.target;
     try {
+      if (el.closest('.item-table')) return masterDesks[page]?.selectRows?.(el);
       if (el.closest('.plan-picker')) {
         el.form.querySelector('.form-error').textContent = '';
         for (const option of el.form.querySelectorAll('input[name=plan]')) option.setCustomValidity('');
@@ -3843,6 +4258,12 @@
       if (el.dataset.userLanguage) return await changeUserLanguage(el);
       el.setCustomValidity?.('');
       if (el.id === 'mode') {
+        if (!canLeave() || loading) {
+          el.value = mode;
+          return;
+        }
+        if (itemRoute()) history.replaceState(null, '', '/');
+        for (const desk of Object.values(masterDesks)) desk.reset();
         translationView = null;
         const oldMode = mode,
           oldMonth = month;
@@ -3863,6 +4284,10 @@
         return;
       }
       if (el.id === 'month' || el.id === 'year') {
+        if (loading && page === 'items') {
+          el.value = el.id === 'month' ? month : month.slice(0, 4);
+          return;
+        }
         const before = month;
         month = el.id === 'year' ? el.value + month.slice(4) : el.value;
         if (month < state.start.slice(0, 7)) month = state.start.slice(0, 7);
@@ -3909,6 +4334,7 @@
     if (!(f instanceof HTMLFormElement) || !f.id) return;
     e.preventDefault();
     if (loading) return;
+    if (f.id === 'item-form' && !itemDesk.validate(f)) return;
     loading = true;
     const error = f.querySelector('.form-error'),
       button = f.querySelector('button[type=submit]');
@@ -3983,7 +4409,8 @@
       }
       if (f.id === 'event-form') {
         const t = f.dataset.type;
-        if (t === 'asset' || t === 'open_asset') collectAssetAllocation(f, raw);
+        stockUnits.prepare(f, raw);
+        if (t === 'asset' || t === 'open_asset' || t === 'asset_edit') collectAssetAllocation(f, raw);
         const r = await save('event', { event: { ...raw, type: t } });
         document.getElementById('dialog')?.close();
         if (raw.date.slice(0, 7) > month) month = raw.date.slice(0, 7);
@@ -4015,6 +4442,41 @@
         );
         if (!Object.keys(fields).length) throw new Error(tr('عدّل النص قبل الحفظ.'));
         await save('input-text', { kind, key, fields });
+      } else if (f.id === 'conversion-form' || f.id === 'conversion-quick') {
+        f.inert = true;
+        const record = await save('master', {
+          kind: 'unitConversion', originalCode: f.dataset.original || undefined, value: conversionDesk.value(f),
+        });
+        conversionDesk.saved(record);
+      } else if (['category-form', 'category-quick', 'category-rename-form', 'category-inline-form'].includes(f.id)) {
+        if (f.id === 'category-form' && f.dataset.original) return;
+        f.inert = true;
+        const category = await save('master', {
+          kind: 'unitCategory', originalCode: f.dataset.original || undefined,
+          value: { name: raw.name, modified: f.dataset.original ? f.dataset.modified : undefined },
+        });
+        categoryDesk.saved(f, category);
+        if (f.id === 'category-inline-form') return;
+      } else if (['unit-form', 'unit-quick', 'unit-inline-form'].includes(f.id)) {
+        f.inert = true;
+        const unit = await save('master', {
+          kind: 'unit', originalCode: f.dataset.original || undefined, value: unitDesk.value(f),
+        });
+        unitDesk.saved(f, unit);
+        if (f.id === 'unit-inline-form') return;
+      } else if (['group-form', 'group-quick', 'group-inline-form'].includes(f.id)) {
+        f.inert = true;
+        const group = await save('master', {
+          kind: 'itemGroup', originalCode: f.dataset.original || undefined, value: groupDesk.value(f),
+        });
+        groupDesk.saved(f, group);
+        if (f.id === 'group-inline-form') return;
+      } else if (f.dataset.kind === 'item') {
+        f.inert = true;
+        const item = await save('master', {
+          kind: 'item', originalCode: f.dataset.original || undefined, value: itemDesk.value(f),
+        });
+        itemDesk.saved(f, item);
       } else if (f.id === 'master-form') {
         await save('master', { kind: f.dataset.kind, value: raw });
       } else if (f.id === 'void-form') {
@@ -4063,6 +4525,21 @@
         }
         return toast(err.message, true);
       }
+      if (err.status === 409 && ['item-form', 'group-form', 'unit-form', 'category-rename-form', 'conversion-form'].includes(f.id)) {
+        // Keep the conflicting draft visible. Going back to the list and
+        // reopening the item or group now loads the latest version.
+        try {
+          const view = await loadView(language);
+          state.items = view.data.items;
+          state.itemGroups = view.data.itemGroups;
+          state.units = view.data.units;
+          state.unitCategories = view.data.unitCategories;
+          state.unitConversions = view.data.unitConversions;
+          state.inventory = view.data.inventory;
+        } catch (refreshError) {
+          toast(refreshError.message, true);
+        }
+      }
       if (err.status === 409 && f.id === 'translation-form' && translationView) {
         // Leave the draft available for copying. Reopening after a conflict
         // should always start from the latest saved text and version.
@@ -4074,14 +4551,33 @@
           toast(reloadError.message, true);
         }
       }
-      if (error && error.isConnected) error.textContent = err.message;
+      if (error && error.isConnected) {
+        error.textContent = err.message;
+        if (f.dataset.kind === 'item' || /^(group|unit|category|conversion)-/.test(f.id)) error.scrollIntoView({ block: 'center' });
+      }
       else toast(err.message, true);
     } finally {
       loading = false;
       if (login) login.inert = false;
+      if (f.dataset.kind === 'item' || /^(group|unit|category|conversion)-/.test(f.id)) f.inert = false;
       if (button && button.isConnected) button.disabled = false;
     }
   }
+  window.addEventListener('popstate', () => {
+    if (!user || !state || (!itemRoute() && !masterDesks[page])) return;
+    if (loading || itemDialogBusy() || !canLeave()) {
+      const desk = masterDesks[page] ?? itemDesk;
+      history.pushState(null, '', desk.currentURL());
+      return;
+    }
+    page = (finance() && itemRoute()) || 'dashboard';
+    if (!finance()) history.replaceState(null, '', '/');
+    translationView = null;
+    draw();
+  });
+  window.addEventListener('beforeunload', (event) => {
+    if (masterDirty()) event.preventDefault();
+  });
   window.addEventListener('storage', (e) => {
     if (e.key === 'farmTenant' && user && e.newValue && e.newValue !== user.tenant) endSession();
   });
@@ -4090,6 +4586,10 @@
     if (e.persisted) watchLanguage();
   });
   root.addEventListener('click', action);
+  root.addEventListener('keydown', itemDesk.keydown);
+  root.addEventListener('cancel', (e) => {
+    if (loading && e.target.querySelector('.item-quick')) e.preventDefault();
+  }, true);
   root.addEventListener('change', change);
   root.addEventListener(
     'invalid',
@@ -4109,10 +4609,16 @@
   );
   root.addEventListener('input', (e) => {
     e.target.setCustomValidity?.('');
+    itemDesk.input(e.target);
+    groupDesk.input(e.target);
+    unitDesk.input(e.target);
+    categoryDesk.input(e.target);
+    conversionDesk.input(e.target);
+    if (e.target.form?.id === 'event-form') stockUnits.input(e.target);
     if (e.target.form?.elements.allocationScope &&
-        (e.target.closest('.asset-distribution') || ['allocationScope', 'category'].includes(e.target.name))) {
+        (e.target.closest('.asset-distribution') || ['allocationScope', 'category', 'amount'].includes(e.target.name))) {
       const form = e.target.form;
-      form.querySelector('.form-error').textContent = '';
+      if (!form.querySelector('button[type=submit]').disabled) form.querySelector('.form-error').textContent = '';
       updateAssetForm(form);
     }
     if (e.target.form?.id === 'login-form' && ['username', 'password'].includes(e.target.name))
