@@ -1,3 +1,5 @@
+import { syncWorkspaceLinks } from './farm-routes.js';
+
 // The unit and category directories have independent filters and selection,
 // with the same paging behavior, sticky footer and keyboard focus after save.
 export function createUnitDirectory({ prefix, tr, E, I, btn, filtered, columns, cells, empty, url }) {
@@ -80,6 +82,7 @@ export function createUnitDirectory({ prefix, tr, E, I, btn, filtered, columns, 
     else reset();
     const top = table.scrollTop, left = table.scrollLeft;
     box.innerHTML = results();
+    syncWorkspaceLinks(box);
     if (more) box.querySelector('.item-table').scrollTo(left, top);
     mounted();
   }

@@ -15,7 +15,9 @@ const catalog = () => ({
   ],
   items: [{ code: 'A', unit: 'Translated stock label', unitCode: 'kg', uoms: [{ unit: 'Bag', factor: '20' }] }],
 });
-const stockClient = (data) => createStockUnits({ farm: () => data, tr: String, E: String, locale: () => 'en' });
+const stockClient = (data) => createStockUnits({
+  farm: () => data, tr: String, E: String, M: (amount) => (amount / 100).toFixed(2), locale: () => 'en',
+});
 
 test('Stock uses the base first, keeps explicit conversions and adds active global alternatives once', () => {
   const data = catalog();
@@ -131,4 +133,86 @@ test('suggested selling rate rounds half up to four places and never proposes a 
   assert.equal(suggestedRate('0.0001', '1000000000.000000001'), '');
   assert.equal(suggestedRate('100000000', '20'), '');
   assert.equal(suggestedRate(undefined, '30'), '');
+});
+
+function formulaForm(type, from, to) {
+  const categoryCode = from === 'hertz' ? 'frequencyAndWavelength' : 'temperature';
+  const formula = from + ':' + to;
+  const item = { code: 'A', unit: to, standardRate: '10' };
+  const data = {
+    units: [to, from].map((code) => ({ code, name: code, categoryCode, enabled: true })),
+    unitConversions: [{ code: '1', categoryCode, fromCode: from, toCode: to, formula }],
+    items: [item], inventory: [],
+  };
+  const base = { dataset: { code: to, factor: '1' } };
+  const alt = { dataset: { code: from, formula } };
+  const uom = { value: from, selectedIndex: 1, options: [base, alt], selectedOptions: [alt] };
+  const qty = { value: '', setCustomValidity(message) { this.error = message; } };
+  const price = { value: '', setCustomValidity() {}, closest: () => ({ querySelector: () => ({}) }) };
+  const panel = {};
+  const form = {
+    elements: { qty, price, uom, namedItem: () => ({ value: item.code }) },
+    dataset: { type }, querySelector: () => panel,
+  };
+  const stock = stockClient(data);
+  function fill(name, value) {
+    form.elements[name].value = value;
+    stock.input({ form, name });
+    return panel.innerHTML;
+  }
+  return { stock, item, data, form, fill, qty, price, alt };
+}
+
+test('Stock submits the current formula and never falls back to a stale fixed multiplier', () => {
+  const { stock, data, item, alt, form } = formulaForm('sale', 'celsius', 'fahrenheit');
+  const formula = 'celsius:fahrenheit';
+  item.uoms = [{ unit: 'celsius', factor: '33.8' }];
+  assert.deepEqual(stockConversions(data, item)[1], { unit: 'celsius', code: 'celsius', formula });
+  const raw = { qty: '20' };
+  stock.prepare(form, raw);
+  assert.deepEqual(raw, { qty: '20', uom: 'celsius', expectedFormula: formula });
+  assert.match(stock.equivalents({ code: 'A', qty: 68000 }), /20.*celsius/);
+  assert.equal(stock.equivalents({ code: 'A', qty: 0 }), '—');
+  alt.dataset.formula = 'kelvin:fahrenheit';
+  assert.throws(() => stock.prepare(form, {}), /تغيّرت/);
+  alt.dataset.formula = formula;
+  data.units[1].categoryCode = 'other';
+  assert.equal(stockConversions(data, item).length, 1);
+  data.units[1].categoryCode = 'temperature';
+  data.units[1].enabled = false;
+  assert.throws(() => stock.prepare(form, {}), /تغيّرت/);
+});
+
+test('Formula sales use the quantity-dependent rate and preserve a manually entered price', () => {
+  const { fill, price, qty } = formulaForm('sale', 'celsius', 'fahrenheit');
+  const first = fill('qty', '20');
+  assert.match(first, /معادلة تحويل الكمية/);
+  assert.doesNotMatch(first, /معامل التحويل/);
+  assert.match(first, /كمية المخزون.*68.*fahrenheit/);
+  assert.match(first, /سعر وحدة المخزون.*10.*إجمالي الفاتورة.*680\.00/);
+  assert.equal(price.value, '34');
+  assert.match(fill('qty', '40'), /كمية المخزون.*104.*إجمالي الفاتورة.*1040\.00/);
+  assert.equal(price.value, '26');
+  fill('qty', '0');
+  assert(qty.error);
+  assert.equal(price.value, '');
+  fill('price', '7');
+  assert.match(fill('qty', '20'), /إجمالي الفاتورة.*140\.00/);
+  assert.equal(price.value, '7');
+  assert.equal(qty.error, '');
+});
+
+test('Wave previews use the reciprocal equation and hide movements below stock precision', () => {
+  const { fill, qty, price } = formulaForm('purchase', 'hertz', 'wavelengthInKilometres');
+  fill('price', '15');
+  assert.match(fill('qty', '2'), /كمية المخزون.*149,896\.229.*إجمالي الفاتورة.*30\.00/);
+  assert.match(fill('qty', '3'), /كمية المخزون.*≈ .*99,930\.819/);
+  assert.equal(price.value, '15');
+  assert.doesNotMatch(fill('qty', '1000000000'), /إجمالي الفاتورة|كمية المخزون/);
+  assert(qty.error);
+  const count = formulaForm('adjust', 'fahrenheit', 'celsius');
+  count.fill('qty', '31');
+  assert(count.qty.error);
+  assert.match(count.fill('qty', '32'), /كمية المخزون.*0.*celsius/);
+  assert.equal(count.qty.error, '');
 });

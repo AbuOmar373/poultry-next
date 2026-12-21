@@ -1,4 +1,8 @@
 {
+  "فتح {name} في تبويب جديد": ["Open {name} in a new tab", "{name} को नए टैब में खोलें"],
+  "فتح السجل {name}": ["Open record {name}", "रिकॉर्ड {name} खोलें"],
+  "معادلة تحويل الكمية": ["Quantity conversion formula", "मात्रा रूपांतरण सूत्र"],
+  "أدخل كمية موجبة. يجب أن يظل الناتج موجبًا بعد التقريب إلى ثلاث منازل عشرية، ويُسمح بالصفر التام عند الجرد.": ["Enter a positive quantity. The converted quantity must stay positive after rounding to three decimals. An exact zero is allowed for stock counts.", "धनात्मक मात्रा दर्ज करें। तीन दशमलव स्थान तक पूर्णांकित करने के बाद भी रूपांतरित मात्रा धनात्मक रहनी चाहिए। स्टॉक की गिनती में ठीक शून्य स्वीकार्य है।"],
   "إدارة النظام": ["System administration", "सिस्टम प्रबंधन"],
   "إدارة ترجمات المدخلات": ["Manage input translations", "प्रविष्टियों के अनुवाद प्रबंधित करें"],
   "عدّل مستخدم آخر هذا النص. انسخ مسودتك ثم أعد فتح المحرّر لمراجعة التعديل.": ["Another user changed this text. Copy your draft, then reopen the editor to review the change.", "किसी अन्य उपयोगकर्ता ने यह पाठ बदला है। अपना मसौदा कॉपी करें, फिर बदलाव देखने के लिए संपादक दोबारा खोलें।"],
@@ -293,9 +297,11 @@
   "تُسجّل حركات هذا الصنف في المخزون. أزل التحديد للخدمات والأصول الثابتة.": ["Stock movements are recorded for this item. Clear this option for services and fixed assets.", "इस वस्तु के स्टॉक की आवाजाही दर्ज की जाती है। सेवाओं और स्थायी परिसंपत्तियों के लिए यह विकल्प हटाएँ।"],
   "اختره للمعدات والمباني ونحوها. تُسجّل تكلفة الأصل في صفحة الحظائر والأصول.": ["Select this for equipment, buildings and similar assets. Record the cost under Houses and assets.", "उपकरण, भवन और ऐसी अन्य परिसंपत्तियों के लिए यह विकल्प चुनें। लागत “शेड और परिसंपत्तियाँ” में दर्ज करें।"],
   "صنف جديد": ["New item", "नई वस्तु"],
+  "قالب صنف جديد": ["New item template", "नया वस्तु टेम्पलेट"],
   "تعديل النموذج الكامل": ["Edit full form", "पूरे फ़ॉर्म में संपादित करें"],
   "حفظ": ["Save", "सहेजें"],
   "معامل التحويل": ["Conversion factor", "रूपांतरण गुणक"],
+  "المعامل أو المعادلة": ["Factor or formula", "गुणक या सूत्र"],
   "حذف الصف": ["Delete row", "पंक्ति हटाएँ"],
   "تفاصيل": ["Details", "विवरण"],
   "خصائص الصنف": ["Item attributes", "वस्तु की विशेषताएँ"],
@@ -427,5 +433,10 @@
   "عدد البيض": ["Egg count", "अंडों की संख्या"],
   "إجمالي الفاتورة": ["Invoice total", "बिल का कुल योग"],
   "راجع وحدات القياس ومعاملات التحويل في الصف {number}.": ["Check the units and conversion factors in row {number}.", "पंक्ति {number} की इकाइयाँ और रूपांतरण गुणक जाँचें।"],
+  "معادلة تلقائية": ["Automatic formula", "स्वचालित सूत्र"],
+  "لا تُدخل معاملًا لدرجات الحرارة أو للتحويل بين التردد والطول الموجي.": ["Leave the factor blank for temperatures and conversions between frequency and wavelength.", "तापमान और आवृत्ति व तरंगदैर्घ्य के बीच रूपांतरण के लिए गुणक खाली छोड़ें।"],
+  "تُطبّق معادلات التحويل على الكمية عند تسجيل الحركة ولا تقبل معاملًا ثابتًا.": ["Conversion formulas use the quantity entered for each transaction. They cannot use a fixed factor.", "रूपांतरण सूत्र हर लेनदेन में दर्ज मात्रा पर लागू होते हैं। इनमें स्थिर गुणक नहीं लगाया जा सकता।"],
+  "التحويل غير متاح. راجع تفعيل الوحدتين وفئتيهما.": ["Conversion unavailable. Check that both units are enabled and in the correct category.", "रूपांतरण उपलब्ध नहीं है। जाँचें कि दोनों इकाइयाँ सक्रिय हैं और सही श्रेणी में हैं।"],
+  "اترك معامل التحويل فارغًا في الصف {number} لاستخدام المعادلة التلقائية.": ["Leave the factor blank in row {number} to use the automatic formula.", "स्वचालित सूत्र के लिए पंक्ति {number} में रूपांतरण गुणक खाली छोड़ें।"],
   "لإضافة وحدات أخرى، اتبع القالب. اترك وحدة الشراء أو البيع فارغة لاستخدام وحدة المخزون. أدخل 1 للكميات الصحيحة فقط أو 0 للسماح بالكسور.": ["Use the template to add more units. Leave the purchase or sales unit blank to use the stock unit. Enter 1 for whole units only or 0 to allow fractions.", "अन्य इकाइयाँ जोड़ने के लिए टेम्पलेट का उपयोग करें। स्टॉक की इकाई इस्तेमाल करने के लिए खरीद या बिक्री की इकाई खाली छोड़ें। केवल पूरी इकाइयों के लिए 1 और भिन्न की अनुमति के लिए 0 दर्ज करें।"]
 }

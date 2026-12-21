@@ -1,9 +1,19 @@
-import { createItemDesk, isItemsPath } from './items.js';
-import { createItemGroups, isGroupsPath, itemGroupCode } from './item-groups.js';
+import { createItemDesk } from './items.js';
+import { createItemGroups, itemGroupCode } from './item-groups.js';
+import { farmPage, farmRoute, pagePath, workspaceURL, syncWorkspaceLinks, loginStep } from './farm-routes.js';
+import { adminReturnURL } from './admin-routes.js';
 import { createStockUnits } from './stock-units.js';
-import { createUnitDesk, isUnitsPath, findUnit } from './units.js';
-import { createCategoryDesk, isCategoriesPath, unitsInCategoryURL } from './unit-categories.js';
-import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
+import { formulaText } from './conversion-factors.js';
+import { createUnitDesk, findUnit } from './units.js';
+import { createCategoryDesk, unitsInCategoryURL } from './unit-categories.js';
+import { createConversionDesk } from './unit-conversions.js';
+import { createUnitCalculator } from './unit-calculator.js';
+import { installChoiceSearch } from './choice-search.js';
+import { installRecordLinks } from './record-links.js';
+import { recordTarget } from './record-target.js';
+import { createLinkedMasters, linkedMasterKind } from './linked-masters.js';
+import { jumpOptions, optionDetails } from './search-options.js';
+import { matchesSearch } from './search-text.js';
 
 (() => {
   'use strict';
@@ -163,7 +173,7 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
         pending = true;
         return;
       }
-      if (loading || refreshing || !state || itemDialogBusy()) return schedule(100);
+      if (loading || refreshing || !state || editingChoice()) return schedule(100);
       running = true;
       let retry;
       try {
@@ -188,7 +198,7 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
         } else return;
         if (stopped || user !== account) return;
         // Navigation, a submission or a newer notification takes priority.
-        if (pending || revision !== requested || loading || refreshing || itemDialogBusy() || !shell?.isConnected) {
+        if (pending || revision !== requested || loading || refreshing || editingChoice() || !shell?.isConnected) {
           retry = 80;
           return;
         }
@@ -235,6 +245,7 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
     search = '';
     ledgerAccount = '';
     document.querySelector('.toast')?.remove();
+    writeURL('/login');
     loginScreen();
   }
 
@@ -248,6 +259,7 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
     const dirtyCategory = categoryDesk.dirty();
     const restoreConversion = conversionDesk.capture();
     const dialog = root.querySelector('dialog[open]');
+    const calculator = dialog?.querySelector('#unit-calculator');
     const dialogScroll = dialog?.scrollTop;
     const editor = dialog?.querySelector('#translation-form');
     const editingAsset = dialog?.querySelector('#event-form[data-type="asset_edit"]');
@@ -284,7 +296,7 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
             'عدّل مستخدم آخر هذا النص. انسخ مسودتك ثم أعد فتح المحرّر لمراجعة التعديل.',
           );
         }
-      } else dialog?.reopen();
+      } else if (!calculator) dialog?.reopen();
       let focus = active?.id && !active.form ? document.getElementById(active.id) : null;
       const renewal = document.getElementById('renewal-form');
       if (renewal) {
@@ -335,6 +347,11 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
       const category = document.getElementById('category-form');
       if (dirtyCategory && category) category.dataset.dirty = 'yes';
       restoreConversion?.();
+      // Rebuild dependent choices only after the underlying draft is restored.
+      if (calculator) {
+        dialog.reopen();
+        if (calculator.contains(active)) focus = document.getElementById(active.id);
+      }
       if (query) {
         const input = document.getElementById(query.id);
         if (input) input.value = query.value;
@@ -553,8 +570,14 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
       : wh()
         ? ['daily', 'mortality', 'consume', 'egg_waste', 'purchase', 'transfer', 'waste', 'adjust']
         : ['daily', 'mortality', 'consume', 'egg_waste'];
-  const btn = (label, action, value = '', kind = '', ico = '') =>
-    `<button type="button" class="btn ${E(kind)}" ${action === 'logout' ? 'aria-label="' + tr('تسجيل الخروج') + '"' : ''} data-action="${E(action)}" data-value="${E(value)}">${ico ? I(ico) : ''}${E(label)}</button>`;
+  const btn = (label, action, value = '', kind = '', ico = '') => {
+    const href = action === 'nav' ? navURL(value)
+      : action === 'translations' ? withPeriod('/settings?view=translations')
+      : action === 'back-settings' ? navURL('settings')
+      : ['register', 'login', 'forgot-password'].includes(action) ? loginURL(action) : null;
+    const tag = href ? 'a' : 'button';
+    return `<${tag} ${href ? 'href="' + E(href) + '"' : 'type="button"'} class="btn ${E(kind)}" ${action === 'logout' ? 'aria-label="' + tr('تسجيل الخروج') + '"' : ''} data-action="${E(action)}" data-value="${E(value)}">${ico ? I(ico) : ''}${E(label)}</${tag}>`;
+  };
   const eventBtn = (t, label = TYPE[t], kind = '', ico = 'plus') =>
     eventTypes().includes(t) ? btn(label, 'event', t, kind, ico) : '';
   const pill = (label, cls = 'neutral') => `<span class="pill ${cls}">${E(label)}</span>`;
@@ -659,13 +682,13 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
       toast(renewalLabel(sub.renewal), sub.renewal.status === 'declined');
     }
   }
-  async function refresh() {
+  async function refresh(keepDraft = false) {
     refreshing++;
     try {
       const view = await loadView(language);
       // Saving one record on the settings page must not discard an unfinished
       // farm name in another language, or a pending change to the start date.
-      const restore = (page === 'settings' || masterDirty()) && state?.mode === mode ? captureWorkspace() : null;
+      const restore = (keepDraft || page === 'settings' || masterDirty()) && state?.mode === mode ? captureWorkspace() : null;
       showView(view);
       restore?.();
     } finally {
@@ -688,32 +711,93 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
     return mode === 'demo' && user.legacyDemo ? '2026-06' : today().slice(0, 7);
   }
   const isLoginPath = () => ['/login', '/login/'].includes(window.location.pathname);
-  // Keep the requested item route through the initial login, never through a logout.
-  const itemRoute = () => isConversionsPath() ? 'unit-conversions' : isCategoriesPath() ? 'unit-categories' : isUnitsPath() ? 'units' :
-    isGroupsPath() ? 'item-groups' : isItemsPath() ? 'items' : null;
   const masterDirty = () => Object.values(masterDesks).some((desk) => desk.dirty());
   const canLeave = () => Object.values(masterDesks).every((desk) => desk.canLeave());
-  let initialItemURL = itemRoute() ? location.pathname + location.search + location.hash : null;
+  const address = () => location.pathname + location.search + location.hash;
+  const requestedURL = () => isLoginPath() ? new URLSearchParams(location.search).get('next') : address();
+  function writeURL(url, push = false) {
+    if (address() !== url) history[push ? 'pushState' : 'replaceState'](null, '', url);
+  }
+  function loginURL(step) {
+    const params = new URLSearchParams();
+    const target = requestedURL();
+    const next = farmRoute(target)?.url || adminReturnURL(target);
+    if (next && next !== '/') params.set('next', next);
+    if (step === 'register') params.set('step', step);
+    // A recovery code and its email address live only in the open form.
+    if (step === 'forgot-password' || step === 'reset-password') params.set('step', 'forgot-password');
+    return '/login' + (params.size ? '?' + params : '');
+  }
+  function withPeriod(href) {
+    const params = new URLSearchParams();
+    if (mode === 'demo') params.set('mode', mode);
+    if (month !== initialMonth()) params.set('month', month);
+    return workspaceURL(href, params);
+  }
+  function reportURL(tab = reportTab) {
+    const params = new URLSearchParams();
+    if (tab !== 'cost') params.set('tab', tab);
+    if (flockFilter) params.set('flock', flockFilter);
+    if (tab === 'journal' && ledgerAccount) params.set('account', ledgerAccount);
+    return withPeriod('/reports' + (params.size ? '?' + params : ''));
+  }
+  function navURL(destination, code) {
+    if (destination === 'reports') return reportURL();
+    const query = code ? '?code=' + encodeURIComponent(code) : destination === 'items' ? '?disabled=0' : '';
+    return withPeriod(pagePath(destination) + query);
+  }
+  function currentURL() {
+    if (masterDesks[page]) return withPeriod(masterDesks[page].currentURL());
+    if (translationView) return withPeriod('/settings?view=translations');
+    return navURL(page);
+  }
+  function translations(restore) {
+    return { rows: [], query: '', kind: '', origin: '', index: 0, restore };
+  }
+  // Select the screen before fetching its data. Only some roles can load
+  // users, translations, audit entries or subscription information.
+  function selectRoute(route) {
+    if (!route || !navItems().some(([id]) => id === route.page)) route = farmRoute('/');
+    page = route.page;
+    mode = route.params.get('mode') || 'live';
+    month = route.params.get('month') || initialMonth();
+    if (mode === 'live' && month > today().slice(0, 7)) month = initialMonth();
+    if (state?.mode === mode && month < state.start.slice(0, 7)) month = state.start.slice(0, 7);
+    reportTab = route.params.get('tab') || 'cost';
+    flockFilter = route.params.get('flock') || '';
+    ledgerAccount = route.params.get('account') || '';
+    translationView = finance() && route.params.get('view') === 'translations' ? translations() : null;
+    search = '';
+    writeURL(withPeriod(route.url));
+  }
+  async function loadRoute() {
+    try {
+      return await loadView(language);
+    } catch (error) {
+      // A bookmark may predate the farm's first accounting period.
+      if (![400, 422].includes(error.status) || month === initialMonth()) throw error;
+      month = initialMonth();
+      return loadView(language);
+    }
+  }
   async function enterFarm(account, resume = false) {
     await useAccount(account);
     if (user !== account) return;
     farmPreference('farmTenant', account.tenant);
-    mode = resume && farmPreference('farmMode') === 'demo' ? 'demo' : 'live';
-    farmPreference('farmMode', mode);
-    month = initialMonth();
-    if (initialItemURL && finance()) history.replaceState(null, '', initialItemURL);
-    else if (itemRoute()) history.replaceState(null, '', '/');
-    page = itemRoute() || 'dashboard';
-    initialItemURL = null;
+    const requested = requestedURL();
+    const preferred = resume && !requested && farmPreference('farmMode') === 'demo' ? '/?mode=demo' : '/';
+    selectRoute(farmRoute(requested || preferred));
     try {
-      await refresh();
+      const view = await loadRoute();
+      if (user !== account) return;
+      showView(view);
+      farmPreference('farmMode', mode);
     } catch (error) {
       // Registration has already succeeded. Retrying must resume the saved
       // session without posting the owner and farm details a second time.
       if (user === account) initializationError(error);
       return;
     }
-    if (isLoginPath()) window.history.replaceState(null, '', '/');
     watchLanguage();
   }
   function initializationError(e) {
@@ -732,8 +816,8 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
       if (session.user) return await enterFarm(session.user, true);
       // The platform cookie is deliberately scoped to /api/admin.
       const platform = await api('admin/session');
-      if (platform.admin) return window.location.replace('/admin');
-      loginScreen();
+      if (platform.admin) return window.location.replace(adminReturnURL(requestedURL()) || '/admin');
+      loginScreen(isLoginPath() ? loginStep(location.search) : 'login');
     } catch (e) {
       initializationError(e);
     }
@@ -841,8 +925,8 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
     tick();
   }
 
-  function loginScreen(step = 'login', email = '', resendAt = 0) {
-    if (!isLoginPath()) window.history.replaceState(null, '', '/login');
+  function loginScreen(step = 'login', email = '', resendAt = 0, push = false) {
+    writeURL(loginURL(step), push);
     const register = step === 'register';
     const reset = step === 'reset-password';
     const recovering = reset || step === 'forgot-password';
@@ -868,6 +952,7 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
         tr('حفظ كلمة المرور الجديدة'),
       ],
     }[step];
+    document.title = title + ' | ' + tr('بيّاض');
     root.innerHTML = `<main class="login-screen">
       <section class="login-art">
         <div class="brandmark">${I('egg')}</div>
@@ -936,12 +1021,19 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
   }
   function draw() {
     if (!user || !state) return;
-    if (!navItems().some((n) => n[0] === page)) page = 'dashboard';
     const nav = navItems();
+    if (!nav.some(([id]) => id === page)) page = 'dashboard';
+    if (ledgerAccount && !Object.hasOwn(state.accounts ?? {}, ledgerAccount)) ledgerAccount = '';
+    if (flockFilter && !state.report.flocks.some((row) => row.flock === flockFilter)) flockFilter = '';
+    // The master editors already encode their record, list filters and tab.
+    // Keep those details when the period changes or a live update redraws the screen.
+    writeURL(masterDesks[page] && farmPage(location.pathname) === page ? withPeriod(address()) : currentURL());
+    const jumpButton = `<button type="button" data-jump class="jump-search" aria-label="${tr('البحث السريع')}"
+      aria-keyshortcuts="Control+k Meta+k">${I('search')}<span>${tr('البحث السريع')}</span><kbd dir="ltr">${/Mac/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</kbd></button>`;
     const navButtons = nav
       .map(
         ([id, l, ic]) =>
-          `<button type="button" class="${page === id ? 'active' : ''}" data-action="nav" data-value="${id}" ${page === id ? 'aria-current="page"' : ''}>${I(ic)}${E(l)}</button>`,
+          `<a href="${E(navURL(id))}" class="${page === id ? 'active' : ''}" data-action="nav" data-value="${id}" ${page === id ? 'aria-current="page"' : ''}>${I(ic)}${E(l)}</a>`,
       )
       .join('');
     if (page !== 'subscription') renewalLog = null;
@@ -970,14 +1062,19 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
       page === 'subscription'
         ? ''
         : `<label class="screen-reader-only" for="mode">${tr('وضع العمل')}</label><select id="mode" class="select-top"><option value="demo" ${mode === 'demo' ? 'selected' : ''}>${tr('وضع التدريب')}</option><option value="live" ${mode === 'live' ? 'selected' : ''}>${tr('مزرعتي الفعلية')}</option></select>${periodPicker()}`;
-    root.innerHTML = `<div class="shell"><aside class="sidebar"><div class="brand"><div class="brandmark">${I('egg')}</div><div><b>${tr('بيّاض')}</b><small>${tr('إدارة وتكاليف المزرعة')}</small></div></div><div class="nav-label">${tr('مساحة العمل')}</div><nav class="nav">${navButtons}</nav><div class="side-bottom"><strong>${tr('رمز المزرعة')} <bdi id="tenant-code" dir="ltr">${E(user.tenant)}</bdi></strong><bdi>${E(user.name)}</bdi> · ${E(ROLE[user.role])}</div></aside><div class="content"><div class="app-controls"><div class="topbar"><div class="titleline"><div class="brandmark" style="display:none">${I('egg')}</div>${E(state.name)}</div><div class="top-actions">${languagePicker()}${farmControls}<bdi class="mobile-tenant" dir="ltr" title="${tr('رمز المزرعة')} · ${E(user.tenant)}">${E(user.tenant)}</bdi><div class="userbox"><div class="avatar">${E(initialLetter(user.name))}</div><span class="caption">${E(ROLE[user.role])}</span></div>${btn('', 'logout', '', 'icon-only ghost', 'logout')}</div></div><nav class="mobile-nav">${navButtons}</nav></div><main class="workspace">${subscriptionAlert()}${body}<footer class="footer">${tr('بيّاض · التقارير إدارية وليست قوائم نظامية معتمدة.')}</footer></main></div></div><dialog id="dialog" class="dialog"></dialog>`;
+    root.innerHTML = `<div class="shell"><aside class="sidebar"><div class="brand"><div class="brandmark">${I('egg')}</div><div><b>${tr('بيّاض')}</b><small>${tr('إدارة وتكاليف المزرعة')}</small></div></div>${jumpButton}<div class="nav-label">${tr('مساحة العمل')}</div><nav class="nav">${navButtons}</nav><div class="side-bottom"><strong>${tr('رمز المزرعة')} <bdi id="tenant-code" dir="ltr">${E(user.tenant)}</bdi></strong><bdi>${E(user.name)}</bdi> · ${E(ROLE[user.role])}</div></aside><div class="content"><div class="app-controls"><div class="topbar"><div class="titleline"><div class="brandmark" style="display:none">${I('egg')}</div>${E(state.name)}</div><div class="top-actions">${languagePicker()}${farmControls}<bdi class="mobile-tenant" dir="ltr" title="${tr('رمز المزرعة')} · ${E(user.tenant)}">${E(user.tenant)}</bdi><div class="userbox"><div class="avatar">${E(initialLetter(user.name))}</div><span class="caption">${E(ROLE[user.role])}</span></div>${btn('', 'logout', '', 'icon-only ghost', 'logout')}</div></div><nav class="mobile-nav">${jumpButton}${navButtons}</nav></div><main class="workspace">${subscriptionAlert()}${body}<footer class="footer">${tr('بيّاض · التقارير إدارية وليست قوائم نظامية معتمدة.')}</footer></main></div></div><dialog id="dialog" class="dialog"></dialog>`;
     if (masterDesks[page]) {
       masterDesks[page].mounted?.();
-      const mobileNav = root.querySelector('.mobile-nav');
-      const current = mobileNav.querySelector('.active');
-      if (mobileNav.clientWidth) mobileNav.scrollLeft = current.offsetLeft - mobileNav.offsetLeft -
-        (mobileNav.clientWidth - current.offsetWidth) / 2;
+      syncWorkspaceLinks(root.querySelector('.workspace'));
     }
+    const mobileNav = root.querySelector('.mobile-nav');
+    const current = mobileNav.querySelector('.active');
+    if (mobileNav.clientWidth) mobileNav.scrollLeft = current.offsetLeft - mobileNav.offsetLeft -
+      (mobileNav.clientWidth - current.offsetWidth) / 2;
+    const title = nav.find(([id]) => id === page)[1];
+    const section = root.querySelector('.workspace .tabs [data-action="report-tab"].active, .workspace .item-crumbs h1, .workspace .translations h1');
+    const detail = translationView ? tr('إدارة ترجمات المدخلات') : section?.textContent.trim();
+    document.title = [detail, title, tr('بيّاض')].filter(Boolean).join(' | ');
     // Submission and decisions update the subscription version. Reading a
     // notification or changing the UI language reuses the same history.
     if (page === 'subscription') {
@@ -1694,7 +1791,7 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
         tr('التقارير المالية للمزرعة كاملة؛ يمكن اختيار القطيع في تقارير التكلفة والبيض.'),
         currentStatus() + tools,
       ) +
-      `<div class="tabs" role="tablist">${tabs.map(([id, l]) => `<button type="button" class="${reportTab === id ? 'active' : ''}" data-action="report-tab" data-value="${id}">${E(l)}</button>`).join('')}</div>` +
+      `<nav class="tabs" aria-label="${tr('التقارير والإقفال')}">${tabs.map(([id, l]) => `<a href="${E(reportURL(id))}" class="${reportTab === id ? 'active' : ''}" data-action="report-tab" data-value="${id}" ${reportTab === id ? 'aria-current="page"' : ''}>${E(l)}</a>`).join('')}</nav>` +
       body
     );
   }
@@ -1959,21 +2056,30 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
       `<div class="rowline"><span>${tr('آخر تاريخ مقفل')}</span>${closed ? pill(closed, 'closed') : pill(tr('لم يتم الإقفال'), 'open')}</div>${alerts(false)}<div class="separator"></div><div class="close-check"><label class="checkbox-row"><input id="closeConfirm" type="checkbox">${tr('أؤكد اكتمال جرد المواد والبيض والطيور، ومراجعة الاستحقاقات والأصول والذمم والنقدية والمستندات لجميع الفترات المراد إقفالها.')}</label></div><div class="actions">${btn(tr('اعتماد وإقفال حتى {month}', { month: monthName(month) }), 'close-period', '', 'primary', 'check')}${owner() && closed ? btn(tr('إعادة فتح آخر شهر'), 'reopen', '', '', 'clock') : ''}</div><p class="caption" style="margin-top:10px">${tr('الإقفال يثبت الفترة إجرائيًا، ولا يغلق حسابات الدخل سنويًا. يشترط انتهاء الشهر واكتمال اليومية واستهلاك العلف المسجل لكل يوم إنتاج.')}</p>`,
     );
   }
-  function auditPage() {
+  function documentResults() {
     const editable = new Set(
       state.events.filter((e) => e.date > state.closedThrough && eventTextFields(e).length).map((e) => e.ref),
     );
     const rows = state.records
       .slice()
       .reverse()
-      .filter(
-        (x) =>
-          !search ||
-          [x.ref, x.detail, x.note, TYPE[x.type], x.date]
-            .join(' ')
-            .toLocaleLowerCase(locale())
-            .includes(search.toLocaleLowerCase(locale())),
-      );
+      .filter((x) => matchesSearch(search, x.ref, x.detail, x.note, TYPE[x.type], x.date));
+    return table(
+      [tr('التاريخ'), tr('المرجع'), tr('نوع الحركة'), tr('البيان'), tr('القيمة'), tr('الملاحظة'), ''],
+      rows
+        .slice(0, 300)
+        .map((x) => [
+          refText(x.date),
+          refText(x.ref),
+          E(TYPE[x.type]),
+          E(x.detail || '—'),
+          M(x.value),
+          E(x.note || '—'),
+          `<div class="actions">${btn(tr('عرض'), 'detail', x.ref, 'small')}${editable.has(x.ref) ? editTextButton('event', x.ref) : ''}${x.date > state.closedThrough ? btn(tr('إلغاء'), 'void', x.ref, 'small danger') : ''}</div>`,
+        ]),
+    );
+  }
+  function auditPage() {
     return (
       header(
         tr('سجل العمليات والتدقيق'),
@@ -1983,21 +2089,9 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
       panel(
         tr('الحركات المعتمدة حتى نهاية الشهر'),
         tr('ابحث برقم المستند أو وصفه، ثم اعرض تفاصيله أو ألغِ حركة غير مقفلة.'),
-        `<div style="margin-bottom:10px"><input class="searchbox" id="search" placeholder="${tr('بحث في المستندات…')}" value="${E(search)}"></div>` +
-          table(
-            [tr('التاريخ'), tr('المرجع'), tr('نوع الحركة'), tr('البيان'), tr('القيمة'), tr('الملاحظة'), ''],
-            rows
-              .slice(0, 300)
-              .map((x) => [
-                refText(x.date),
-                refText(x.ref),
-                E(TYPE[x.type]),
-                E(x.detail || '—'),
-                M(x.value),
-                E(x.note || '—'),
-                `<div class="actions">${btn(tr('عرض'), 'detail', x.ref, 'small')}${editable.has(x.ref) ? editTextButton('event', x.ref) : ''}${x.date > state.closedThrough ? btn(tr('إلغاء'), 'void', x.ref, 'small danger') : ''}</div>`,
-              ]),
-          ),
+        `<div style="margin-bottom:10px"><input class="searchbox" id="search" type="search" dir="auto"
+          aria-label="${tr('بحث في المستندات…')}" placeholder="${tr('بحث في المستندات…')}" value="${E(search)}"></div>
+          <div id="document-results">${documentResults()}</div>`,
       ) +
       panel(
         tr('سجل المراجعة'),
@@ -2145,19 +2239,12 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
   function translationResults() {
     const view = translationView;
     const labels = translationLabels();
-    const needle = view.query.trim().normalize('NFC').toLocaleLowerCase(locale());
+    const needle = view.query.trim();
     const rows = view.rows.filter((row) => {
       if (view.kind && row.kind !== view.kind) return false;
       const texts = Object.values(row.translations);
       if (view.origin && !texts.some((text) => text.origin === view.origin)) return false;
-      return (
-        !needle ||
-        [row.key, row.date, translationTitle(row, labels), ...texts.map((text) => text.value)]
-          .join(' ')
-          .normalize('NFC')
-          .toLocaleLowerCase(locale())
-          .includes(needle)
-      );
+      return matchesSearch(needle, row.key, row.date, translationTitle(row, labels), ...texts.map((text) => text.value));
     });
     const size = 15;
     const last = Math.max(0, Math.ceil(rows.length / size) - 1);
@@ -2777,6 +2864,9 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
     } else {
       input = `<input ${common} type="${E(type)}" value="${E(value)}" ${step ? `step="${E(step)}"` : ''} ${min !== undefined ? `min="${E(min)}"` : ''} ${type === 'text' ? `dir="auto" maxlength="${f.maxLength || 160}"` : ''} ${type === 'email' ? 'dir="ltr" maxlength="254"' : ''} ${f.inputMode ? `inputmode="${E(f.inputMode)}"` : ''}>`;
     }
+    if (f.list && !readOnly)
+      input = `<span class="choice-entry">${input}<button type="button" data-choice-list
+        aria-label="${tr('البحث في القائمة')}">${I('search')}</button></span>`;
     return `<div class="field ${full ? 'full' : ''}"><label for="${E(id)}">${E(label)}${required ? ' *' : ''}</label>${input}${help ? `<small>${E(help)}</small>` : ''}</div>`;
   }
   const tf = (name, label, value = '', required = true, help = '') => ({ name, label, value, required, help });
@@ -3220,7 +3310,7 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
       : '';
     return `<form id="${E(id)}" ${attrs}><div class="form-grid">${fields.map(field).join('')}</div>${extra}${hint}<div class="form-error" role="alert"></div><div class="form-foot"><button type="submit" class="btn primary">${I('check')} ${tr('حفظ واعتماد')}</button><button type="button" class="btn" data-action="close-dialog">${tr('رجوع')}</button></div></form>`;
   }
-  function assetEditDialog(code) {
+  function assetEditDialog(code, target) {
     const asset = state.assets.find((row) => row.code === code);
     if (!asset || !finance()) return;
     const first = [month + '-01', state.start, asset.versionDate].sort().at(-1);
@@ -3236,29 +3326,32 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
       lifeMonths: asset.lifeMonths,
       allocationScope: asset.allocationScope,
       barn: asset.barn ?? '',
-    }, asset);
-    const form = document.getElementById('event-form');
+    }, asset, target);
+    const form = (target ?? document.getElementById('dialog')).querySelector('form');
     form.dataset.previousRef = asset.versionRef;
     form.elements.date.min = first;
     form.elements.date.max = last;
   }
-  function eventDialog(t, preset = {}, asset) {
+  function eventDialog(t, preset = {}, asset, target) {
     if (!eventTypes().includes(t) || (t === 'asset_edit' && !asset)) return;
     const { fields, help } = eventFields(t, preset);
+    const formId = target ? 'linked-asset-form' : 'event-form';
+    if (target) for (const field of fields) field.id = 'linked-asset-' + field.name;
     dialog(
       TYPE[t],
       entryLanguage() +
         ' · ' +
         (mode === 'demo' ? tr('وضع التدريب — لا يؤثر على سجلات المزرعة الفعلية') : tr('بيانات المزرعة الفعلية')),
       formHTML(
-        'event-form',
+        formId,
         fields,
         `<div class="callout">${E(help)}</div>${t === 'daily' ? '<div id="daily-preview" class="mini-grid"></div>' : ''}`,
         `data-type="${E(t)}"`,
       ),
+      target,
     );
+    const form = document.getElementById(formId);
     if (t === 'asset' || t === 'open_asset' || t === 'asset_edit') {
-      const form = document.getElementById('event-form');
       form.elements.barn.closest('.field').insertAdjacentHTML('afterend', assetAllocationFields(asset));
       if (asset) {
         const opening = state.events.some((e) => e.type === 'open_asset' && e.code === asset.code);
@@ -3275,19 +3368,11 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
       }
       updateAssetForm(form);
     }
-    stockUnits.mount(document.getElementById('event-form'));
+    stockUnits.mount(form);
     if (t === 'daily') dailyPreview();
   }
-  function assetAllocationFields(asset) {
-    const weights = new Map(asset?.allocations.map((row) => [row.barn, row.weight]));
-    const custom = asset?.allocationScope === 'multiple' && asset.allocations.some((row) => row.weight !== 1);
-    const snapshot = asset?.allocationScope === 'farm';
-    const refresh = snapshot && weights.size < state.barns.length;
-    // Preserve the stored order for rounding when editing an existing split.
-    const barns = asset?.allocationScope === 'multiple'
-      ? [...weights.keys()].map((code) => ({ code, name: barnName(code) })).concat(state.barns.filter((b) => !weights.has(b.code)))
-      : state.barns;
-    const rows = barns.map(({ code, name }, i) => `
+  function shareRow({ code, name }, i, weights = new Map(), custom = false) {
+    return `
       <div class="share-row">
         <label>
           <input type="checkbox" name="include-${E(code)}" data-barn-code="${E(code)}" ${weights.has(code) ? 'checked' : ''}>
@@ -3300,7 +3385,18 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
             value="${custom && weights.has(code) ? weights.get(code) / 100 : ''}">
           <span aria-hidden="true">%</span>
         </label>
-      </div>`).join('');
+      </div>`;
+  }
+  function assetAllocationFields(asset) {
+    const weights = new Map(asset?.allocations.map((row) => [row.barn, row.weight]));
+    const custom = asset?.allocationScope === 'multiple' && asset.allocations.some((row) => row.weight !== 1);
+    const snapshot = asset?.allocationScope === 'farm';
+    const refresh = snapshot && weights.size < state.barns.length;
+    // Preserve the stored order for rounding when editing an existing split.
+    const barns = asset?.allocationScope === 'multiple'
+      ? [...weights.keys()].map((code) => ({ code, name: barnName(code) })).concat(state.barns.filter((b) => !weights.has(b.code)))
+      : state.barns;
+    const rows = barns.map((barn, i) => shareRow(barn, i, weights, custom)).join('');
     return `<div class="farm-distribution caption" hidden>
         ${snapshot
           ? tr('يشمل التخصيص الحالي {count} من الحظائر بالتساوي.', { count: F(weights.size) })
@@ -3421,7 +3517,7 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
     fields.push('note');
     return fields.filter((field) => event[field]);
   }
-  function editTextDialog(value) {
+  function editTextDialog(value, target) {
     const [kind, key] = JSON.parse(value);
     const collections = {
       barn: state.barns,
@@ -3460,6 +3556,7 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
         `<div class="callout">${E(translationHint())}</div>`,
         `data-kind="${E(kind)}" data-key="${E(key)}"`,
       ),
+      target,
     );
   }
   function voidDialog(ref) {
@@ -3480,6 +3577,7 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
     if (key === 'type') return TYPE[value];
     if (key === 'item') return itemName(value) + ' · ' + value;
     if (key === 'stockQty') return value + ' ' + stockUnits.stockLabel(event.item);
+    if (key === 'formula') return formulaText(value);
     if (key === 'qty' && event.item) return value + ' ' + (event.uom || stockUnits.stockLabel(event.item));
     if (key === 'qty' && (event.product === 'eggs' || event.eggPack) || key === 'collected' && event.eggPack)
       return value + ' × ' + (event.pack || event.eggPack) + ' = ' + (Number(value) * Number(event.pack || event.eggPack)) + ' ' + tr('بيضة');
@@ -3494,7 +3592,7 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
     }
     return value;
   }
-  function detailDialog(ref) {
+  function detailDialog(ref, target) {
     const e = state.events.find((e) => e.ref === ref),
       r = state.records.find((r) => r.ref === ref);
     if (!e || !r) return;
@@ -3514,6 +3612,8 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
       uom: tr('وحدة القياس'),
       stockQty: tr('كمية المخزون'),
       factor: tr('معامل التحويل'),
+      ratio: tr('النسبة الدقيقة'),
+      formula: tr('معادلة تحويل الكمية'),
       eggPack: tr('عدد البيض في الوحدة'),
       eggUom: tr('وحدة القياس'),
       freight: tr('النقل'),
@@ -3554,11 +3654,15 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
       tr('المعلومات الأصلية والقيود المباشرة.'),
       `<div class="detail-list">${Object.entries(details)
         .filter(([k]) => labels[k])
-        .map(([k, v]) => `<div><span>${E(labels[k])}</span><strong>${E(detailValue(e, k, v))}</strong></div>`)
+        .map(([k, v]) => `<div><span>${E(labels[k])}</span><strong${k === 'formula' ? ' dir="ltr"' : ''}>${E(detailValue(e, k, v))}</strong></div>`)
         .join(
           '',
         )}<div><span>${tr('القيمة المحاسبية للحركة')}</span><strong>${SR(r.value)}</strong></div></div>${lines.length ? `<div style="margin-top:15px">${table([tr('الحساب'), tr('مدين'), tr('دائن')], lines, { compact: true })}</div>` : `<p class="callout">${tr('حركة كمية أو إجراء؛ قد تظهر قيمتها في قيود الإقفال.')}</p>`}`,
+      target,
     );
+    if (target && e.date > state.closedThrough && eventTextFields(e).length)
+      target.querySelector('.dialog-body').insertAdjacentHTML('beforeend',
+        `<div class="form-foot">${btn(tr('تعديل النص'), 'record-text', ref, '', 'edit')}</div>`);
   }
   function download(name, content, type) {
     const a = document.createElement('a'),
@@ -3625,12 +3729,13 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
         return csv(
           which,
           [tr('التاريخ'), tr('المرجع'), tr('العملية'), tr('الرمز'), tr('الصنف'), tr('الموقع'), tr('الموقع المستلم'),
-            tr('الكمية المدخلة'), tr('وحدة القياس'), tr('معامل التحويل'), tr('كمية المخزون'), tr('وحدة المخزون'),
-            tr('حركة المخزون'), tr('الرصيد'), tr('قيمة الحركة')],
+            tr('الكمية المدخلة'), tr('وحدة القياس'), tr('المعامل أو المعادلة'), tr('كمية المخزون'), tr('وحدة المخزون'),
+            tr('حركة المخزون'), tr('الرصيد'), tr('قيمة الحركة'), tr('النسبة الدقيقة')],
           periodRows(state.materialMoves).map((x) => [
             x.date, x.ref, TYPE[x.type], x.item, itemName(x.item), locName(x.location), x.to ? locName(x.to) : '',
-            x.enteredQty, x.uom || stockUnits.stockLabel(x.item), x.factor, x.stockQty, stockUnits.stockLabel(x.item),
-            x.qty / 1000, x.balance / 1000, x.value / 100,
+            x.enteredQty, x.uom || stockUnits.stockLabel(x.item), x.formula ? formulaText(x.formula) : x.factor,
+            x.stockQty, stockUnits.stockLabel(x.item),
+            x.qty / 1000, x.balance / 1000, x.value / 100, x.ratio,
           ]),
         );
       case 'sales': {
@@ -3638,7 +3743,8 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
         return csv(
           which,
           [tr('التاريخ'), tr('الفاتورة'), tr('العميل'), tr('المنتج'), tr('القطيع أو المستودع'), tr('الكمية المدخلة'),
-            tr('وحدة القياس'), tr('معامل التحويل'), tr('كمية المخزون'), tr('وحدة المخزون'), tr('سعر الوحدة'), tr('القيمة'), tr('الباقي')],
+            tr('وحدة القياس'), tr('المعامل أو المعادلة'), tr('كمية المخزون'), tr('وحدة المخزون'), tr('سعر الوحدة'), tr('القيمة'), tr('الباقي'),
+            tr('النسبة الدقيقة')],
           selectedEvents(['sale', 'dispose']).map((e) => {
             const invoice = invoices.get(e.ref);
             const eggs = e.product === 'eggs';
@@ -3646,9 +3752,10 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
             return [
               e.date, e.ref, e.party, e.item ? itemName(e.item) : e.type === 'dispose' ? tr('استبعاد قطيع') : eggs ? tr('بيض') : tr('سماد'),
               e.item ? locName(e.location) : e.flock, e.qty,
-              eggs ? e.eggUom || stockUnits.packName(e.pack) : e.uom || stock, eggs ? e.pack : e.factor,
+              eggs ? e.eggUom || stockUnits.packName(e.pack) : e.uom || stock,
+              eggs ? e.pack : e.formula ? formulaText(e.formula) : e.factor,
               eggs ? e.qty * e.pack : e.stockQty, eggs ? tr('بيضة') : stock,
-              e.price, (invoice?.total ?? 0) / 100, (invoice?.balance ?? 0) / 100,
+              e.price, (invoice?.total ?? 0) / 100, (invoice?.balance ?? 0) / 100, e.ratio,
             ];
           }),
         );
@@ -3838,16 +3945,17 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
         return csv(
           which,
           [tr('التاريخ'), tr('المرجع'), tr('العملية'), tr('البيان'), tr('القيمة'), tr('ملاحظة'),
-            tr('الكمية المدخلة'), tr('وحدة القياس'), tr('معامل التحويل'), tr('كمية المخزون'), tr('وحدة المخزون')],
+            tr('الكمية المدخلة'), tr('وحدة القياس'), tr('المعامل أو المعادلة'), tr('كمية المخزون'), tr('وحدة المخزون'),
+            tr('النسبة الدقيقة')],
           state.records.map((x) => {
             const e = events.get(x.ref);
             const stock = e?.item && stockUnits.stockLabel(e.item);
             const eggs = e?.product === 'eggs' || ['daily','egg_waste','open_egg'].includes(x.type);
             const qty = e?.qty ?? e?.collected;
-            const factor = eggs ? e.pack ?? e.eggPack ?? '1' : e?.factor ?? (stock && '1');
+            const factor = eggs ? e.pack ?? e.eggPack ?? '1' : e?.formula ? formulaText(e.formula) : e?.factor ?? (stock && '1');
             return [x.date, x.ref, TYPE[x.type], x.detail, x.value / 100, x.note,
               qty, eggs ? e.eggUom || stockUnits.packName(factor) : e?.uom || stock, factor,
-              eggs ? qty * factor : stock && (e.stockQty ?? qty), eggs ? tr('بيضة') : stock];
+              eggs ? qty * factor : stock && (e.stockQty ?? qty), eggs ? tr('بيضة') : stock, e?.ratio];
           }),
         );
       }
@@ -3864,7 +3972,9 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
         );
     }
   }
-  const itemDialogBusy = () => root.querySelector('dialog[open] :is(#item-import, #unit-import), #group-overlay[open], #unit-overlay[open], #category-overlay[open]');
+  const itemDialogBusy = () => root.querySelector('dialog[open] :is(#item-import, #unit-import), #group-overlay[open], #group-parent-overlay[open], #unit-overlay[open], #category-overlay[open], #linked-master-overlay[open], .record-overlay[open]');
+  // Defer background redraws until an in-progress search or add menu closes.
+  const editingChoice = () => itemDialogBusy() || root.querySelector('#choice-popup, .item-add details[open]');
   async function importItem() {
     const account = user, dataset = mode;
     const { openItemImport } = await import('/item-import.js');
@@ -3952,6 +4062,111 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
     items: itemDesk, 'item-groups': groupDesk, units: unitDesk,
     'unit-categories': categoryDesk, 'unit-conversions': conversionDesk,
   };
+  const openCalculator = createUnitCalculator({
+    tr, E, I, field, dialog, farm: () => state, canCreate: finance, preset: () => masterDesks[page].calculatorPreset(),
+  });
+  const linkedMasters = createLinkedMasters({
+    tr, E, dialog, formHTML, tf, itemDesk, farm: () => state,
+    onBarnAdded(form, barn) {
+      const rows = form.querySelector('.share-rows');
+      if (!rows) return;
+      rows.insertAdjacentHTML('beforeend', shareRow(barn, rows.children.length));
+      updateAssetForm(form);
+    },
+  });
+  function openLinkedRecord({ kind, code }) {
+    if (!finance() || loading) return;
+    const overlay = document.createElement('dialog');
+    overlay.className = 'dialog record-overlay';
+    overlay.addEventListener('close', () => overlay.remove(), { once: true });
+    root.append(overlay);
+    if (kind === 'location' || kind === 'barn') {
+      editTextDialog(JSON.stringify([kind, code]), overlay);
+    } else if (kind === 'asset') {
+      const asset = state.assets.find((row) => row.code === code);
+      if (asset) {
+        if (state.closedThrough < month + '-01') assetEditDialog(code, overlay);
+        if (!overlay.open) detailDialog(asset.versionRef, overlay);
+      }
+    } else {
+      // Flocks are created by an opening balance or a receipt. Invoices
+      // already carry the reference of the original accounting document.
+      const ref = kind === 'invoice' ? code : state.events.find((row) =>
+        ['flock', 'open_flock'].includes(row.type) && row.code === code)?.ref;
+      if (ref) detailDialog(ref, overlay);
+    }
+    if (!overlay.open) overlay.remove();
+  }
+  installRecordLinks(root, (control) => {
+    const record = recordTarget(state, control);
+    if (!record) return;
+    // Staff can change their own draft without access to the master editor.
+    if (!finance()) return { clearOnly: true };
+    const { name, href } = record;
+    if (!href) return { label: tr('فتح السجل {name}', { name }), open: () => openLinkedRecord(record) };
+    return { label: tr('فتح {name} في تبويب جديد', { name }), href: withPeriod(href) };
+  });
+  function linkedCreation(control) {
+    if (loading || !finance() || control.disabled || control.readOnly) return;
+    const { id, name, form } = control;
+    const kind = linkedMasterKind(control);
+    if (kind) {
+      const label = { item: tr('أضف صنفًا'), barn: tr('إضافة حظيرة'),
+        location: tr('تعريف مستودع / صومعة'), template: tr('قالب صنف جديد') }[kind];
+      return { label, open: (query) => linkedMasters.open(kind, control, query) };
+    }
+    const link = (desk, label, options) => ({ label, open: (query) => desk.createLinked(control, query, options) });
+    if (id === 'item-group' || (name === 'group' && form?.dataset.kind === 'item') ||
+        (name === 'parent' && form?.id !== 'group-parent-form'))
+      return link(groupDesk, tr('أضف مجموعة أصناف'));
+    if (['unit-category', 'item-unitCategory', 'conversion-category'].includes(id) ||
+        (name === 'category' && control.list) || name === 'categoryCode')
+      return link(categoryDesk, tr('أضف فئة'));
+    if (form?.id === 'item-form' && ['purchaseUom', 'salesUom'].includes(name) &&
+        form.querySelector('#item-uoms').childElementCount < 50)
+      return link(unitDesk, tr('أضف وحدة قياس'), { selected: itemDesk.selectNewUnit });
+    if (form?.id === 'event-form' && name === 'eggUnit')
+      return link(unitDesk, tr('أضف وحدة قياس'), { selected: stockUnits.selectNewUnit });
+    if ((form?.id === 'event-form' && name === 'uom') || id === 'calculator-to' ||
+        (id === 'calculator-from' && form.elements.namedItem('item').value)) {
+      const movement = name === 'uom';
+      const base = movement ? findUnit(state, '', control.options[0]?.dataset.code) : form.unitBase;
+      if (!base?.enabled || !base.categoryCode) return;
+      return link(unitDesk, tr('أضف وحدة ومعامل تحويل عام'), {
+        base, selected: movement ? stockUnits.selectNewUnit : form.selectNewUnit,
+      });
+    }
+    if ((form?.dataset.kind === 'item' && ['unit', 'altUnit', 'weightUom'].includes(name)) ||
+        ['item-unit', 'conversion-from', 'conversion-to'].includes(id) ||
+        (id === 'calculator-from' && !form.elements.namedItem('item').value) ||
+        (['conversion-quick', 'conversion-form'].includes(form?.id) && ['fromCode', 'toCode'].includes(name)))
+      return link(unitDesk, tr('أضف وحدة قياس'));
+  }
+  installChoiceSearch(root, {
+    creation: linkedCreation,
+    details: (control, option) => optionDetails(state, control, option),
+    jumpRows: () => jumpOptions(state, navItems()),
+    icon: I,
+    navigate: (row) => navigate(row.page, row.code).catch((err) => toast(err.message, true)),
+  });
+  async function navigate(destination, code) {
+    if (loading || !navItems().some(([id]) => id === destination) || !canLeave()) return;
+    loading = true;
+    try {
+      if (destination === 'subscription' && owner()) state.subscription = await api('subscription');
+      if (destination === 'settings' && owner()) users = (await api('users')).users;
+      if (destination === 'audit' && finance()) audit = (await api('audit')).audit;
+      masterDesks[destination]?.reset();
+      writeURL(navURL(destination, code), true);
+      translationView = null;
+      page = destination;
+      search = '';
+      draw();
+      window.scrollTo(0, 0);
+    } finally {
+      loading = false;
+    }
+  }
   async function action(e) {
     const menu = root.querySelector('.item-add details[open]');
     if (menu && !menu.contains(e.target)) menu.open = false;
@@ -3959,12 +4174,18 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
     if (!b) return;
     const a = b.dataset.action,
       v = b.dataset.value ?? '';
-    if (['item-edit', 'group-edit', 'unit-edit', 'category-edit', 'category-units', 'conversion-edit'].includes(a) && b.tagName === 'A') {
-      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (b.tagName === 'A') {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0 || b.target === '_blank') return;
       e.preventDefault();
     }
     if (loading && (a !== 'close-dialog' || b.closest('dialog')?.querySelector('.item-quick'))) return;
     try {
+      if (a === 'record-text' && finance()) {
+        const target = b.closest('.record-overlay');
+        if (target) editTextDialog(JSON.stringify(['event', v]), target);
+        return;
+      }
+      if (a === 'unit-calculator' && finance()) return openCalculator();
       if (['unit-conversions', 'category-conversions'].includes(a) && finance()) {
         if (!canLeave()) return;
         conversionDesk.reset();
@@ -4007,7 +4228,7 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
       if (!user && ['register', 'login', 'forgot-password'].includes(a)) {
         const form = root.querySelector('.login-card form');
         const address = form?.elements.email?.value || form?.elements.username?.value || '';
-        loginScreen(a, address.includes('@') ? address : '');
+        loginScreen(a, address.includes('@') ? address : '', 0, true);
         root.querySelector('.login-card form input').focus();
         return;
       }
@@ -4074,7 +4295,8 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
         loading = true;
         try {
           const { rows } = await api('translations');
-          translationView = { rows, query: '', kind: '', origin: '', index: 0, restore: captureWorkspace() };
+          translationView = { ...translations(captureWorkspace()), rows };
+          writeURL(currentURL(), true);
           draw();
           window.scrollTo(0, 0);
         } finally {
@@ -4107,11 +4329,15 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
             if (a === 'reload-translations') await refresh();
             else {
               translationView = null;
+              writeURL(currentURL(), true);
               await refresh();
-              view.restore();
+              view.restore?.();
             }
           } catch (err) {
-            if (user) translationView = view;
+            if (user) {
+              translationView = view;
+              writeURL(currentURL());
+            }
             throw err;
           } finally {
             loading = false;
@@ -4119,27 +4345,7 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
           return;
         }
       }
-      if (a === 'nav') {
-        if (!canLeave()) return;
-        if (masterDesks[v] && finance()) {
-          masterDesks[v].reset();
-          history.pushState(null, '', v === 'items' ? '/items?disabled=0' : '/' + v);
-        } else if (itemRoute()) history.pushState(null, '', '/');
-        translationView = null;
-        page = v;
-        search = '';
-        loading = true;
-        try {
-          if (page === 'subscription' && owner()) state.subscription = await api('subscription');
-          if (page === 'settings' && owner()) users = (await api('users')).users;
-          if (page === 'audit' && finance()) audit = (await api('audit')).audit;
-          draw();
-          window.scrollTo(0, 0);
-        } finally {
-          loading = false;
-        }
-        return;
-      }
+      if (a === 'nav') return await navigate(v);
 
       if (Object.hasOwn(dialogRenderers, a)) {
         openDialog(a, v);
@@ -4160,6 +4366,7 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
       }
       if (a === 'report-tab') {
         reportTab = v;
+        writeURL(reportURL(), true);
         draw();
         return;
       }
@@ -4262,7 +4469,6 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
           el.value = mode;
           return;
         }
-        if (itemRoute()) history.replaceState(null, '', '/');
         for (const desk of Object.values(masterDesks)) desk.reset();
         translationView = null;
         const oldMode = mode,
@@ -4270,6 +4476,7 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
         mode = el.value;
         month = initialMonth();
         flockFilter = '';
+        ledgerAccount = '';
         reportTab = 'cost';
         page = 'dashboard';
         try {
@@ -4311,18 +4518,16 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
         draw();
         return;
       }
-      if (el.id === 'search') {
-        search = el.value;
-        draw();
-        return;
-      }
       if (el.closest('#event-form')?.dataset.type === 'daily') dailyPreview();
       if (el.closest('#event-form') && el.name === 'invoice') {
         const i = state.invoices?.find((x) => x.ref === el.value);
+        const { amount, date } = el.form.elements;
         if (i) {
-          const f = el.closest('form');
-          f.elements.amount.value = (i.balance / 100).toFixed(2);
-          if (f.elements.date.value < i.date) f.elements.date.value = i.date;
+          amount.value = amount.dataset.suggested = (i.balance / 100).toFixed(2);
+          if (date.value < i.date) date.value = i.date;
+        } else {
+          if (amount.value === amount.dataset.suggested) amount.value = '';
+          delete amount.dataset.suggested;
         }
       }
     } catch (err) {
@@ -4362,7 +4567,7 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
         if (f.expiredSubscription) expiredOffer(f);
         const r = await save(register ? 'register' : 'login', loginCredentials(f));
         f.elements.password.value = '';
-        if (r.admin) return window.location.replace('/admin');
+        if (r.admin) return window.location.replace(adminReturnURL(requestedURL()) || '/admin');
         await enterFarm(r.user);
         if (user && translationStatus) saved(tr('تم الحفظ بنجاح'));
         return;
@@ -4407,14 +4612,14 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
         saved(tr('أُرسل طلب التجديد إلى مدير النظام.'));
         return;
       }
-      if (f.id === 'event-form') {
+      if (f.id === 'event-form' || f.id === 'linked-asset-form') {
         const t = f.dataset.type;
         stockUnits.prepare(f, raw);
         if (t === 'asset' || t === 'open_asset' || t === 'asset_edit') collectAssetAllocation(f, raw);
         const r = await save('event', { event: { ...raw, type: t } });
-        document.getElementById('dialog')?.close();
+        f.closest('dialog').close();
         if (raw.date.slice(0, 7) > month) month = raw.date.slice(0, 7);
-        await refresh();
+        await refresh(f.id === 'linked-asset-form');
         saved(
           r.alreadySaved
             ? tr('هذه الحركة محفوظة سابقًا. لم تتكرر.')
@@ -4441,7 +4646,22 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
           ),
         );
         if (!Object.keys(fields).length) throw new Error(tr('عدّل النص قبل الحفظ.'));
-        await save('input-text', { kind, key, fields });
+        const result = await save('input-text', { kind, key, fields });
+        const overlay = f.closest('.record-overlay');
+        if (overlay) {
+          overlay.close();
+          // Editing a house over an unsaved asset must not replace its
+          // allocation inputs. A normal refresh follows when it closes.
+          const asset = root.querySelector('#linked-asset-form');
+          if (asset && kind === 'barn') {
+            const barn = state.barns.find((row) => row.code === key);
+            barn.name = result.fields.name;
+            for (const opt of asset.elements.barn.options)
+              if (opt.value === key) opt.text = key + ' · ' + barn.name;
+          } else await refresh(true);
+          saved(tr('تم الحفظ بنجاح'));
+          return;
+        }
       } else if (f.id === 'conversion-form' || f.id === 'conversion-quick') {
         f.inert = true;
         const record = await save('master', {
@@ -4464,13 +4684,19 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
         });
         unitDesk.saved(f, unit);
         if (f.id === 'unit-inline-form') return;
-      } else if (['group-form', 'group-quick', 'group-inline-form'].includes(f.id)) {
+      } else if (['group-form', 'group-quick', 'group-inline-form', 'group-parent-form'].includes(f.id)) {
         f.inert = true;
         const group = await save('master', {
           kind: 'itemGroup', originalCode: f.dataset.original || undefined, value: groupDesk.value(f),
         });
         groupDesk.saved(f, group);
-        if (f.id === 'group-inline-form') return;
+        if (f.id === 'group-inline-form' || f.id === 'group-parent-form') return;
+      } else if (f.id === 'linked-master-form') {
+        f.inert = true;
+        const kind = f.dataset.kind;
+        const result = await save('master', { kind, value: kind === 'item' ? itemDesk.value(f) : raw });
+        linkedMasters.saved(f, result);
+        return;
       } else if (f.dataset.kind === 'item') {
         f.inert = true;
         const item = await save('master', {
@@ -4559,21 +4785,44 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
     } finally {
       loading = false;
       if (login) login.inert = false;
-      if (f.dataset.kind === 'item' || /^(group|unit|category|conversion)-/.test(f.id)) f.inert = false;
+      if (f.dataset.kind === 'item' || /^(group|unit|category|conversion|linked)-/.test(f.id)) f.inert = false;
       if (button && button.isConnected) button.disabled = false;
     }
   }
-  window.addEventListener('popstate', () => {
-    if (!user || !state || (!itemRoute() && !masterDesks[page])) return;
-    if (loading || itemDialogBusy() || !canLeave()) {
-      const desk = masterDesks[page] ?? itemDesk;
-      history.pushState(null, '', desk.currentURL());
+  window.addEventListener('popstate', async () => {
+    if (!user) {
+      if (!loading) loginScreen(isLoginPath() ? loginStep(location.search) : 'login');
       return;
     }
-    page = (finance() && itemRoute()) || 'dashboard';
-    if (!finance()) history.replaceState(null, '', '/');
-    translationView = null;
-    draw();
+    if (!state) return;
+    const previousURL = currentURL();
+    if (loading || itemDialogBusy() || !canLeave()) {
+      writeURL(previousURL, true);
+      return;
+    }
+    const account = user;
+    const previous = { page, mode, month, reportTab, flockFilter, ledgerAccount, translationView, search };
+    loading = true;
+    try {
+      selectRoute(farmRoute(address()));
+      if (previous.mode !== mode || previous.month !== month ||
+          ['settings', 'audit', 'subscription'].includes(page)) {
+        const view = await loadRoute();
+        if (account !== user) return;
+        if (previous.mode !== mode) for (const desk of Object.values(masterDesks)) desk.reset();
+        showView(view);
+        farmPreference('farmMode', mode);
+      } else draw();
+      if (previous.translationView && page === 'settings' && !translationView && previous.mode === mode)
+        previous.translationView.restore?.();
+    } catch (error) {
+      if (account !== user) return;
+      ({ page, mode, month, reportTab, flockFilter, ledgerAccount, translationView, search } = previous);
+      writeURL(previousURL, true);
+      toast(error.message, true);
+    } finally {
+      loading = false;
+    }
   });
   window.addEventListener('beforeunload', (event) => {
     if (masterDirty()) event.preventDefault();
@@ -4630,6 +4879,10 @@ import { createConversionDesk, isConversionsPath } from './unit-conversions.js';
         const offset = digit >= '०' ? '०' : digit >= '۰' ? '۰' : '٠';
         return digit.charCodeAt(0) - offset.charCodeAt(0);
       });
+    }
+    if (e.target.id === 'search') {
+      search = e.target.value;
+      document.getElementById('document-results').innerHTML = documentResults();
     }
     if (e.target.id === 'translation-search' && translationView) {
       translationView.query = e.target.value;

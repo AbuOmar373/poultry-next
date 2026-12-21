@@ -1,4 +1,5 @@
 import { createUnitDirectory } from './unit-directory.js';
+import { matchesSearch } from './search-text.js';
 
 export const isCategoriesPath = () => /^\/unit-categories\/?$/.test(location.pathname);
 export const categoryURL = (code) => '/unit-categories?code=' + encodeURIComponent(code);
@@ -8,6 +9,17 @@ const canonical = (name) => name.normalize().trim().replace(/\s+/gu, ' ').toLowe
 export function categoryByName(farm, name) {
   const key = canonical(name);
   return key ? farm.unitCategories.find((row) => canonical(row.name) === key) : undefined;
+}
+
+// A category can be created explicitly or by saving a unit with a new
+// category name. Update the controls underneath the modal without a redraw.
+export function addLinkedCategory(data, category) {
+  if (data.unitCategories.some((row) => row.code === category.code)) return;
+  data.unitCategories = [...data.unitCategories, category];
+  for (const list of document.querySelectorAll('datalist[id$="unit-categories"]'))
+    list.append(new Option(category.name, category.name));
+  for (const select of document.querySelectorAll('#unit-category, #item-unitCategory, #conversion-category, select[name=categoryCode]'))
+    select.add(new Option(category.name, category.code));
 }
 
 export function createCategoryDesk({ tr, E, I, btn, field, csv, dialog, draw, refresh, farm, showUnits, showItems }) {
@@ -26,7 +38,7 @@ export function createCategoryDesk({ tr, E, I, btn, field, csv, dialog, draw, re
     directory.reset();
   }
   function matches(category) {
-    return canonical(category.name).includes(canonical(filters.search)) &&
+    return matchesSearch(filters.search, category.name, category.code) &&
       (!filters.usage || Boolean(category.used) === (filters.usage === 'used'));
   }
   function filtered() {
@@ -104,7 +116,7 @@ export function createCategoryDesk({ tr, E, I, btn, field, csv, dialog, draw, re
       label: rename ? tr('الاسم الجديد') : tr('اسم الفئة'), maxLength: 80, value: name, readOnly,
     });
   }
-  function quick({ targetInput, original } = {}) {
+  function quick({ targetInput, original, query } = {}) {
     let target = byId('dialog');
     let id = original ? 'category-rename-form' : 'category-quick';
     if (targetInput) {
@@ -116,7 +128,7 @@ export function createCategoryDesk({ tr, E, I, btn, field, csv, dialog, draw, re
       byId('dialog').after(target);
     } else target.reopen = () => quick({ original });
     const typed = targetInput?.tagName === 'SELECT' ? '' : targetInput?.value.trim() || '';
-    const name = original?.name ?? (categoryByName(farm(), typed) ? '' : typed);
+    const name = original?.name ?? query?.trim() ?? (categoryByName(farm(), typed) ? '' : typed);
     dialog(original ? tr('إعادة تسمية الفئة') : tr('فئة وحدة قياس جديدة'), '',
       `<form id="${id}" class="item-quick" data-original="${E(original?.code)}" data-modified="${E(original?.modified)}">
         ${nameField(name, false, !!original)}
@@ -131,6 +143,10 @@ export function createCategoryDesk({ tr, E, I, btn, field, csv, dialog, draw, re
     const input = form.elements.namedItem('name');
     input.focus();
     input.select();
+  }
+  function createLinked(control, query) {
+    if (control.disabled || control.readOnly) return;
+    quick({ targetInput: control, query });
   }
   function render() {
     const params = new URLSearchParams(location.search);
@@ -183,7 +199,7 @@ export function createCategoryDesk({ tr, E, I, btn, field, csv, dialog, draw, re
     const code = button.dataset.value;
     switch (button.dataset.action) {
       case 'category-add': return quick();
-      case 'category-inline': return quick({ targetInput: button.form.elements.category ?? button.form.elements.categoryCode });
+      case 'category-inline': return createLinked(button.form.elements.category ?? button.form.elements.categoryCode);
       case 'category-full': {
         const text = button.form.elements.namedItem('name').value;
         navigate('/unit-categories?new=1');
@@ -219,15 +235,9 @@ export function createCategoryDesk({ tr, E, I, btn, field, csv, dialog, draw, re
   function saved(form, category) {
     if (form.categoryTarget) {
       const control = form.categoryTarget;
-      farm().unitCategories = [...farm().unitCategories, category];
+      addLinkedCategory(farm(), category);
       form.closest('dialog').close();
-      if (control.tagName === 'SELECT') {
-        control.add(new Option(category.name, category.code));
-        control.value = category.code;
-      } else {
-        control.list?.append(new Option(category.name, category.name));
-        control.value = category.name;
-      }
+      control.value = control.tagName === 'SELECT' ? category.code : category.name;
       control.dispatchEvent(new Event('input', { bubbles: true }));
       control.focus();
       return;
@@ -241,6 +251,6 @@ export function createCategoryDesk({ tr, E, I, btn, field, csv, dialog, draw, re
   }
   return {
     render, mounted: directory.mounted, selectRows: directory.selectRows, dirty, canLeave,
-    reset, currentURL, input, action, saved,
+    reset, currentURL, input, action, saved, createLinked,
   };
 }

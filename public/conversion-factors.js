@@ -1,16 +1,21 @@
-// Shared by the browser and the ledger. Work in billionths and round only
-// the final factor, including for inverse and two-step conversions.
+import { formulaBetween, requiresFormula, wavelengthMetres } from './conversion-formulas.js';
+import { decimalRatio, inverse, isDecimalSubunit, isExact, multiply, parts, ratio } from './conversion-ratios.js';
+export {
+  convertFormula, formulaFor, formulaText, requiresFormula, reverseFormula, stockFormulaQuantity,
+} from './conversion-formulas.js';
+
+export function normalizeNumber(text) {
+  return text.trim().replace(/[٠-٩۰-۹०-९]/gu, (digit) => {
+    const zero = digit >= '०' ? '०' : digit >= '۰' ? '۰' : '٠';
+    return digit.charCodeAt(0) - zero.charCodeAt(0);
+  }).replace('٫', '.').replace(/[\u061c\u200e\u200f]/gu, '').replace('−', '-').replace(/^\./, '0.').replace(/^-\./, '-0.');
+}
+
+// The nine-place limit applies to editable factors. Built-in conversions and
+// calculated reciprocals can carry higher precision through to posting.
 export const maxConversionFactor = 1_000_000_000;
 export const factorScale = 1_000_000_000n;
 const maximum = BigInt(maxConversionFactor) * factorScale;
-const temperatures = new Set(['kelvin', 'fahrenheit', 'celsius']);
-const frequencies = new Set(['hertz', 'kilohertz', 'megahertz', 'millihertz', 'nanohertz', 'cycleSecond']);
-
-export function requiresFormula(from, to) {
-  return (from !== to && temperatures.has(from) && temperatures.has(to)) ||
-    (frequencies.has(from) && to?.startsWith('wavelengthIn')) ||
-    (frequencies.has(to) && from?.startsWith('wavelengthIn'));
-}
 
 export function scaledFactor(value) {
   if (typeof value === 'number' && value > 0 && value < 1e-6 && Number(value.toFixed(9)) === value)
@@ -35,63 +40,99 @@ export function conversionValue(input) {
   return value && decimal(value);
 }
 
-// The document code breaks ties between intermediaries independently of
-// display order. Never chain results from this map into further conversions.
+// Store the exact ratio for each edge in both directions. Prefer the direct
+// edge, then a common source, a common destination and finally a chain.
+// Sorting BOTH document IDs makes ties independent of traversal direction.
 function factorsTo(data, target) {
   const result = new Map();
   const stock = data.units?.find((unit) => unit.code === target);
   if (!stock || stock.enabled === false) return result;
-  result.set(target, '1');
+  result.set(target, { ratio: '1/1' });
   if (!stock.categoryCode) return result;
-  const active = new Set(data.units
+  const active = new Map(data.units
     .filter((unit) => unit.enabled !== false && unit.categoryCode === stock.categoryCode)
-    .map((unit) => unit.code));
-  const rows = [];
+    .map((unit) => [unit.code, unit.standardCode ?? unit.code]));
+  const edges = new Map();
+  const link = (to, from, row, value, forward) => {
+    if (!edges.has(to)) edges.set(to, []);
+    edges.get(to).push({ from, code: row.code, ratio: value, forward, standard: !!row.ratio });
+  };
   for (const row of data.unitConversions ?? []) {
-    if (row.referenceOnly || row.categoryCode !== stock.categoryCode ||
-        !active.has(row.fromCode) || !active.has(row.toCode) ||
-        row.fromCode === row.toCode) continue;
-    const value = scaledFactor(row.value);
-    if (value) rows.push({ code: row.code, from: row.fromCode, to: row.toCode, value });
+    const { fromCode: from, toCode: to } = row;
+    if (row.referenceOnly || row.formula || row.categoryCode !== stock.categoryCode ||
+        !active.has(from) || !active.has(to) || from === to || requiresFormula(active.get(from), active.get(to))) continue;
+    const scaled = scaledFactor(row.value);
+    if (!scaled) continue;
+    const value = row.ratio && decimalRatio(row.ratio) === row.value ? row.ratio : ratio(scaled, factorScale);
+    link(to, from, row, value, true);
+    link(from, to, row, inverse(value), false);
   }
-  rows.sort((a, b) => a.code < b.code ? -1 : a.code > b.code ? 1 : 0);
-  function add(code, n, d) {
-    if (!result.has(code) && !requiresFormula(code, target)) result.set(code, decimal(n, d));
-  }
-
-  const outgoing = new Map(), incoming = new Map(), fromStock = new Map();
-  for (const row of rows) {
-    if (!outgoing.has(row.from)) outgoing.set(row.from, []);
-    outgoing.get(row.from).push(row);
-    if (row.to === target) {
-      add(row.from, row.value);
-      incoming.set(row.from, row.value);
+  const direct = edges.get(target) ?? [];
+  for (const edge of direct) result.set(edge.from, edge);
+  const metres = wavelengthMetres(active.get(target));
+  if (metres && stock.categoryCode === 'frequencyAndWavelength') {
+    for (const [code, standard] of active) {
+      const source = wavelengthMetres(standard);
+      if (source && !result.has(code)) result.set(code, { ratio: ratio(source, metres), standard: true });
     }
-    if (row.from === target) fromStock.set(row.to, row.value);
   }
-  for (const [to, value] of fromStock) add(to, factorScale ** 2n, value);
-
-  // Prefer a common source, then a common destination, as in ERPNext.
-  for (const [middle, value] of incoming)
-    for (const row of outgoing.get(middle)) add(row.to, value * factorScale, row.value);
-  for (const row of rows)
-    if (fromStock.has(row.to)) add(row.from, row.value * factorScale, fromStock.get(row.to));
-
-  // A single intermediate also works when both arrows point along a chain.
-  for (const row of rows)
-    if (incoming.has(row.to)) add(row.from, row.value * incoming.get(row.to), factorScale);
-  for (const [middle, value] of fromStock)
-    for (const row of outgoing.get(middle) ?? []) add(row.to, factorScale ** 3n, row.value * value);
+  for (const last of direct) {
+    for (const first of edges.get(last.from) ?? []) {
+      const { from } = first;
+      const current = result.get(from);
+      if ((current && !current.rank) || requiresFormula(active.get(from), active.get(target))) continue;
+      const priority = first.forward === last.forward ? 2 : last.forward ? 0 : 1;
+      const rank = priority + '/' + [first.code, last.code].sort().join('/');
+      if (!current || rank < current.rank) result.set(from, {
+        rank, ratio: multiply(first.ratio, last.ratio), standard: first.standard || last.standard,
+      });
+    }
+  }
   return result;
 }
 
+// A nine-place decimal is an editor value, not a calculation input. For
+// standard sizes which do not fit stock precision, or repeating reciprocals,
+// retain the fraction until the actual transaction quantity is known.
+function rule(edge) {
+  if (!edge) return;
+  // Two legal factors can produce a ratio outside the editor's bounds.
+  // Keep both directions usable without rounding a tiny scale to zero.
+  const [n, d] = parts(edge.ratio);
+  if (n > d * factorScale || d > n * factorScale) return { formula: 'ratio:' + edge.ratio };
+  const factor = decimalRatio(edge.ratio);
+  const exact = isDecimalSubunit(edge.ratio) || isExact(edge.ratio, edge.standard ? 3 : 9);
+  return exact ? { factor } : { factor, ratio: edge.ratio };
+}
+
+export function conversionRatio(data, fromCode, toCode) {
+  return factorsTo(data, toCode).get(fromCode)?.ratio;
+}
+
+export function conversionRule(data, fromCode, toCode) {
+  return rule(factorsTo(data, toCode).get(fromCode));
+}
+
 export function conversionFactor(data, fromCode, toCode) {
-  return factorsTo(data, toCode).get(fromCode);
+  const conversion = conversionRule(data, fromCode, toCode);
+  if (conversion?.formula) return decimalRatio(conversion.formula.slice(6), 27);
+  return conversion?.factor;
 }
 
 export function availableConversions(data, stockCode) {
   const factors = factorsTo(data, stockCode);
-  return (data.units ?? [])
-    .filter((unit) => unit.code !== stockCode && factors.get(unit.code))
-    .map((unit) => ({ code: unit.code, factor: factors.get(unit.code) }));
+  const units = data.units ?? [];
+  const stock = units.find((u) => u.code === stockCode);
+  const result = [];
+  for (const unit of units) {
+    const { code } = unit;
+    if (code === stockCode) continue;
+    const formula = formulaBetween(unit, stock);
+    if (formula) result.push({ code, formula });
+    else {
+      const conversion = rule(factors.get(code));
+      if (conversion) result.push({ code, ...conversion });
+    }
+  }
+  return result;
 }

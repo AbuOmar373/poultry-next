@@ -13,6 +13,7 @@ export default async function RootLayout({ children }) {
       <head>
         <link rel="stylesheet" href="/farm.css" />
         <link rel="stylesheet" href="/item-units.css" />
+        <link rel="stylesheet" href="/choice-search.css" />
       </head>
       <body>{children}</body>
     </html>

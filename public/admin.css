@@ -37,7 +37,7 @@
 .adm-back,
 .adm-secure,
 .adm-header nav,
-.adm-header nav button {
+.adm-header nav a {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -81,7 +81,9 @@
   align-self: stretch;
   gap: 6px;
 }
-.adm-header nav button {
+.adm-header nav a {
+  text-decoration: none;
+  text-align: center;
   border: 0;
   border-bottom: 3px solid transparent;
   background: none;
@@ -90,14 +92,14 @@
   font-weight: bold;
   white-space: nowrap;
 }
-.adm-header nav button[aria-current] {
+.adm-header nav a[aria-current] {
   border-color: var(--golden);
   color: white;
 }
 .adm-header .adm-tools .btn {
   color: #e4eee9;
 }
-.adm-header :is(nav button, .adm-tools .btn):hover {
+.adm-header :is(nav a, .adm-tools .btn):hover {
   background: #295543;
 }
 .adm-header :focus-visible {
@@ -253,6 +255,11 @@
   min-width: 148px;
   max-width: min(28vw, 320px);
   text-overflow: ellipsis;
+}
+.adm-filters > .record-field {
+  width: auto;
+  min-width: 148px;
+  max-width: min(28vw, 320px);
 }
 #admin-renewal-history .adm-title {
   flex-wrap: wrap;
@@ -529,7 +536,7 @@
   overflow-wrap: anywhere;
   font-size: 14px;
 }
-#adm-dialog {
+#adm-dialog, #adm-linked-plan {
   width: min(580px, calc(100vw - 24px));
   max-height: 92dvh;
 }
@@ -821,7 +828,7 @@
   .adm-header .adm-wrap {
     gap: 15px;
   }
-  .adm-header nav button {
+  .adm-header nav a {
     padding-inline: 8px;
   }
 }
@@ -877,7 +884,7 @@
     grid-template-columns: 0.9fr 0.85fr 1.45fr 1.1fr 1fr 1fr;
     gap: 2px;
   }
-  .adm-header nav button {
+  .adm-header nav a {
     padding: 8px 3px;
     justify-content: center;
     white-space: normal;
@@ -927,7 +934,8 @@
     flex-basis: 100%;
     max-width: none;
   }
-  .adm-filters select {
+  .adm-filters select,
+  .adm-filters > .record-field {
     flex: 1;
     min-width: 0;
     max-width: 100%;
@@ -1251,7 +1259,7 @@
   .adm-header nav {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-  .adm-header nav button {
+  .adm-header nav a {
     min-height: 40px;
   }
 }

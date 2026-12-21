@@ -1,3 +1,5 @@
+import { matchesSearch, normalizeSearch } from './search-text.js';
+
 // Keep the user-defined hierarchy separate from the four accounting categories.
 export const itemGroupCode = (item) => item.itemGroup ?? item.group;
 export const isGroupsPath = () => /^\/item-groups\/?$/.test(location.pathname);
@@ -56,7 +58,7 @@ export function createItemGroups({ farm, categories, tr, E, I, btn, field, dialo
   function tree() {
     const rows = [...farm().itemGroups];
     const map = groups();
-    const term = query.trim().toLowerCase();
+    const term = normalizeSearch(query);
     const matches = new Set();
     const counts = new Map();
     for (const item of farm().items) {
@@ -72,7 +74,7 @@ export function createItemGroups({ farm, categories, tr, E, I, btn, field, dialo
     for (const g of rows) {
       if (!children.has(g.parent)) children.set(g.parent, []);
       children.get(g.parent).push(g);
-      if (term && [g.name, g.code].some((x) => x.toLowerCase().includes(term))) {
+      if (term && matchesSearch(term, g.name, g.code)) {
         matches.add(g.code);
         if (!flat) for (let p = g.parent; p !== 'all'; p = map.get(p).parent) matches.add(p);
       }
@@ -143,31 +145,37 @@ export function createItemGroups({ farm, categories, tr, E, I, btn, field, dialo
     byId('group-expand').innerHTML = expandButton();
   }
 
-  function general(group, inline = false) {
+  function general(group, target) {
     const used = group.code && farm().items.some((i) => itemGroupCode(i) === group.code);
     const hasChildren = group.code && farm().itemGroups.some((g) => g.parent === group.code);
-    const parents = farm().itemGroups.filter((g) => g.isGroup && !contains(group.code, g.code));
+    const forParent = target?.name === 'parent';
+    const forItem = target?.name === 'group';
+    const prefix = forParent ? 'group-new-parent-' : 'group-';
+    // A new parent must not be placed under its future child or its descendants.
+    const branch = forParent ? target.form.dataset.original : group.code;
+    const parents = farm().itemGroups.filter((g) => g.isGroup && !contains(branch, g.code));
     const locked = group.builtIn || used;
     return `<div class="form-grid">
       ${
-        inline
+        forItem
           ? ''
           : `<label class="item-check">
-        <input type="checkbox" name="isGroup" ${group.isGroup ? 'checked' : ''} ${locked || hasChildren ? 'disabled' : ''}>
+        <input type="checkbox" name="isGroup" ${group.isGroup ? 'checked' : ''} ${locked || hasChildren || forParent ? 'disabled' : ''}>
         <span>${tr('مجموعة رئيسية')}<small>${tr('تقبل مجموعات فرعية فقط. اتركها دون تحديد لإضافة أصناف مباشرة.')}</small></span>
       </label>`
       }
-      ${field({ id: 'group-name', name: 'name', label: tr('اسم مجموعة الأصناف'), value: group.name, full: inline })}
-      ${field({ id: 'group-parent', name: 'parent', label: tr('المجموعة الرئيسية'), options: [['all', all()], ...parents.map((g) => [g.code, g.name])], value: group.parent || 'all' })}
-      ${field({ id: 'group-stock', name: 'stockGroup', label: tr('تصنيف المخزون'), options: Object.entries(categories()), value: group.stockGroup ?? 'other', disabled: locked, help: tr('يحدد حساب المخزون ووحدة قياس الأعلاف.') })}
+      ${field({ id: prefix + 'name', name: 'name', label: tr('اسم مجموعة الأصناف'), value: group.name, full: forItem })}
+      ${field({ id: prefix + 'parent', name: 'parent', label: tr('المجموعة الرئيسية'), options: [['all', all()], ...parents.map((g) => [g.code, g.name])], value: group.parent || 'all' })}
+      ${field({ id: prefix + 'stock', name: 'stockGroup', label: tr('تصنيف المخزون'), options: Object.entries(categories()), value: group.stockGroup ?? 'other', disabled: locked, help: tr('يحدد حساب المخزون ووحدة قياس الأعلاف.') })}
     </div>`;
   }
-  function quick(parent, inline = false) {
-    const group = { parent, stockGroup: groups().get(parent)?.stockGroup };
+  function quick(parent, control, name = '') {
+    const folder = control?.name === 'parent';
+    const group = { parent, name, isGroup: folder, stockGroup: groups().get(parent)?.stockGroup };
     let target = byId('dialog');
-    if (inline) {
+    if (control) {
       target = document.createElement('dialog');
-      target.id = 'group-overlay';
+      target.id = folder ? 'group-parent-overlay' : 'group-overlay';
       target.className = 'dialog';
       target.addEventListener('close', () => target.remove(), { once: true });
       byId('dialog').after(target);
@@ -175,17 +183,26 @@ export function createItemGroups({ farm, categories, tr, E, I, btn, field, dialo
     dialog(
       tr('مجموعة أصناف جديدة'),
       '',
-      `<form id="${inline ? 'group-inline-form' : 'group-quick'}" class="item-quick group-quick">
-        ${general(group, inline)}
+      `<form id="${folder ? 'group-parent-form' : control ? 'group-inline-form' : 'group-quick'}" class="item-quick group-quick">
+        ${general(group, control)}
         <div class="form-error" role="alert"></div>
         <div class="form-foot">
-          ${inline ? btn(tr('رجوع'), 'close-dialog') : btn(tr('تعديل النموذج الكامل'), 'group-full')}
+          ${control ? btn(tr('رجوع'), 'close-dialog') : btn(tr('تعديل النموذج الكامل'), 'group-full')}
           <button class="btn primary" type="submit">${tr('إنشاء جديد')}</button>
         </div>
       </form>`,
       target,
     );
-    target.querySelector('[name=name]').focus();
+    const form = target.querySelector('form');
+    form.groupTarget = control;
+    form.elements.namedItem('name').focus();
+  }
+  function createLinked(control, query = '', fallback = byId('item-group')?.value) {
+    if (control.disabled || control.form?.id === 'group-parent-form') return;
+    const current = groups().get(control.value);
+    const parent = current?.isGroup ? current.code : current?.parent ??
+      (control.name === 'group' && groups().get(fallback)?.isGroup ? fallback : 'all');
+    quick(parent, control, query.trim());
   }
   function render() {
     const params = new URLSearchParams(location.search);
@@ -296,11 +313,7 @@ export function createItemGroups({ farm, categories, tr, E, I, btn, field, dialo
       case 'group-add':
       case 'group-child':
         return quick(code);
-      case 'group-inline': {
-        const current = groups().get(button.form.elements.group.value);
-        const parent = current?.parent ?? (groups().get(code)?.isGroup ? code : 'all');
-        return quick(parent, true);
-      }
+      case 'group-inline': return createLinked(button.form.elements.group, '', code);
       case 'group-full': {
         const draft = value(button.form);
         navigate('/item-groups?new=1');
@@ -335,12 +348,16 @@ export function createItemGroups({ farm, categories, tr, E, I, btn, field, dialo
     }
   }
   function saved(form, group) {
-    if (form.id === 'group-inline-form') {
-      // Keep both item editors intact while a second modal creates a leaf.
+    if (form.groupTarget) {
       farm().itemGroups = [...farm().itemGroups, group];
-      const control = document.querySelector('dialog[open] #master-form [name=group], #item-form [name=group]');
+      const control = form.groupTarget;
+      // An item quick-add can itself be on top of an editor. Only the
+      // initiating field selects the new record; the others just learn it.
+      const selector = group.isGroup ? 'select[name=parent]' : 'select[name=group]';
+      for (const other of document.querySelectorAll('#item-group, ' + selector)) {
+        if (other !== control && other.form !== form) other.add(new Option(group.name, group.code));
+      }
       control.add(new Option(group.name, group.code, false, true));
-      byId('item-group')?.add(new Option(group.name, group.code));
       form.closest('dialog').close();
       control.dispatchEvent(new Event('input', { bubbles: true }));
       control.focus();
@@ -354,6 +371,7 @@ export function createItemGroups({ farm, categories, tr, E, I, btn, field, dialo
   }
   return {
     render,
+    createLinked,
     editURL,
     action,
     input,

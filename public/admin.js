@@ -1,8 +1,14 @@
+import { installChoiceSearch } from './choice-search.js';
+import { installRecordLinks } from './record-links.js';
+import { matchesSearch } from './search-text.js';
+import { adminReturnURL } from './admin-routes.js';
+
 (() => {
   'use strict';
   const root = document.getElementById('admin-app');
   if (!root || root.dataset.started) return;
   root.dataset.started = 'yes';
+  installChoiceSearch(root);
   const languages = { ar: 'العربية', en: 'English', hi: 'हिन्दी' };
   const copy = {
     brand: ['بيّاض', 'Bayyad', 'बय्याद'],
@@ -546,6 +552,8 @@
     name ? `<svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="${paths[name]}"/></svg>` : '';
   const btn = (action, label, ico = '', style = '') =>
     `<button type="button" data-action="${action}" class="btn ${style}">${icon(ico)}${t(label)}</button>`;
+  const editorLink = (action, label, ico, style, row) =>
+    `<a href="${escape(editorURL(action, row))}" data-action="${action}" class="btn ${style}" aria-haspopup="dialog">${icon(ico)}${t(label)}</a>`;
   const iconBtn = (action, label, ico) =>
     `<button type="button" class="btn icon-only ghost" data-action="${action}" aria-label="${t(label)}" title="${t(label)}">${icon(ico)}</button>`;
   const options = (choices, value) =>
@@ -610,7 +618,75 @@
     root.append(el);
     noticeTimer = setTimeout(() => el.remove(), 5500);
   }
-  function sessionEnded() {
+  const address = () => location.pathname + location.search;
+  let routePending = false, closingTo;
+  function setAddress(url, push = false) {
+    if (routePending || closingTo || address() === url) return;
+    history[push ? 'pushState' : 'replaceState'](null, '', url);
+  }
+  function listURL() {
+    const fields = view === 'renewal-history' ? historyFilter
+      : view === 'email-log' ? { type: emailFilter.type, status: emailFilter.status, page: emailFilter.page }
+      : { status, plan, page: page + 1 };
+    return adminReturnURL('/admin/' + view + '?' + new URLSearchParams(fields));
+  }
+  function syncFilters(push = false) {
+    if (byId('adm-dialog')?.open) return;
+    setAddress(listURL(), push);
+    // The toolbar stays mounted as the filtered table is redrawn.
+    const create = root.querySelector('a[data-action=create]');
+    if (create) create.href = editorURL('create');
+  }
+  function editorURL(action, row) {
+    const list = listURL();
+    const field = action === 'subscription' ? 'subscription=' + encodeURIComponent(row.tenant)
+      : action === 'edit-plan' ? 'edit=' + encodeURIComponent(row.id)
+      : action === 'create' || action === 'add-plan' ? 'new=1' : '';
+    return field ? list + (list.includes('?') ? '&' : '?') + field : null;
+  }
+  function closeEditorRoute(dialog) {
+    if (!dialog.dataset.route || routePending) return;
+    delete dialog.dataset.route;
+    document.title = root.querySelector('.adm-title h1').textContent + ' · ' + t('brand');
+    // Closing a dialog entered from this list should consume its history
+    // entry. A bookmarked editor has no in-app parent to navigate back to.
+    const previous = history.state?.adminFrom;
+    const list = listURL();
+    if (previous === list || (previous === '/admin' && list === '/admin/farms')) {
+      closingTo = previous;
+      history.back();
+    } else setAddress(list);
+  }
+  function restoreAddress() {
+    const url = adminReturnURL(address()) || '/admin';
+    setAddress(url);
+    const [path, search] = url.split('?');
+    const params = new URLSearchParams(search);
+    const value = (key) => params.get(key) || '';
+    view = path.split('/')[2] || 'farms';
+    page = Number(value('page') || 1) - 1;
+    if (view === 'farms') {
+      query = '';
+      status = value('status');
+      plan = value('plan');
+    } else if (view === 'renewal-history') {
+      for (const key of historyFields) historyFilter[key] = value(key);
+      historyFilter.page = page + 1;
+    } else if (view === 'email-log') {
+      Object.assign(emailFilter, { type: value('type'), status: value('status'), recipient: '', page: page + 1 });
+    }
+    const rendered = dashboard();
+    if (params.has('new')) modal(view === 'plans' ? 'add-plan' : 'create', undefined, true);
+    if (params.has('subscription') || params.has('edit')) {
+      const edit = params.has('edit');
+      const record = edit ? data.plans.find((item) => item.id === value('edit'))
+        : data.tenants.find((item) => item.tenant === value('subscription'));
+      if (record) modal(edit ? 'edit-plan' : 'subscription', record, true);
+      else syncFilters();
+    }
+    return rendered;
+  }
+  function sessionEnded(loggedOut = false) {
     if (redirecting) return;
     redirecting = true;
     clearTimeout(noticeTimer);
@@ -621,9 +697,11 @@
     stopRenewals();
     admin = data = null;
     root.replaceChildren();
-    window.location.replace('/login');
+    const next = !loggedOut && adminReturnURL(address());
+    window.location.replace(next && next !== '/admin' ? '/login?next=' + encodeURIComponent(next) : '/login');
   }
   function renderSetup() {
+    document.title = t('setup') + ' · ' + t('brand');
     root.innerHTML = `
       <main class="adm-auth">
         <section class="adm-hero">
@@ -726,7 +804,7 @@
       <div lang="${code}">${planFeatures(features.slice(0, 4))}</div>
       ${more}
       <div class="actions">
-        ${btn('edit-plan', 'editPlan', 'edit', 'small')}
+        ${editorLink('edit-plan', 'editPlan', 'edit', 'small', item)}
         ${btn('plan-status', item.active ? 'disablePlan' : 'enablePlan', item.active ? 'pause' : 'check', item.active ? 'small danger' : 'small primary')}
       </div>
     </article>`;
@@ -920,13 +998,14 @@
       smtp: 'smtpTitle',
       'email-log': 'emailLogTitle',
     }[view];
+    document.title = t(title) + ' · ' + t('brand');
     root.innerHTML = `
       <header class="adm-header"><div class="adm-wrap">
         ${brand()}
         <nav aria-label="${t('console')}">${Object.entries(tabs)
           .map(
             ([key, ico]) =>
-              `<button type="button" data-action="${key}" ${view === key ? 'aria-current="page"' : ''}>${icon(ico)}${t(key)}</button>`,
+              `<a href="/admin/${key}" data-action="${key}" ${view === key ? 'aria-current="page"' : ''}>${icon(ico)}${t(key)}</a>`,
           )
           .join('')}</nav>
         <div class="adm-tools">${langPicker()}<span class="adm-user" dir="ltr">${escape(admin.username)}</span>${iconBtn('password', 'changePassword', 'lock')}${iconBtn('logout', 'logout', 'logout')}</div>
@@ -935,7 +1014,7 @@
         <div id="admin-${view}">
         <div class="adm-row adm-title">
           <div><h1>${t(title)}</h1><p><span id="adm-today">${date(data.today)}</span> · ${t('riyadh')}</p></div>
-          <div class="actions">${btn('refresh', 'refresh', 'refresh')}${view === 'farms' ? btn('create', 'create', 'plus', 'primary') : view === 'renewal-history' ? historyExportButtons() : view === 'plans' ? btn('add-plan', 'addPlan', 'plus', 'primary') : ''}</div>
+          <div class="actions">${btn('refresh', 'refresh', 'refresh')}${view === 'farms' ? editorLink('create', 'create', 'plus', 'primary') : view === 'renewal-history' ? historyExportButtons() : view === 'plans' ? editorLink('add-plan', 'addPlan', 'plus', 'primary') : ''}</div>
         </div>
         ${
           view === 'renewal-history'
@@ -1118,8 +1197,8 @@
   function tenantCells(row) {
     const requested = pending(row) && requestedPlanLabel(row.renewal);
     const manage = pending(row)
-      ? btn('subscription', 'review', 'refresh', 'small adm-review')
-      : btn('subscription', 'subscription', 'date', 'small');
+      ? editorLink('subscription', 'review', 'refresh', 'small adm-review', row)
+      : editorLink('subscription', 'subscription', 'date', 'small', row);
     return [
       farmLabel(row),
       `<span dir="auto">${escape(row.ownerName) || '—'}</span><small class="mono">${escape(row.ownerUsername)}</small>`,
@@ -1241,7 +1320,10 @@
     try {
       const result = await api(view + '?' + params, undefined, signal);
       if (signal.aborted || !target.isConnected) return;
-      filter.page = result.page;
+      if (filter.page !== result.page) {
+        filter.page = result.page;
+        syncFilters();
+      }
       if (email) emailRows = result.rows;
       if (!result.rows.length) {
         const empty = email
@@ -1298,15 +1380,11 @@
       return;
     }
     const activity = view === 'activity';
-    const term = query.trim().toLowerCase();
     const list = activity
       ? data.activity
       : data.tenants.filter(
           (row) =>
-            (!term ||
-              [row.tenant, row.farmName, row.ownerUsername, row.ownerName].some((text) =>
-                text?.toLowerCase().includes(term),
-              )) &&
+            matchesSearch(query, row.tenant, row.farmName, row.ownerUsername, row.ownerName) &&
             (!plan || row.plan === plan) &&
             match(row, status),
         );
@@ -1317,6 +1395,11 @@
         filter.setAttribute('aria-pressed', filter.dataset.filter === (status || 'total'));
       root.querySelector('[data-action=clear]').hidden = !(query || status || plan);
     }
+    const last = Math.max(0, Math.ceil(list.length / size) - 1);
+    if (page > last) {
+      page = last;
+      syncFilters();
+    }
     if (!list.length) {
       target.innerHTML = `<div class="adm-empty">${icon(activity ? 'activity' : 'farm')}<p>${t(activity ? 'noActivity' : data.tenants.length ? 'noMatch' : 'empty')}</p></div>`;
       return;
@@ -1324,7 +1407,6 @@
     const heads = activity
       ? ['time', 'farm', 'action', 'actor', 'status', 'plan', 'start', 'end']
       : ['farm', 'owner', 'users', 'status', 'subscription', 'end', 'actions'];
-    page = Math.max(0, Math.min(page, Math.ceil(list.length / size) - 1));
     const from = page * size,
       to = Math.min(list.length, from + size);
     renderTable(heads, list.slice(from, to), activity ? logCells : tenantCells, from, list.length, size);
@@ -1394,10 +1476,10 @@
   }
   // Keep the terms visible when this editor opened. Live updates refresh the
   // catalog behind it without silently changing which version gets submitted.
-  function planChoices(form, renewing = false) {
+  function planChoices(form, renewing = false, preferred) {
     const row = form.record;
     const request = renewing && pending(row) ? row.renewal : null;
-    const selected = request?.plan || row?.plan || 'trial';
+    const selected = preferred || request?.plan || row?.plan || 'trial';
     let items = form.catalog?.filter((item) => item.active);
     const snapshot = request?.package;
     if (snapshot) items = [snapshot, ...items.filter((item) => item.id !== snapshot.id)];
@@ -1407,12 +1489,9 @@
     select.value = selected;
     if (!select.value) {
       const missing = document.createElement('option');
-      missing.value = renewing ? '' : selected;
-      missing.textContent = renewing
-        ? t('planChoose')
-        : row.package
-          ? localizedPlan(row.package).name
-          : t(selected);
+      const existing = !renewing && row?.plan === selected && row.start === form.elements.start.value;
+      missing.value = existing ? selected : '';
+      missing.textContent = existing ? (row.package ? localizedPlan(row.package).name : t(selected)) : t('planChoose');
       missing.disabled = true;
       select.add(missing, 0);
       select.selectedIndex = 0;
@@ -1423,7 +1502,8 @@
     const item = form.choices?.find((entry) => entry.id === plan.value);
     const renewing = form.dataset.renew === 'yes';
     const missing = plan.selectedOptions[0]?.disabled;
-    const dated = plan.value !== 'unlimited';
+    const cleared = !plan.value && !missing;
+    const dated = !cleared && plan.value !== 'unlimited';
     const selected = form.querySelector('.plan-selected');
     const row = form.record;
     const original = !renewing && row?.plan === plan.value && row.start === start.value;
@@ -1441,6 +1521,12 @@
     if (dated) plan.setAttribute('aria-describedby', 'adm-plan-help');
     else plan.removeAttribute('aria-describedby');
     if (!form.record) form.querySelector('[data-trial]').hidden = plan.value !== 'trial';
+    // Keep renewal mode and the requested terms until another plan is chosen.
+    if (cleared) {
+      end.value = '';
+      form.querySelector('[data-block]').hidden = true;
+      return;
+    }
     if (dated && source === 'plan' && !start.value) start.value = data.today;
     if (!dated && form.dataset.renew === 'yes') {
       delete form.dataset.renew;
@@ -1499,8 +1585,32 @@
       </div>
     </div>`;
   }
-  function modal(action, row) {
-    const dialog = byId('adm-dialog');
+  installRecordLinks(root, ({ id, value }) => {
+    if (!admin || !data || !value) return;
+    if (id === 'tenant-plan' || id === 'adm-plan') {
+      const item = data.plans?.find((entry) => entry.id === value);
+      if (item) return {
+        label: t('editPlan') + ' · ' + localizedPlan(item).name,
+        open: () => run(() => modal('edit-plan', item)),
+      };
+    }
+    if (id === 'renewal-tenant') {
+      const row = data.tenants.find((entry) => entry.tenant === value);
+      if (row) return {
+        label: t('manage') + ' · ' + row.farmName,
+        open: () => run(() => modal('subscription', row)),
+      };
+    }
+  });
+  function modal(action, row, restoring = false) {
+    let dialog = byId('adm-dialog');
+    if (action === 'edit-plan' && dialog.open) {
+      // Keep the farm draft, including passwords and pending renewal terms, in its own form.
+      dialog = dialog.appendChild(document.createElement('dialog'));
+      dialog.id = 'adm-linked-plan';
+      dialog.className = 'dialog';
+      dialog.setAttribute('aria-labelledby', dialog.id + '-heading');
+    }
     let title, content;
     if (action === 'add-plan' || action === 'edit-plan') {
       title = row ? 'editPlan' : 'addPlan';
@@ -1593,7 +1703,7 @@
         ${footer('cancel', 'danger')}
       </form>`;
     }
-    dialog.innerHTML = `<div class="dialog-head"><h2 id="adm-dialog-heading">${t(title)}</h2>
+    dialog.innerHTML = `<div class="dialog-head"><h2 id="${dialog.id}-heading">${t(title)}</h2>
       ${iconBtn('close', 'close', 'close')}</div>
       <div class="dialog-body">
         ${row?.tenant ? `<div class="adm-record"><div>${farmLabel(row)}${row.package ? `<small>${planLabel(row)} · ${planTerms(row.package)}</small>` : ''}</div>${farmStatus(row)}${subLabel(row)}</div>` : ''}
@@ -1610,8 +1720,26 @@
     }
     dialog.showModal();
     dialog.scrollTop = 0;
+    // Nested plan pickers keep the parent form (including any unsaved
+    // values) mounted. Only the top-level editor is a shareable address.
+    if (dialog.id === 'adm-dialog') {
+      const url = editorURL(action, row);
+      if (url) {
+        dialog.dataset.route = url;
+        if (restoring) setAddress(url);
+        else history.pushState({ adminFrom: address() }, '', url);
+        document.title = t(title) + ' · ' + t('brand');
+      }
+    }
   }
   function closeDialog() {
+    const linked = byId('adm-linked-plan');
+    if (linked) {
+      linked.close();
+      linked.remove();
+      if (linked.dataset.stale) return api('tenants').then(refreshList);
+      return;
+    }
     const dialog = byId('adm-dialog');
     for (const action of ['cancel', 'decline']) {
       const confirm = byId(action + '-form');
@@ -1623,14 +1751,16 @@
       }
     }
     dialog.close();
+    closeEditorRoute(dialog);
     dialog.replaceChildren();
     if (dialog.dataset.stale) {
       delete dialog.dataset.stale;
       return reload();
     }
   }
-  async function reload(preserveSmtp = false) {
+  async function reload(preserveSmtp = false, restore = false) {
     data = await api('tenants');
+    if (restore) return restoreAddress();
     // Capture raw input only when replacing the DOM. This keeps edits made
     // while switching languages, including an empty or partially edited port.
     const form = preserveSmtp && byId('smtp-form');
@@ -1644,7 +1774,7 @@
   // Refresh only the figures and list. Search input, selectors and any open
   // dialog keep their DOM nodes, focus, and the version the edit started with.
   function refreshList(next) {
-    const focused = document.activeElement?.closest('#adm-results button');
+    const focused = document.activeElement?.closest('#adm-results [data-action]');
     const tenant = focused?.closest('tr')?.dataset.tenant;
     const packageId = focused?.closest('[data-plan-id]')?.dataset.planId;
     const previous = data;
@@ -1678,7 +1808,7 @@
           ? `[data-plan-id="${CSS.escape(packageId)}"] `
           : '';
       const target = byId('adm-results').querySelector(
-        `${scope}button[data-action="${focused.dataset.action}"]:enabled`,
+        `${scope}[data-action="${focused.dataset.action}"]:not(:disabled)`,
       );
       (target ?? byId('tenant-search') ?? root.querySelector('[data-action=refresh]')).focus({
         preventScroll: true,
@@ -1780,7 +1910,7 @@
     if (restore && admin && state.admin?.username === admin.username && byId('adm-dialog')?.open) return;
     admin = state.admin;
     localize(admin?.language);
-    if (admin) return reload();
+    if (admin) return reload(false, true);
     if (state.setup) return renderSetup();
     sessionEnded();
   }
@@ -1810,8 +1940,18 @@
           : await api('plans', { ...current, ...planValues(form) });
       if (!form.isConnected) return;
       closeDialog();
-      data.plans = row ? data.plans.map((item) => (item.id === row.id ? saved : item)) : [...data.plans, saved];
-      renderList();
+      const replace = (items) => items.map((item) => (item.id === saved.id ? saved : item));
+      const parent = byId('adm-plan')?.form;
+      if (parent) {
+        // Update just the edited plan. planChoices keeps a pending request's
+        // snapshot, and dateFields retains the current subscription's terms.
+        const renewing = parent.dataset.renew === 'yes';
+        parent.catalog = replace(parent.catalog);
+        planChoices(parent, renewing, saved.id);
+        dateFields(parent, renewing ? 'renew' : 'start');
+        parent.elements.plan.focus();
+      }
+      refreshList({ ...data, plans: row ? replace(data.plans) : [...data.plans, saved] });
       byId('adm-results')
         .querySelector(`[data-plan-id="${CSS.escape(saved.id)}"] [data-action="edit-plan"]`)
         ?.focus();
@@ -1837,7 +1977,7 @@
       admin = (await api('setup', raw)).admin;
       localize(admin.language);
       root.innerHTML = `<div class="loading">${t('loading')}</div>`;
-      return reload();
+      return reload(false, true);
     }
     if (form.elements.plan) {
       raw.plan = form.elements.plan.value;
@@ -1888,6 +2028,7 @@
       }
     }
     byId('adm-dialog').close();
+    closeEditorRoute(byId('adm-dialog'));
     // A successful write must never be sent twice when the subsequent GET fails.
     root.innerHTML = `<div class="loading">${t('loading')}</div>`;
     await reload();
@@ -1908,7 +2049,7 @@
         sessionEnded();
       } else if (form?.isConnected) {
         if (err.status === 409 && (form.record || form.id === 'tenant-form')) {
-          byId('adm-dialog').dataset.stale = 'yes';
+          form.closest('dialog').dataset.stale = 'yes';
           form.dataset.stale = 'yes';
           form.querySelector('.form-error').textContent = t('stale');
         } else form.querySelector('.form-error').textContent = err.message;
@@ -1924,6 +2065,10 @@
         renewalFeed ??= watchRenewals();
         renewalFeed.sync();
       } else stopRenewals();
+      if (routePending) {
+        routePending = false;
+        if (admin && data && !redirecting) run(restoreAddress);
+      }
     }
   }
   root.addEventListener('submit', (e) => {
@@ -1940,7 +2085,11 @@
     true,
   );
   root.addEventListener('click', (e) => {
-    const button = e.target.closest('button[data-action]');
+    const button = e.target.closest('button[data-action], a[data-action]');
+    if (button?.tagName === 'A') {
+      if (e.defaultPrevented || e.button || e.ctrlKey || e.shiftKey || e.altKey || e.metaKey) return;
+      e.preventDefault();
+    }
     if (!button || busy) return;
     const action = button.dataset.action;
     if (action === 'renewal-xlsx' || action === 'renewal-pdf') return exportHistory(action);
@@ -1957,7 +2106,7 @@
           return;
         case 'logout':
           await api('logout', {});
-          return sessionEnded();
+          return sessionEnded(true);
         case 'activity':
         case 'plans':
         case 'smtp':
@@ -1965,14 +2114,14 @@
         case 'renewal-history':
         case 'farms':
           if (view === 'smtp' && action === 'smtp') return;
-          view = action;
-          page = 0;
-          return dashboard();
+          setAddress(button.getAttribute('href'), true);
+          return restoreAddress();
         case 'prev':
         case 'next':
           if (view === 'renewal-history') historyFilter.page += action === 'prev' ? -1 : 1;
           else if (view === 'email-log') emailFilter.page += action === 'prev' ? -1 : 1;
           else page += action === 'prev' ? -1 : 1;
+          syncFilters(true);
           renderList();
           byId('adm-results').scrollIntoView({ block: 'start' });
           return;
@@ -1980,22 +2129,26 @@
           status =
             button.dataset.filter === 'total' || button.dataset.filter === status ? '' : button.dataset.filter;
           page = 0;
+          syncFilters();
           return renderList();
         case 'clear':
           if (view === 'email-log') {
             for (const key of ['recipient', 'type', 'status']) emailFilter[key] = byId('email-' + key).value = '';
             emailFilter.page = 1;
+            syncFilters();
             loadHistory();
             return byId('email-recipient').focus();
           }
           if (view === 'renewal-history') {
             for (const key of historyFields) historyFilter[key] = byId('renewal-' + key).value = '';
             historyFilter.page = 1;
+            syncFilters();
             loadHistory();
             return byId('renewal-tenant').focus();
           }
           query = status = plan = '';
           page = 0;
+          syncFilters();
           dashboard();
           return byId('tenant-search').focus();
         case 'resend-email': {
@@ -2049,6 +2202,7 @@
     if (e.target.id === 'email-recipient') {
       emailFilter.recipient = e.target.value;
       emailFilter.page = 1;
+      syncFilters();
       historyRequest?.abort();
       clearTimeout(emailSearchTimer);
       emailSearchTimer = setTimeout(loadHistory, 300);
@@ -2062,6 +2216,7 @@
     if (e.target.id === 'tenant-search') {
       query = e.target.value;
       page = 0;
+      syncFilters();
       renderList();
     }
   });
@@ -2076,6 +2231,7 @@
       emailFilter.type = byId('email-type').value;
       emailFilter.status = byId('email-status').value;
       emailFilter.page = 1;
+      syncFilters();
       return loadHistory();
     }
     if (field.form?.id === 'smtp-form') {
@@ -2088,15 +2244,24 @@
     if (field.closest('.renewal-filters')) {
       for (const key of historyFields) historyFilter[key] = byId('renewal-' + key).value;
       historyFilter.page = 1;
+      syncFilters();
       return loadHistory();
     }
     if (field.id === 'tenant-status' || field.id === 'tenant-plan') {
       status = byId('tenant-status').value;
       plan = byId('tenant-plan').value;
       page = 0;
+      syncFilters();
       renderList();
     }
     if (field.form && ['plan', 'start', 'end'].includes(field.name)) dateFields(field.form, field.name);
+  });
+  window.addEventListener('popstate', () => {
+    const alreadyClosed = closingTo === address();
+    closingTo = undefined;
+    if (alreadyClosed || !admin || redirecting) return;
+    if (busy) routePending = true;
+    else run(restoreAddress);
   });
   window.addEventListener('pagehide', () => {
     clearTimeout(emailSearchTimer);

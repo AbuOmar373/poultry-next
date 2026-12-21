@@ -1,4 +1,5 @@
-import { availableConversions, scaledFactor } from './conversion-factors.js';
+import { availableConversions, conversionRule, scaledFactor } from './conversion-factors.js';
+import { formulaBetween, formulaText, requiresFormula } from './conversion-formulas.js';
 import { findUnit } from './units.js';
 
 const columns = ['code', 'name', 'group', 'unit'];
@@ -19,7 +20,13 @@ function unitHeadings(pairs, tr) {
   return fields;
 }
 
-export function itemUnitSheet(items, tr) {
+function itemFormula(data, item, unit) {
+  const stock = findUnit(data, item.unit, item.unitCode);
+  const alt = findUnit(data, unit);
+  return formulaBetween(alt, stock) ?? (alt && stock && conversionRule(data, alt.code, stock.code)?.formula);
+}
+
+export function itemUnitSheet(items, tr, data = {}) {
   const pairs = items.reduce((max, item) => Math.max(max, item.uoms?.length ?? 0), 0);
   return {
     headings: unitHeadings(pairs, tr),
@@ -27,7 +34,11 @@ export function itemUnitSheet(items, tr) {
       const values = [item.purchaseUom || item.unit, item.salesUom || item.unit, item.wholeUnit ? 1 : 0];
       for (let i = 0; i < pairs; i++) {
         const row = item.uoms?.[i];
-        values.push(row?.unit ?? '', row?.factor ?? '');
+        // A formula column stays blank so the importing farm resolves its
+        // own equation, including rows saved before formulas were supported.
+        const formula = row && (row.formula || formulaBetween(findUnit(data, row.unit),
+          findUnit(data, item.unit, item.unitCode)));
+        values.push(row?.unit ?? '', formula ? '' : row?.factor ?? '');
       }
       return values;
     },
@@ -50,33 +61,35 @@ function unitKey(name) {
 function importUnits(fields, group, number, tr, data) {
   const [, , , stock, purchase, sales, whole] = fields;
   const invalid = () => Error(tr('راجع وحدات القياس ومعاملات التحويل في الصف {number}.', { number }));
-  const stockCode = findUnit(data, stock)?.code;
+  const base = findUnit(data, stock);
   const keyOf = (name) => findUnit(data, name)?.code ?? unitKey(name);
   if ((whole !== '0' && whole !== '1') || (group === 'feed' && keyOf(stock) !== 'kg')) throw invalid();
   const units = new Map([[keyOf(stock), '']]);
   let conversions;
-  function globalFactor(name) {
+  function globalConversion(name) {
     const code = findUnit(data, name)?.code;
-    if (!stockCode || !code) return;
-    conversions ??= new Map(availableConversions(data, stockCode).map((row) => [row.code, row.factor]));
+    if (!base || !code) return;
+    conversions ??= new Map(availableConversions(data, base.code).map((row) => [row.code, row]));
     return conversions.get(code);
   }
   const uoms = [];
   for (let i = pairStart; i < fields.length; i += 2) {
     const unit = fields[i];
-    const factor = (fields[i + 1] || globalFactor(unit) || '').replace(/^\./, '0.');
-    if (!unit && !factor) continue;
-    if (
-      !unit || unit.length > 30 || units.has(keyOf(unit)) ||
-      findUnit(data, unit)?.enabled === false || !scaledFactor(factor)
-    )
-      throw invalid();
+    if (!unit && !fields[i + 1]) continue;
+    const alt = findUnit(data, unit);
+    if (!unit || unit.length > 30 || units.has(keyOf(unit)) || alt?.enabled === false) throw invalid();
+    const conversion = fields[i + 1] ? undefined : globalConversion(unit);
+    const factor = (fields[i + 1] || conversion?.factor || '').replace(/^\./, '0.');
+    if (requiresFormula(alt?.standardCode ?? alt?.code, base?.standardCode ?? base?.code)) {
+      if (factor) throw Error(tr('اترك معامل التحويل فارغًا في الصف {number} لاستخدام المعادلة التلقائية.', { number }));
+      if (!conversion?.formula) throw invalid();
+    } else if (!conversion?.formula && !scaledFactor(factor)) throw invalid();
     units.set(keyOf(unit), unit);
     uoms.push({ unit, factor });
   }
   const resolve = (name) => {
     if (!name) return '';
-    const unit = units.get(keyOf(name)) ?? (globalFactor(name) ? findUnit(data, name).name : undefined);
+    const unit = units.get(keyOf(name)) ?? (globalConversion(name) ? findUnit(data, name).name : undefined);
     if (unit === undefined) throw invalid();
     return unit;
   };
@@ -157,7 +170,7 @@ export function openItemImport({ dialog, tr, E, btn, groups, data, csv, save, re
         <label for="item-import-text">${tr('أو الصق صفوف الجدول')} · ${labels.join(' · ')}</label>
         <textarea id="item-import-text" dir="ltr" rows="5" placeholder="${E(template.sample.join('\t'))}"></textarea>
         <small>${tr('لإضافة وحدات أخرى، اتبع القالب. اترك وحدة الشراء أو البيع فارغة لاستخدام وحدة المخزون. أدخل 1 للكميات الصحيحة فقط أو 0 للسماح بالكسور.')}</small>
-        <small>${tr('اترك معامل التحويل فارغًا لاستخدام المعامل العام إن وُجد.')}</small>
+        <small>${tr('اترك معامل التحويل فارغًا لاستخدام المعامل العام إن وُجد.')} ${tr('لا تُدخل معاملًا لدرجات الحرارة أو للتحويل بين التردد والطول الموجي.')}</small>
         <small>${Object.entries(groups)
           .map(([key, label]) => `${E(label)} (${key})`)
           .join(' · ')}</small>
@@ -200,8 +213,9 @@ export function openItemImport({ dialog, tr, E, btn, groups, data, csv, save, re
         tr('مشتريات') + ' · ' + E(item.purchaseUom || item.unit),
         tr('مبيعات') + ' · ' + E(item.salesUom || item.unit),
         ...(item.wholeUnit ? [tr('كميات صحيحة فقط بوحدة المخزون')] : []),
-        ...(item.uoms ?? []).map(({ unit, factor }) =>
-          `1 <bdi>${E(unit)}</bdi> = <bdi>${E(factor)}</bdi> <bdi>${E(item.unit)}</bdi>`),
+        ...(item.uoms ?? []).map(({ unit, factor }) => factor
+          ? `1 <bdi>${E(unit)}</bdi> = <bdi>${E(factor)}</bdi> <bdi>${E(item.unit)}</bdi>`
+          : `<bdi>${E(unit)}</bdi> · <bdi dir="ltr">${E(formulaText(itemFormula(data, item, unit)))}</bdi>`),
       ].join('<br>');
       preview.innerHTML = `<table><thead><tr>${headers.map((s) => `<th>${E(s)}</th>`).join('')}</tr></thead>
         <tbody>${example.map(({ value }) => `<tr>

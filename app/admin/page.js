@@ -13,7 +13,7 @@ export default async function AdminPage() {
         <main className="loading">{loading}</main>
       </div>
       <noscript>{noscript}</noscript>
-      <Script src="/admin.js" strategy="afterInteractive" />
+      <Script src="/admin.js" type="module" strategy="afterInteractive" />
     </>
   );
 }

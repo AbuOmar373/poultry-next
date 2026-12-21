@@ -1,6 +1,9 @@
 import { itemGroupCode } from './item-groups.js';
+import { syncWorkspaceLinks, workspaceURL } from './farm-routes.js';
+import { matchesSearch } from './search-text.js';
 import { findUnit, itemUsesUnit, unitURL } from './units.js';
-import { availableConversions, maxConversionFactor, scaledFactor } from './conversion-factors.js';
+import { availableConversions, formulaText, maxConversionFactor, requiresFormula, scaledFactor } from './conversion-factors.js';
+import { isExact } from './conversion-ratios.js';
 
 // The list and the editor share the farm session, translations and master-data endpoint.
 export const isItemsPath = () => /^\/items\/?$/.test(location.pathname);
@@ -113,15 +116,14 @@ export function createItemDesk({
       item.uoms?.some((row) => inCategory(row.unit));
   }
   function matches(item) {
-    const includes = (value, query) => value.toLowerCase().includes(query.trim().toLowerCase());
     return (
       (filters.status === 'all' || Boolean(item.disabled) === (filters.status === '1')) &&
       (!filters.group || groups.contains(filters.group, itemGroupCode(item))) &&
       matchesUnit(item) &&
       (!filters.variants || item.hasVariants) &&
       (!filters.variantOf || item.variantOf === filters.variantOf) &&
-      (includes(item.code, filters.code) || includes(item.barcode ?? '', filters.code)) &&
-      includes(item.name, filters.name)
+      matchesSearch(filters.code, item.code, item.barcode) &&
+      matchesSearch(filters.name, item.name)
     );
   }
   function filteredItems() {
@@ -192,10 +194,11 @@ export function createItemDesk({
       <header class="item-heading">
         <h1>${tr('الأصناف')}</h1>
         <div class="actions">
-          <button type="button" class="btn item-groups-link" data-action="nav" data-value="item-groups"
-            aria-label="${tr('مجموعات الأصناف')}" title="${tr('مجموعات الأصناف')}">${I('tree')}<span>${tr('مجموعات الأصناف')}</span></button>
-          <button type="button" class="btn item-units-link" data-action="nav" data-value="units"
-            aria-label="${tr('وحدات القياس')}" title="${tr('وحدات القياس')}">${I('ruler')}<span>${tr('وحدات القياس')}</span></button>
+          <a href="/item-groups" class="btn item-groups-link" data-action="nav" data-value="item-groups"
+            aria-label="${tr('مجموعات الأصناف')}" title="${tr('مجموعات الأصناف')}">${I('tree')}<span>${tr('مجموعات الأصناف')}</span></a>
+          <a href="/units" class="btn item-units-link" data-action="nav" data-value="units"
+            aria-label="${tr('وحدات القياس')}" title="${tr('وحدات القياس')}">${I('ruler')}<span>${tr('وحدات القياس')}</span></a>
+          ${btn(tr('حاسبة التحويل'), 'unit-calculator', '', '', 'calculator')}
           ${iconButton('item-reload', 'refresh', tr('تحديث القائمة'))}
           ${iconButton('item-export', 'download', tr('تصدير CSV'))}
           <div class="item-add">
@@ -215,7 +218,7 @@ export function createItemDesk({
           ['', tr('فئة وحدة القياس')], ...(farm().unitCategories ?? []).map((c) => [c.code, c.name]),
         ])}
         ${select('unit', tr('وحدة القياس'), unitOptions())}
-        ${templates().length ? select('variantOf', tr('متغيّر من'), [['', tr('متغيّر من')], ...templateOptions(templates())]) : ''}
+        ${select('variantOf', tr('متغيّر من'), [['', tr('متغيّر من')], ...templateOptions(templates())])}
         <label class="item-check"><input type="checkbox" data-filter="variants" ${filters.variants ? 'checked' : ''}>${tr('يحتوي على متغيرات')}</label>
         ${select('status', tr('الحالة'), [
           ['0', tr('نشط')],
@@ -302,6 +305,7 @@ export function createItemDesk({
     const box = byId('item-results');
     const { scrollTop, scrollLeft } = box.querySelector('.item-table');
     box.innerHTML = results();
+    syncWorkspaceLinks(box);
     const next = box.querySelector('.item-table');
     if (!clearSelection) next.scrollTo(scrollLeft, scrollTop);
     const check = byId('item-select-all');
@@ -313,7 +317,11 @@ export function createItemDesk({
       <span>${label}${help ? `<small>${help}</small>` : ''}</span></label>`;
   }
 
-  function basicFields(item, quick = false) {
+  function basicFields(item, quick = false, linked = false) {
+    // A linked stock item can be created over the calculator while another
+    // item is being edited. Its labels and datalist must stay local.
+    const input = (options) => field({ ...options, id: linked ? 'linked-' + options.name : undefined });
+    const stockList = linked ? 'linked-stock-units' : 'stock-units';
     const units = farm().units.filter((u) => u.enabled);
     const defaultUnit = units.find((u) => u.code === 'kg')?.name ?? '';
     const suggestions = (rows) => rows.map((u) =>
@@ -322,45 +330,47 @@ export function createItemDesk({
     const massFirst = (a, b) => Number(b.categoryCode === 'mass') - Number(a.categoryCode === 'mass');
     return `<div class="item-pair">
       <div class="item-stack">
-        ${field({ name: 'code', label: tr('رمز الصنف'), maxLength: 50, value: item.code, readOnly: !!item.code })}
-        ${field({ name: 'name', label: tr('اسم الصنف'), value: item.name, required: false })}
+        ${input({ name: 'code', label: tr('رمز الصنف'), maxLength: 50, value: item.code, readOnly: !!item.code })}
+        ${input({ name: 'name', label: tr('اسم الصنف'), value: item.name, required: false })}
         <div class="item-group-field">
-          ${field({ name: 'group', label: tr('مجموعة الصنف'), options: groups.options(), value: itemGroupCode(item) ?? (isItemsPath() ? filters.group : ''), disabled: item.used })}
+          ${input({ name: 'group', label: tr('مجموعة الصنف'), options: groups.options(), value: itemGroupCode(item) ?? (isItemsPath() ? filters.group : ''), disabled: item.used })}
           ${item.used ? '' : iconButton('group-inline', 'plus', tr('أضف مجموعة أصناف'), isItemsPath() ? filters.group : '')}
         </div>
         <div class="item-group-field">
-          ${field({ name: 'unit', label: tr('وحدة القياس الافتراضية'), value: item.unit ?? defaultUnit, list: 'stock-units', maxLength: 30, readOnly: item.used })}
+          ${input({ name: 'unit', label: tr('وحدة القياس الافتراضية'), value: item.unit ?? defaultUnit, list: stockList, maxLength: 30, readOnly: item.used })}
           ${item.used ? '' : iconButton('unit-inline', 'plus', tr('أضف وحدة قياس'), 'unit')}
         </div>
-        <datalist id="stock-units">${suggestions(units)}</datalist>
+        <datalist id="${stockList}">${suggestions(units)}</datalist>
         ${quick ? '' : `<datalist id="weight-units">${suggestions([...units].sort(massFirst))}</datalist>`}
         ${item.used ? `<p class="caption">${tr('لا يمكن تغيير المجموعة أو الوحدة أو نوع الصنف بعد تسجيل حركة مخزون.')}</p>` : ''}
       </div>
-      <div class="item-stack">
+      ${linked ? '' : `<div class="item-stack">
         ${quick ? '' : check(item, 'disabled', tr('معطل'))}
         ${check(item, 'isStockItem', tr('تتبّع المخزون'), true, tr('تُسجّل حركات هذا الصنف في المخزون. أزل التحديد للخدمات والأصول الثابتة.'))}
         ${check(item, 'isFixedAsset', tr('أصل ثابت'), false, tr('اختره للمعدات والمباني ونحوها. تُسجّل تكلفة الأصل في صفحة الحظائر والأصول.'))}
         <div data-asset-category ${item.isFixedAsset ? '' : 'hidden'}>
           ${field({ name: 'assetCategory', label: tr('نوع الأصل'), options: Object.entries(assetCategories()), value: item.assetCategory })}
         </div>
-      </div>
+      </div>`}
     </div>`;
   }
 
-  function quick() {
+  function quick(target, query = '', template = false) {
+    const linked = !!target;
     dialog(
-      tr('صنف جديد'),
-      '',
-      `<form id="master-form" data-kind="item" class="item-quick">
-      ${basicFields({}, true)}
+      template ? tr('قالب صنف جديد') : tr('صنف جديد'),
+      template ? tr('يُحفظ كقالب لا يقبل حركات مخزون مباشرة.') : '',
+      `<form id="${linked ? 'linked-master-form' : 'master-form'}" data-kind="item" ${template ? 'data-template="yes"' : ''} class="item-quick">
+      ${basicFields({ name: query }, true, linked)}
       <div class="form-error" role="alert"></div>
       <div class="form-foot">
-        ${btn(tr('تعديل النموذج الكامل'), 'item-full')}
+        ${linked ? btn(tr('رجوع'), 'close-dialog') : btn(tr('تعديل النموذج الكامل'), 'item-full')}
         <button class="btn primary" type="submit">${tr('حفظ')}</button>
       </div>
     </form>`,
+      target,
     );
-    const form = quickForm();
+    const form = target?.querySelector('form') ?? quickForm();
     syncFields(form);
     form.elements.code.focus();
   }
@@ -368,12 +378,15 @@ export function createItemDesk({
   function syncFields(form) {
     const inputs = form.elements;
     const locked = form.dataset.used === 'true';
-    inputs.isFixedAsset.disabled = locked || inputs.isStockItem.checked;
-    inputs.isStockItem.disabled = locked || inputs.isFixedAsset.checked;
-    form.querySelector('[data-asset-category]').hidden = !inputs.isFixedAsset.checked;
-    inputs.assetCategory.required = inputs.isFixedAsset.checked;
-    inputs.assetCategory.disabled = !inputs.isFixedAsset.checked;
-    if (inputs.assetCategory.disabled) inputs.assetCategory.setCustomValidity('');
+    // The linked form creates a stock item using the server's defaults.
+    if (inputs.isFixedAsset) {
+      inputs.isFixedAsset.disabled = locked || inputs.isStockItem.checked;
+      inputs.isStockItem.disabled = locked || inputs.isFixedAsset.checked;
+      form.querySelector('[data-asset-category]').hidden = !inputs.isFixedAsset.checked;
+      inputs.assetCategory.required = inputs.isFixedAsset.checked;
+      inputs.assetCategory.disabled = !inputs.isFixedAsset.checked;
+      if (inputs.assetCategory.disabled) inputs.assetCategory.setCustomValidity('');
+    }
     const feed = groups.get(inputs.group.value)?.stockGroup === 'feed';
     inputs.unit.readOnly = locked || feed;
     const addUnit = form.querySelector('[data-action=unit-inline][data-value=unit]');
@@ -390,8 +403,11 @@ export function createItemDesk({
   function conversionRow(row = {}) {
     return `<div class="item-uom-row">
       <div class="item-group-field">
-        <input aria-label="${tr('وحدة القياس')}" type="text" dir="auto" maxlength="30" list="stock-units"
-          name="altUnit" value="${E(row.unit)}" required>
+        <span class="choice-entry">
+          <input aria-label="${tr('وحدة القياس')}" type="text" dir="auto" maxlength="30" list="stock-units"
+            name="altUnit" value="${E(row.unit)}" required>
+          <button type="button" data-choice-list aria-label="${tr('البحث في القائمة')}">${I('search')}</button>
+        </span>
         ${iconButton('unit-inline', 'plus', tr('أضف وحدة قياس'), 'altUnit')}
       </div>
       <input aria-label="${tr('معامل التحويل')}" aria-describedby="item-factor-hint" type="number" name="factor" value="${E(row.factor)}"
@@ -406,7 +422,8 @@ export function createItemDesk({
       <p class="caption">${tr('أدخل عدد الوحدات الأساسية في كل وحدة إضافية. إذا كان الصندوق يضم 12 قطعة، فمعامل التحويل 12.')}</p>
       <div class="actions">
         <a id="item-conversion-link" class="btn small" href="/unit-conversions" target="_blank" rel="noopener">${tr('معاملات التحويل')}</a>
-        <span id="item-factor-hint" class="caption">${tr('عند اختيار وحدة إضافية، يُقترح معامل التحويل العام إن وُجد. يمكنك تعديله لهذا الصنف.')}</span>
+        ${btn(tr('حاسبة التحويل'), 'unit-calculator', '', 'small', 'calculator')}
+        <span id="item-factor-hint" class="caption"></span>
       </div>
       <div class="actions">
         <span class="caption">${tr('أمثلة قابلة للتعديل')}</span>
@@ -481,7 +498,7 @@ export function createItemDesk({
               false,
               tr('يُحفظ كقالب لا يقبل حركات مخزون مباشرة.'),
             ),
-            parents.length ? input('variantOf', tr('متغيّر من'), { options: templateOptions(parents) }) : '',
+            input('variantOf', tr('متغيّر من'), { options: templateOptions(parents) }),
           ) +
           section(
             '',
@@ -618,7 +635,7 @@ export function createItemDesk({
     const list = !code && !params.has('new');
     if (list || params.has('unitCategory')) readListFilters(params);
     if (list && params.has('unitCategory') && (!filters.unitCategory || (params.has('unit') && !filters.unit)))
-      history.replaceState(null, '', listURL());
+      history.replaceState(null, '', workspaceURL(listURL()));
     if (code) {
       const item = farm().items.find((x) => x.code === code);
       if (item) return editor(item);
@@ -639,10 +656,13 @@ export function createItemDesk({
     byId('item-base-unit').value = stock;
     const original = farm().items.find((x) => x.code === form.dataset.original);
     const baseUnit = findUnit(farm(), stock, stock === original?.unit ? original.unitCode : undefined);
-    byId('item-conversion-link').href = '/unit-conversions' +
-      (baseUnit ? '?unit=' + encodeURIComponent(baseUnit.code) : '');
-    const conversions = new Map(baseUnit ?
-      availableConversions(farm(), baseUnit.code).map(({ code, factor }) => [code, factor]) : []);
+    byId('item-conversion-link').href = workspaceURL('/unit-conversions' +
+      (baseUnit ? '?unit=' + encodeURIComponent(baseUnit.code) : ''));
+    const available = baseUnit ? availableConversions(farm(), baseUnit.code) : [];
+    const conversions = new Map(available.map((row) => [row.code, row]));
+    byId('item-factor-hint').textContent = available.some((row) => row.formula)
+      ? tr('تُطبّق معادلات التحويل على الكمية عند تسجيل الحركة ولا تقبل معاملًا ثابتًا.')
+      : tr('عند اختيار وحدة إضافية، يُقترح معامل التحويل العام إن وُجد. يمكنك تعديله لهذا الصنف.');
     const requiredWhole = !!baseUnit?.wholeUnit;
     byId('unit-whole-rule').hidden = !requiredWhole;
     form.elements.wholeUnit.closest('.item-check').hidden = requiredWhole;
@@ -655,6 +675,7 @@ export function createItemDesk({
         labels.some((value) => findUnit(farm(), value)?.enabled === false);
     }
     const seen = new Set([baseUnit?.code ?? unitKey(stock)]);
+    const inactiveRows = new Set();
     const rows = [...byId('item-uoms').children];
     form.querySelector('[data-action=item-add-unit]').disabled = rows.length >= 50;
     for (const row of rows) {
@@ -664,20 +685,47 @@ export function createItemDesk({
       const key = unitKey(label.value);
       const duplicate = key && seen.has(key);
       seen.add(key);
+      label.setCustomValidity(duplicate ? tr('لا يمكن تكرار وحدة القياس.') :
+        label.value && !key ? tr('هذا الحقل مطلوب.') : '');
+      const alt = findUnit(farm(), label.value);
+      const conversion = conversions.get(alt?.code);
+      const saved = stock === original?.unit && original.uoms?.find((entry) => unitKey(entry.unit) === key);
+      const formula = saved?.formula?.startsWith('ratio:') ? saved.formula : conversion?.formula;
+      // Retain the full rule behind the preview for the draft calculator.
+      row.calculatorRule = undefined;
+      const special = requiresFormula(alt?.standardCode ?? alt?.code, baseUnit?.standardCode ?? baseUnit?.code) ||
+        (formula?.startsWith('ratio:') && !saved?.factor);
+      if (alt?.enabled === false || (special && !formula)) inactiveRows.add(row);
+      factor.disabled = special;
+      factor.required = !special;
+      factor.placeholder = special ? tr('معادلة تلقائية') : '';
+      if (special) {
+        // Preserve an inactive saved row when editing other fields. Active
+        // equations always use the movement quantity, never a typed factor.
+        const prior = !formula && saved;
+        factor.value = prior?.factor ?? '';
+        factor.setCustomValidity('');
+        delete factor.dataset.suggested;
+        if (!formula && !prior && !duplicate)
+          label.setCustomValidity(tr('التحويل غير متاح. راجع تفعيل الوحدتين وفئتيهما.'));
+        if (formula && label.validity.valid) row.calculatorRule = { unit: label.value.trim(), formula };
+        output.classList.toggle('bad', !label.validity.valid);
+        if (!label.validity.valid) output.textContent = label.validationMessage;
+        else if (!formula) output.textContent = tr('معطّلة');
+        else output.innerHTML = `<bdi dir="ltr">${E(formulaText(formula))}</bdi>`;
+        continue;
+      }
       // Only track suggestions on the input itself. Saved values, presets and
       // typed overrides never become automatic, even after a language change.
       if (changed === factor) delete factor.dataset.suggested;
       // Restoring an open draft also picks up factors created in the linked tab.
       if ((!changed || changed === label || changed === base || changed === form.elements.group) &&
           (!factor.value || factor.value === factor.dataset.suggested) && !factor.validity.badInput) {
-        const code = findUnit(farm(), label.value)?.code;
-        const suggestion = conversions.get(code);
+        const suggestion = conversion?.factor;
         factor.value = suggestion ?? '';
         if (suggestion) factor.dataset.suggested = suggestion;
         else delete factor.dataset.suggested;
       }
-      label.setCustomValidity(duplicate ? tr('لا يمكن تكرار وحدة القياس.') :
-        label.value && !key ? tr('هذا الحقل مطلوب.') : '');
       const validFactor = scaledFactor(factor.value) !== undefined;
       factor.setCustomValidity(factor.value && !validFactor ?
         tr('أدخل معاملًا أكبر من صفر وحتى مليار، بتسع منازل عشرية كحد أقصى.') : '');
@@ -685,7 +733,13 @@ export function createItemDesk({
         factor.validity.customError ? factor.validationMessage : '';
       output.classList.toggle('bad', Boolean(error));
       if (error || !key || !validFactor || !stock) output.textContent = error || '—';
-      else output.innerHTML = `1 <bdi>${E(label.value.trim())}</bdi> = <bdi>${E(factor.value)}</bdi> <bdi>${E(stock)}</bdi>`;
+      else {
+        const rule = saved?.factor === factor.value ? saved : conversion;
+        row.calculatorRule = { unit: label.value.trim(), factor: factor.value };
+        if (rule?.ratio && rule.factor === factor.value) row.calculatorRule.ratio = rule.ratio;
+        const approx = rule?.ratio && rule.factor === factor.value && !isExact(rule.ratio);
+        output.innerHTML = `1 <bdi>${E(label.value.trim())}</bdi> ${approx ? '≈' : '='} <bdi>${E(factor.value)}</bdi> <bdi>${E(stock)}</bdi>`;
+      }
     }
     const globals = [...conversions.keys()].filter((code) => !seen.has(code)).map((code) => findUnit(farm(), '', code));
     for (const name of unitDefaults) {
@@ -700,7 +754,7 @@ export function createItemDesk({
         const label = row.querySelector('[name=altUnit]');
         const option = new Option(label.value.trim() || '—', label.value.trim());
         option.unitRow = row;
-        const inactive = findUnit(farm(), label.value)?.enabled === false;
+        const inactive = inactiveRows.has(row);
         if (inactive) option.text += ' · ' + tr('معطّلة');
         option.disabled = inactive || !label.validity.valid;
         option.selected = followRow ? previous === row : !!wanted && unitKey(option.value) === wanted;
@@ -720,6 +774,21 @@ export function createItemDesk({
       select.replaceChildren(...options);
       form.querySelector(`[data-action=item-unit-link][data-value=${name}] bdi`).textContent = select.value || stock || '—';
     }
+  }
+
+  function selectNewUnit(control, unit) {
+    const form = control.form;
+    const table = byId('item-uoms');
+    let row = [...table.children].find((entry) =>
+      unitKey(entry.querySelector('[name=altUnit]').value) === unit.code);
+    if (!row && unitKey(form.elements.unit.value) !== unit.code) {
+      table.insertAdjacentHTML('beforeend', conversionRow({ unit: unit.name }));
+      row = table.lastElementChild;
+    }
+    syncUnits(form, { [control.name]: row ? unit.name : '' });
+    markDirty(form);
+    activate('uom', false);
+    (row?.querySelector('[name=factor]') ?? control).focus();
   }
 
   function applyUnitPreset(form, kind) {
@@ -765,8 +834,18 @@ export function createItemDesk({
     const form = itemForm();
     const edited = dirty();
     const defaults = edited && Object.fromEntries(unitDefaults.map((key) => [key, form.elements[key].value]));
+    const before = farm();
+    // Unit inputs store labels. Follow a renamed master by code without
+    // replacing free text or a valid alias the user chose to type.
+    function currentLabel(value) {
+      const old = value && findUnit(before, value);
+      if (!old || findUnit(farm(), value)?.code === old.code) return value;
+      return findUnit(farm(), '', old.code)?.name ?? value;
+    }
     return () => {
       const next = itemForm();
+      const quick = quickForm();
+      if (quick) quick.elements.unit.value = currentLabel(quick.elements.unit.value);
       if (edited && next) {
         next.dataset.modified = form.dataset.modified;
         // Changing the physical base is part of the conversion draft, even
@@ -774,11 +853,17 @@ export function createItemDesk({
         const unit = form.elements.unit;
         if (unit && unit.value !== unit.defaultValue && !next.elements.unit.readOnly)
           next.elements.unit.value = unit.value;
+        for (const key of ['unit', 'weightUom']) {
+          const field = next.elements[key];
+          if (field.value !== field.defaultValue) field.value = currentLabel(field.value);
+        }
+        for (const key of unitDefaults) defaults[key] = currentLabel(defaults[key]);
         const rows = [...form.querySelectorAll('#item-uoms .item-uom-row')];
         byId('item-uoms').innerHTML = rows.map(() => conversionRow()).join('');
         for (const key of ['factor', 'altUnit']) {
           const replacements = next.querySelectorAll('[name=' + key + ']');
           form.querySelectorAll('[name=' + key + ']').forEach((input, i) => {
+            if (key === 'altUnit') input.value = currentLabel(input.value);
             input.setAttribute('aria-label', replacements[i].getAttribute('aria-label'));
             replacements[i].replaceWith(input);
           });
@@ -825,6 +910,7 @@ export function createItemDesk({
     const data = Object.fromEntries(new FormData(form));
     // Disabled controls are still part of the item, including immutable groups.
     data.group = form.elements.group.value;
+    if (form.dataset.template === 'yes') data.hasVariants = true;
     for (const checkbox of form.querySelectorAll('[type=checkbox]')) data[checkbox.name] = checkbox.checked;
     if (form.id === 'item-form') {
       for (const name of unitDefaults) data[name] = form.elements[name].value;
@@ -841,6 +927,23 @@ export function createItemDesk({
       }
     }
     return data;
+  }
+
+  function calculatorPreset() {
+    const form = itemForm();
+    if (!form) return { fromCode: filters.unit, categoryCode: filters.unitCategory,
+      item: selected.size === 1 ? [...selected][0] : '' };
+    const original = form.dataset.original;
+    if (original && !dirty()) return { item: original };
+    const { unit, purchaseUom, salesUom } = form.elements;
+    const saved = farm().items.find((row) => row.code === original);
+    const draft = {
+      code: original || '@draft', name: form.elements.namedItem('name').value || tr('صنف جديد'),
+      unit: unit.value.trim(), unitCode: saved?.unit === unit.value ? saved.unitCode : undefined,
+      purchaseUom: purchaseUom.value, salesUom: salesUom.value,
+      uoms: [...byId('item-uoms').children].map((row) => row.calculatorRule).filter(Boolean),
+    };
+    return { item: draft.code, draft };
   }
 
   function validate(form) {
@@ -874,7 +977,7 @@ export function createItemDesk({
         byId('item-unit').innerHTML = optionList('unit', unitOptions());
       }
       if (['status', 'group', 'unitCategory', 'unit'].includes(el.dataset.filter))
-        history.replaceState(null, '', listURL());
+        history.replaceState(null, '', workspaceURL(listURL()));
       updateResults(true);
     }
     if (el.form?.dataset.kind !== 'item') return;
@@ -966,7 +1069,7 @@ export function createItemDesk({
         if (!rows.length) return toast(tr('لا توجد أصناف للتصدير.'), true);
         const date = today();
         const { itemUnitSheet } = await import('./item-import.js');
-        const units = itemUnitSheet(rows, tr);
+        const units = itemUnitSheet(rows, tr, farm());
         return csv(
           'items',
           [...columns(), ...units.headings],
@@ -1001,12 +1104,14 @@ export function createItemDesk({
 
   return {
     render,
+    calculatorPreset,
     reset,
     quick,
     mounted,
     capture,
     action,
     input,
+    selectNewUnit,
     selectRows,
     keydown,
     validate,

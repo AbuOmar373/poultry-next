@@ -24,7 +24,7 @@ test('Every UI message has English and Hindi text with matching placeholders', (
   const calls = [
     'farm.js', 'items.js', 'item-import.js', 'item-groups.js', 'stock-units.js',
     'units.js', 'unit-import.js', 'unit-categories.js', 'unit-directory.js',
-    'unit-conversions.js', 'conversion-factors.js',
+    'unit-conversions.js', 'unit-calculator.js', 'conversion-factors.js', 'linked-masters.js',
   ].flatMap((file) =>
     [...read(file).matchAll(/\btr\(\s*['"]([^'"]+)['"]/gu)],
   );

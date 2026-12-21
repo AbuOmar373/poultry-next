@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { itemImportTemplate, itemUnitSheet, parseItemImport } from '../public/item-import.js';
+import { unitCatalog, unitCategoryCatalog } from '../lib/units.mjs';
+import { unitConversions } from '../lib/unit-conversions.mjs';
 
 const groups = { feed: 'أعلاف', medicine: 'أدوية', packing: 'تعبئة', other: 'مواد أخرى' };
 const tr = (text, params) => text.replace(/\{(\w+)\}/g, (_, key) => params[key]);
@@ -51,6 +53,33 @@ test('Item CSV retains nine decimal places up to a billion and ignores reference
   assert.throws(() => read('1000000000.000000001'), /1/);
   data.unitConversions[0].referenceOnly = true;
   assert.throws(() => read(''), /1/);
+});
+
+test('Item CSV keeps formulas dynamic and rejects numeric overrides in both directions', () => {
+  const units = unitCatalog([{ code: 'UOM-old', categoryCode: 'temperature', name: 'Kelvin' }], []);
+  unitCategoryCatalog([], units);
+  const data = { units, unitConversions: unitConversions([], units) };
+  const read = (source) => parseItemImport(source, groups, tr, data)[0].value;
+  const item = read('T,,other,Celsius,Fahrenheit,Kelvin,0,درجة فهرنهايت,,Kelvin,');
+  assert.deepEqual(item.uoms, [{ unit: 'درجة فهرنهايت', factor: '' }, { unit: 'Kelvin', factor: '' }]);
+  assert.equal(item.purchaseUom, 'درجة فهرنهايت');
+  assert.equal(item.salesUom, 'Kelvin');
+  const saved = { ...item, uoms: [
+    { unit: 'درجة فهرنهايت', formula: 'fahrenheit:celsius' }, { unit: 'Kelvin', factor: '274.15' },
+  ] };
+  const cells = itemUnitSheet([saved], tr, data).cells(saved);
+  assert.deepEqual(cells, ['درجة فهرنهايت', 'Kelvin', 0, 'درجة فهرنهايت', '', 'Kelvin', '']);
+  assert.deepEqual(read([item.code, item.name, item.group, item.unit, ...cells].join(',')), item);
+  assert.equal(read('F,,other,Fahrenheit,Kelvin,,0').purchaseUom, 'Kelvin');
+  assert.deepEqual(read('H,,other,Hertz,,,0,Wavelength In Kilometres').uoms,
+    [{ unit: 'Wavelength In Kilometres', factor: '' }]);
+  for (const pair of ['Celsius,,,0,Fahrenheit,33.8', 'Kelvin,,,0,Celsius,274.15',
+    'Hertz,,,0,Wavelength In Kilometres,1', 'Wavelength In Kilometres,,,0,Kilohertz,2']) {
+    assert.throws(() => read('X,,other,' + pair), /فارغًا في الصف 1/);
+  }
+  units.find((unit) => unit.code === 'fahrenheit').enabled = false;
+  assert.throws(() => read('T,,other,Celsius,,,0,Fahrenheit,'), /1/);
+  assert.throws(() => read('T,,other,Celsius,Fahrenheit,,0'), /1/);
 });
 
 test('Item CSV reads the UTF-8 template, escaped quotes, commas and embedded line breaks', () => {

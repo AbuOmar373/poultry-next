@@ -1,5 +1,10 @@
 import { findUnit } from './units.js';
-import { availableConversions, factorScale, scaledFactor } from './conversion-factors.js';
+import { formulaNeedsRounding, stockRule } from './conversion-formulas.js';
+import { isExact, parts, stockByRatio } from './conversion-ratios.js';
+import {
+  availableConversions, convertFormula, factorScale, formulaText, requiresFormula,
+  reverseFormula, scaledFactor, stockFormulaQuantity,
+} from './conversion-factors.js';
 
 // The server resolves every conversion in the transaction. Preview the same decimal
 // product here without rounding a fraction of a stock unit into a whole one.
@@ -20,11 +25,34 @@ export function stockThousandths(quantity, factor) {
   return Number(result / factorScale);
 }
 
+// Formula prices depend on the actual quantity posted to stock, so keep
+// its ratio to the entered amount exact even after rounding to thousandths.
+function movementAmounts(quantity, factor, formula, allowZero, ratio) {
+  if (ratio) {
+    const [stockPart, enteredPart] = parts(ratio);
+    const converted = stockByRatio(scaled(quantity, 3), ratio);
+    return { result: null, ...converted, stockPart, enteredPart };
+  }
+  if (!formula) return {
+    result: stockThousandths(quantity, factor), stockPart: scaledFactor(factor), enteredPart: factorScale,
+  };
+  const converted = stockFormulaQuantity(formula, quantity, allowZero);
+  if (converted == null) return { result: null };
+  const stockPart = scaled(converted, 3);
+  return {
+    result: Number(stockPart), stockPart, enteredPart: scaled(quantity, 3),
+    rounded: formulaNeedsRounding(formula, quantity),
+  };
+}
+
 export function suggestedRate(rate, factor) {
+  return rateAtRatio(rate, scaledFactor(factor), factorScale);
+}
+
+function rateAtRatio(rate, stock, entered) {
   const base = scaled(rate, 4);
-  const multiplier = scaledFactor(factor);
-  if (!base || !multiplier) return '';
-  const price = (base * multiplier + factorScale / 2n) / factorScale;
+  if (!base || !stock || !entered) return '';
+  const price = (base * stock + entered / 2n) / entered;
   return price > 0n && price <= 1000000000000n ? String(Number(price) / 10000) : '';
 }
 
@@ -44,28 +72,30 @@ function priceTotal(qty, price, freight) {
   return total > BigInt(Number.MAX_SAFE_INTEGER) ? null : Number(total);
 }
 
-// The item's own factors take precedence, including when its labels are in
-// another language. A global conversion is only a fallback for an unused code.
+// Item factors override proportional conversions. A fixed multiplier cannot
+// replace a temperature or wavelength formula, even on an older item.
 export function stockConversions(data, item) {
   if (!item) return [];
   const base = findUnit(data, item.unit, item.unitCode);
   if (base?.enabled === false) return [];
   const rows = [{ unit: item.unit, code: base?.code, factor: '1' }];
+  const conversions = new Map(base ? availableConversions(data, base.code).map((row) => [row.code, row]) : []);
   const seen = new Set([base?.code]);
   for (const row of item.uoms ?? []) {
     const unit = findUnit(data, row.unit);
     if (unit && (unit.enabled === false || seen.has(unit.code))) continue;
+    const special = requiresFormula(unit?.standardCode ?? unit?.code, base?.standardCode ?? base?.code);
+    const formula = special ? conversions.get(unit?.code)?.formula : row.formula;
+    if (!formula && special) continue;
     if (unit) seen.add(unit.code);
-    rows.push({ unit: row.unit, code: unit?.code, factor: row.factor });
+    const rule = row.ratio ? { factor: row.factor, ratio: row.ratio } : { factor: row.factor };
+    rows.push({ unit: row.unit, code: unit?.code, ...(formula ? { formula } : stockRule(unit, base, rule)) });
   }
-  if (base && data.unitConversions?.length) {
-    for (const { code, factor } of availableConversions(data, base.code)) {
-      if (seen.has(code)) continue;
-      const unit = findUnit(data, '', code);
-      if (!unit || unit.enabled === false) continue;
-      rows.push({ unit: unit.name, code, factor });
-      seen.add(code);
-    }
+  for (const [code, conversion] of conversions) {
+    if (seen.has(code)) continue;
+    const unit = findUnit(data, '', code);
+    if (!unit || unit.enabled === false) continue;
+    rows.push({ unit: unit.name, code, ...stockRule(unit, base, conversion) });
   }
   return rows;
 }
@@ -110,14 +140,26 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
     for (const name of [item.purchaseUom, item.salesUom]) {
       if (name) preferred.add(findUnit(data, name)?.code);
     }
-    const qty = BigInt(row.qty) * factorScale;
     const labels = [], more = [];
-    for (const { unit, code, factor } of units) {
-      const multiplier = scaledFactor(factor);
+    for (const { unit, code, factor, formula, ratio } of units) {
+      const target = chosen.has(unit) || preferred.has(code) ? labels : more;
+      if (formula) {
+        // Empty stock has no reading. Applying an offset to zero would show a
+        // fictitious balance, and a wavelength cannot be derived from zero Hz.
+        if (row.qty <= 0) continue;
+        const reverse = reverseFormula(formula);
+        const balance = fixed(row.qty, 3);
+        const value = convertFormula(reverse, balance, 3);
+        if (!value || Number(value) <= 0) continue;
+        const approx = formulaNeedsRounding(reverse, balance);
+        target.push((approx ? '≈ ' : '') + amount(value, unit));
+        continue;
+      }
+      const [multiplier, denominator] = ratio ? parts(ratio) : [scaledFactor(factor), factorScale];
       if (!multiplier) continue;
+      const qty = BigInt(row.qty) * denominator;
       const rounded = (qty + multiplier / 2n) / multiplier;
       if (!rounded && qty) continue;
-      const target = chosen.has(unit) || preferred.has(code) ? labels : more;
       target.push((qty % multiplier ? '≈ ' : '') + amount(fixed(rounded, 3), unit));
     }
     if (more.length <= 3) return labels.concat(more).join(' · ') || '—';
@@ -175,7 +217,9 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
       const definition = findUnit(farm(), row.unit, row.code);
       const option = new Option(row.unit, row.unit);
       if (row.code) option.dataset.code = row.code;
-      option.dataset.factor = row.factor;
+      if (row.formula) option.dataset.formula = row.formula;
+      else option.dataset.factor = row.factor;
+      if (row.ratio) option.dataset.ratio = row.ratio;
       option.dataset.whole = String(!!definition?.wholeUnit);
       const category = definition?.category || '';
       if (category) option.title = category;
@@ -194,6 +238,11 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
     // Follow the unit code across translations. A changed factor requires
     // another choice, even if the name on screen is still the same.
     const wanted = previous ? previous.unit : preferred;
+    // An intentionally blank required choice remains blank on a live refresh.
+    if (previous && !wanted) {
+      unit.selectedIndex = -1;
+      return;
+    }
     const code = previous ? previous.code : findUnit(farm(), preferred)?.code;
     if (code || wanted) {
       const index = [...unit.options].findIndex((option) =>
@@ -201,24 +250,30 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
       if (previous || index >= 0) unit.selectedIndex = index;
     }
     if (previous && (unit.selectedIndex < 0 || unit.options[0]?.dataset.code !== previous.baseCode ||
+      formulaOf(unit) !== previous.formula || ratioOf(unit) !== previous.ratio ||
       scaledFactor(factorOf(unit)) !== scaledFactor(previous.factor))) {
       unit.selectedIndex = -1;
       unit.setCustomValidity(tr('تغيّرت وحدات الصنف. اختر الوحدة من جديد.'));
     }
   }
-  const factorOf = (select) => select.selectedOptions[0]?.dataset.factor;
-  function suggestPrice(form) {
-    const f = form.elements;
-    if (!f.price || !f.uom || f.uom.disabled) return;
-    const rate = form.dataset.type === 'sale' && itemFor(f.namedItem('item').value)?.standardRate;
-    // Never re-use a bag price as the price of a gram.
-    f.price.value = form.dataset.type === 'adjust' ? '0' : suggestedRate(rate, factorOf(f.uom));
-    f.price.setCustomValidity('');
+  function selectNewUnit(control, unit) {
+    if (control.name === 'eggUnit') {
+      control.add(new Option(unit.name, unit.code), control.options.length - 1);
+    } else configure(control.form);
+    control.selectedIndex = [...control.options].findIndex((option) =>
+      (control.name === 'eggUnit' ? option.value : option.dataset.code) === unit.code);
+    control.dispatchEvent(new Event('input', { bubbles: true }));
+    control.dispatchEvent(new Event('change', { bubbles: true }));
+    if (control.name !== 'eggUnit') control.focus();
   }
+  const factorOf = (select) => select.selectedOptions[0]?.dataset.factor;
+  const formulaOf = (select) => select.selectedOptions[0]?.dataset.formula;
+  const ratioOf = (select) => select.selectedOptions[0]?.dataset.ratio;
+  const manualPrices = new WeakSet();
   function line(title, text) {
     return `<div><span>${E(title)}</span><strong>${text}</strong></div>`;
   }
-  function preview(form) {
+  function preview(form, changed = '') {
     const f = form.elements;
     const panel = form.querySelector('#stock-unit-preview');
     if (!panel) return;
@@ -229,36 +284,59 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
     const eggs = f.eggUnit && !f.eggUnit.disabled;
     const item = stock && itemFor(f.namedItem('item').value);
     const factor = stock ? factorOf(f.uom) : (f.pack || f.eggPack)?.value;
-    const result = stockThousandths(qty.value, factor);
+    const formula = stock && formulaOf(f.uom);
+    const ratio = stock && ratioOf(f.uom);
+    const { result, stockPart, enteredPart, rounded } = movementAmounts(qty.value, factor, formula, type === 'adjust', ratio);
+    if (stock && f.price) {
+      const resetPrice = ['product', 'item', 'uom'].includes(changed);
+      if (resetPrice) manualPrices.delete(f.price);
+      if (changed === 'price') manualPrices.add(f.price);
+      if (resetPrice || (formula && type === 'sale' && changed === 'qty' && !manualPrices.has(f.price))) {
+        const rate = type === 'sale' && item?.standardRate;
+        f.price.value = type === 'adjust' ? '0' : rateAtRatio(rate, stockPart, enteredPart);
+        f.price.setCustomValidity('');
+      }
+    }
     let content = '';
-    if (item && factor) {
+    if (stock && !f.uom.value) {
+      qty.step = '0.001';
+      if (f.price) label(f.price, type === 'adjust' ? tr('تكلفة الوحدة عند زيادة من رصيد صفر') : tr('سعر الوحدة (ريال)'));
+    }
+    if (item && (factor || formula)) {
       const chosen = f.uom.value;
       const origin = item.unit;
-      const wholeStock = item.wholeUnit || findUnit(farm(), item.unit, item.unitCode)?.wholeUnit;
+      const stockUnit = findUnit(farm(), item.unit, item.unitCode);
+      const wholeStock = item.wholeUnit || stockUnit?.wholeUnit;
       const wholeInput = f.uom.selectedOptions[0].dataset.whole === 'true' || (wholeStock && f.uom.selectedIndex === 0);
       qty.step = wholeInput ? '1' : '0.001';
       const balance = farm().inventory.find((i) => i.code === item.code)?.locations[f.location.value];
       if (balance != null) content += line(tr('المتاح في الموقع بنهاية الشهر'), amount(balance / 1000, origin));
-      if (f.uom.selectedIndex > 0)
-        content += line(tr('معامل التحويل'), `${amount(1, chosen)} = ${amountWithFactor(factor, origin)}`);
+      if (f.uom.selectedIndex > 0 && [stockUnit, findUnit(farm(), chosen)].some((unit) =>
+          (unit?.standardCode ?? unit?.code) === 'voltAmpere'))
+        content += `<small>${tr('يساوي الفولت أمبير واطًا واحدًا فقط عندما يكون معامل القدرة 1.')}</small>`;
+      if (formula)
+        content += line(tr('معادلة تحويل الكمية'), `<bdi dir="ltr">${E(formulaText(formula))}</bdi>`);
+      else if (f.uom.selectedIndex > 0)
+        content += line(tr('معامل التحويل'), `${amount(1, chosen)} ${ratio && !isExact(ratio) ? '≈' : '='} ${amountWithFactor(factor, origin)}`);
       if (qty.value) {
-        if (result == null)
+        if ((formula || ratio) && result == null)
+          qty.setCustomValidity(tr('أدخل كمية موجبة. يجب أن يظل الناتج موجبًا بعد التقريب إلى ثلاث منازل عشرية، ويُسمح بالصفر التام عند الجرد.'));
+        else if (result == null)
           qty.setCustomValidity(tr('راجع الكمية. يقبل المخزون ثلاث منازل عشرية بعد التحويل.'));
         else if (wholeInput && !Number.isInteger(Number(qty.value)))
           qty.setCustomValidity(tr('أدخل عددًا صحيحًا بوحدة {unit}.', { unit: chosen }));
-        else if (wholeStock && result % 1000)
+        else if (wholeStock && (rounded || result % 1000))
           qty.setCustomValidity(tr('يجب أن تكون كمية المخزون عددًا صحيحًا.'));
-        else content += line(tr('كمية المخزون'), amount(result / 1000, origin));
+        else content += line(tr('كمية المخزون'), (rounded ? '≈ ' : '') + amount(result / 1000, origin));
       }
       if (f.price) {
         const priceTitle =
           type === 'adjust' ? tr('تكلفة الوحدة عند زيادة من رصيد صفر') : tr('سعر الوحدة (ريال)');
         label(f.price, priceTitle + ' · ' + chosen);
         const price = scaled(f.price.value, 4);
-        const multiplier = scaledFactor(factor);
-        if (price != null && multiplier && f.uom.selectedIndex > 0) {
-          const denominator = 10000n * multiplier;
-          const unitPrice = (price * factorScale ** 2n + denominator / 2n) / denominator;
+        if (price != null && stockPart && enteredPart && f.uom.selectedIndex > 0) {
+          const denominator = 10000n * stockPart;
+          const unitPrice = (price * enteredPart * factorScale + denominator / 2n) / denominator;
           content += line(
             tr('سعر وحدة المخزون'),
             `<bdi>${E(format(fixed(unitPrice, 9), 9))}</bdi> ${tr('ر.س')} / ${E(origin)}`,
@@ -270,7 +348,7 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
     }
     if (qty.validationMessage && qty.validity.customError)
       content += `<div class="bad">${E(qty.validationMessage)}</div>`;
-    if ((type === 'purchase' || type === 'sale') && (!stock || (item && factor))) {
+    if ((type === 'purchase' || type === 'sale') && (!stock || (item && (factor || result != null)))) {
       const total = priceTotal(qty.value, f.price.value, f.freight?.value || '0');
       if (total != null) content += line(tr('إجمالي الفاتورة'), M(total) + ' ' + tr('ر.س'));
     }
@@ -292,8 +370,7 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
       );
     layout(form);
     configure(form);
-    if (f.product?.value === 'item') suggestPrice(form);
-    preview(form);
+    preview(form, f.product?.value === 'item' ? 'product' : '');
   }
   function input(el) {
     const form = el.form;
@@ -309,7 +386,6 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
       if (item?.defaultLocation) f.location.value = item.defaultLocation;
       configure(form);
     }
-    if (['product', 'item', 'uom'].includes(el.name)) suggestPrice(form);
     if (f.pack && (el.name === 'eggUnit' || el.name === 'pack')) {
       f.price.value = '';
       f.price.setCustomValidity('');
@@ -324,7 +400,7 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
       f.eggUnit.value = Object.hasOwn(packCodes, el.value) &&
         findUnit(farm(), '', packCodes[el.value])?.enabled ? el.value : 'custom';
     }
-    preview(form);
+    preview(form, el.name);
   }
   function capture(form) {
     const unit = form?.elements.uom;
@@ -336,6 +412,8 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
             baseCode: unit.options[0]?.dataset.code,
             code: unit.selectedOptions[0]?.dataset.code,
             factor: factorOf(unit),
+            ratio: ratioOf(unit),
+            formula: formulaOf(unit),
           }
         : undefined;
     return (next) => {
@@ -361,9 +439,12 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
     const selected = select.selectedOptions[0];
     const current = options.find((row) => row.unit === select.value && row.code === selected?.dataset.code);
     const factor = scaledFactor(current?.factor);
-    if (!factor || factor !== scaledFactor(factorOf(select)) || options[0].code !== select.options[0]?.dataset.code)
+    if (!current || (!current.formula && !factor) || current.formula !== formulaOf(select) || current.ratio !== ratioOf(select) ||
+        factor !== scaledFactor(factorOf(select)) || options[0].code !== select.options[0]?.dataset.code)
       throw Error(tr('تغيّرت وحدات الصنف. اختر الوحدة من جديد.'));
-    raw.expectedFactor = factorOf(select);
+    if (current.formula) raw.expectedFormula = current.formula;
+    else raw.expectedFactor = factorOf(select);
+    if (current.ratio) raw.expectedRatio = current.ratio;
     if (select.selectedIndex === 0) delete raw.uom;
     else raw.uom = current.unit;
   }
@@ -372,6 +453,7 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
     capture,
     input,
     prepare,
+    selectNewUnit,
     eggOptions,
     entered,
     base,

@@ -1,21 +1,25 @@
 import { createUnitDirectory } from './unit-directory.js';
-import { conversionValue, requiresFormula, scaledFactor } from './conversion-factors.js';
+import { workspaceURL } from './farm-routes.js';
+import { matchesSearch, unitSearchFields } from './search-text.js';
+import { conversionValue, normalizeNumber } from './conversion-factors.js';
+import { decimalRatio, inverse, isExact, parts, ratio } from './conversion-ratios.js';
+import { convertFormula, formulaBetween, formulaText, requiresFormula } from './conversion-formulas.js';
 import { categoryURL } from './unit-categories.js';
 import { findUnit, unitURL } from './units.js';
 
 export const isConversionsPath = () => /^\/unit-conversions\/?$/.test(location.pathname);
 const path = '/unit-conversions';
-const readOnly = (row) => row?.referenceOnly === 'identity' || row?.referenceOnly === 'formula';
+const readOnly = (row) => !!(row?.referenceOnly || row?.formula);
+const standard = (unit) => unit?.standardCode ?? unit?.code;
 
-function normalizeNumber(text) {
-  return text.trim().replace(/[٠-٩۰-۹०-९]/gu, (digit) => {
-    const zero = digit >= '०' ? '०' : digit >= '۰' ? '۰' : '٠';
-    return digit.charCodeAt(0) - zero.charCodeAt(0);
-  }).replace('٫', '.').replace(/^\./, '0.');
+function compareValues(a, b) {
+  const [an, ad] = parts(a.ratio ?? a.value);
+  const [bn, bd] = parts(b.ratio ?? b.value);
+  return Number(an * bd - bn * ad);
 }
 
 export function createConversionDesk({ tr, E, I, btn, field, dialog, csv, draw, refresh, farm }) {
-  const editor = () => document.getElementById('conversion-form');
+  const editor = () => document.querySelector('#conversion-form, #conversion-calculator');
   const dirty = () => !!editor()?.dataset.dirty;
   const canLeave = () => !dirty() || window.confirm(tr('مغادرة النموذج وتجاهل التغييرات غير المحفوظة؟'));
   const unit = (code) => findUnit(farm(), '', code);
@@ -40,17 +44,16 @@ export function createConversionDesk({ tr, E, I, btn, field, dialog, csv, draw, 
     for (const key of ['unit', 'from', 'to']) filters[key] = unit(params.get(key))?.code ?? '';
   }
   function matches(row) {
-    const term = filters.search.trim().toLowerCase();
     return (!filters.category || row.categoryCode === filters.category) &&
       (!filters.from || row.fromCode === filters.from) && (!filters.to || row.toCode === filters.to) &&
       (!filters.unit || row.fromCode === filters.unit || row.toCode === filters.unit) &&
-      (!term || [row.code, row.category, row.from, row.to, row.value,
-        ...(unit(row.fromCode)?.aliases ?? []), ...(unit(row.toCode)?.aliases ?? [])]
-        .some((s) => s.toLowerCase().includes(term)));
+      (!filters.search || matchesSearch(filters.search, row.code, row.erpId, row.category, row.value,
+        unitSearchFields(unit(row.fromCode)), unitSearchFields(unit(row.toCode))));
   }
   function describe(row) {
     return {
       ...row, name: row.code, category: category(row.categoryCode)?.name ?? '',
+      value: row.formula ? formulaText(row.formula) : row.value,
       from: unit(row.fromCode)?.name ?? '', to: unit(row.toCode)?.name ?? '',
     };
   }
@@ -58,23 +61,30 @@ export function createConversionDesk({ tr, E, I, btn, field, dialog, csv, draw, 
     const collator = new Intl.Collator(document.documentElement.lang, { numeric: true, sensitivity: 'base' });
     const key = filters.sort;
     return farm().unitConversions.map(describe).filter(matches).sort((a, b) => {
-      const order = key === 'value' ? Number((scaledFactor(a.value) ?? 0n) - (scaledFactor(b.value) ?? 0n))
+      if (key === 'value' && !!a.formula !== !!b.formula) return a.formula ? 1 : -1;
+      const order = key === 'value' && !a.formula ? compareValues(a, b)
         : collator.compare(a[key], b[key]);
       return (filters.descending ? -1 : 1) * (order || collator.compare(a.code, b.code));
     });
   }
-  const columns = () => [tr('المعرّف'), tr('الفئة'), tr('من'), tr('إلى'), tr('القيمة')];
+  const columns = () => [tr('المعرّف'), tr('الفئة'), tr('من'), tr('إلى'), tr('القيمة أو المعادلة')];
+  function powerNote(from, to) {
+    if (standard(from) !== 'voltAmpere' && standard(to) !== 'voltAmpere') return '';
+    return `<small class="conversion-power-note">${tr('يساوي الفولت أمبير واطًا واحدًا فقط عندما يكون معامل القدرة 1.')}</small>`;
+  }
   const link = (kind, code, name) =>
     `<a href="${kind === 'unit' ? unitURL(code) : categoryURL(code)}" data-action="${kind}-edit" data-value="${E(code)}"><bdi>${E(name)}</bdi></a>`;
   const directory = createUnitDirectory({
     prefix: 'conversion', tr, E, I, btn, filtered, columns, url,
     empty: () => tr('لا توجد معاملات تحويل مطابقة'),
     cells(row, titles) {
+      const rounded = row.ratio && !isExact(row.ratio);
       return `<td data-label="${titles[1]}">${link('category', row.categoryCode, row.category)}</td>
         <td data-label="${titles[2]}">${link('unit', row.fromCode, row.from)}</td>
         <td data-label="${titles[3]}">${link('unit', row.toCode, row.to)}</td>
-        <td data-label="${titles[4]}"><bdi class="num">${E(row.value)}</bdi>
-          ${row.referenceOnly ? `<span class="pill">${tr('مرجعي')}</span>` : ''}</td>`;
+        <td data-label="${titles[4]}"><span><span dir="ltr">${rounded ? '≈ ' : ''}<bdi class="num" dir="ltr">${E(row.value)}</bdi></span>
+          ${row.referenceOnly ? `<span class="pill">${tr('مرجعي')}</span>` : ''}
+          ${row.categoryCode === 'power' ? powerNote(unit(row.fromCode), unit(row.toCode)) : ''}</span></td>`;
     },
   });
   function choices(rows) {
@@ -93,6 +103,7 @@ export function createConversionDesk({ tr, E, I, btn, field, dialog, csv, draw, 
         <h1>${tr('معاملات التحويل بين وحدات القياس')}</h1>
         <div class="actions">
           ${btn(tr('وحدات القياس'), 'nav', 'units', '', 'ruler')}
+          ${btn(tr('حاسبة التحويل'), 'unit-calculator', '', '', 'calculator')}
           ${icon('reload', 'refresh', tr('تحديث القائمة'))}
           ${icon('export', 'download', tr('تصدير CSV'))}
           ${btn(tr('أضف معامل تحويل'), 'conversion-add', '', 'primary', 'plus')}
@@ -154,7 +165,7 @@ export function createConversionDesk({ tr, E, I, btn, field, dialog, csv, draw, 
     const items = form.querySelector('#conversion-items');
     if (items) {
       items.hidden = !category;
-      items.href = '/items?disabled=all&unitCategory=' + encodeURIComponent(category);
+      items.href = workspaceURL('/items?disabled=all&unitCategory=' + encodeURIComponent(category));
     }
     const original = get(form.dataset.original);
     const eligible = farm().units.filter((u) => category && u.categoryCode === category &&
@@ -166,9 +177,17 @@ export function createConversionDesk({ tr, E, I, btn, field, dialog, csv, draw, 
       for (const [value, name] of options) control.add(new Option(name, value));
       control.value = options.some(([id]) => id === code) ? code : '';
       control.disabled = !category;
-      control.closest('.item-group-field').querySelector('button').disabled = !category;
+      control.closest('.item-group-field').querySelector('[data-action=unit-inline]').disabled = !category;
     }
     preview(form);
+  }
+  function equivalent(source, target, scale, direction) {
+    const places = 18;
+    const decimal = decimalRatio(scale, places);
+    // If a result is too small even here, show the fraction instead of zero.
+    const value = decimal === '0' ? scale : decimal;
+    const sign = decimal === '0' || isExact(scale, places) ? '=' : '≈';
+    return `<span data-direction="${direction}"><bdi>1 ${E(source.name)}</bdi> ${sign} <bdi>${E(value)} ${E(target.name)}</bdi></span>`;
   }
   function preview(form) {
     const { fromCode, toCode, value } = form.elements;
@@ -179,29 +198,100 @@ export function createConversionDesk({ tr, E, I, btn, field, dialog, csv, draw, 
     const original = get(form.dataset.original);
     if (readOnly(original)) {
       for (const control of form.querySelectorAll('.conversion-fields :is(input, select, button)')) control.disabled = true;
-      output.textContent = original.referenceOnly === 'identity'
-        ? tr('تحويل الوحدة إلى نفسها يساوي 1 دائمًا.')
-        : tr('يتطلب هذا التحويل معادلة خاصة. تُعرض قيمة ERPNext للرجوع إليها فقط ولا تُستخدم في حركات المخزون.');
+      output.textContent = tr('تحويل الوحدة إلى نفسها يساوي 1 دائمًا.');
       return;
     }
     const duplicate = from && to && farm().unitConversions.some((row) =>
       row.code !== form.dataset.original && ((row.fromCode === from.code && row.toCode === to.code) ||
         (row.fromCode === to.code && row.toCode === from.code)));
     const pairError = from && from === to ? tr('اختر وحدتين مختلفتين.') :
-      from && to && requiresFormula(from.code, to.code) ? tr('يتطلب هذا التحويل معادلة خاصة ولا يقبل معاملًا ثابتًا.') :
+      from && to && requiresFormula(standard(from), standard(to)) ? tr('يتطلب هذا التحويل معادلة خاصة ولا يقبل معاملًا ثابتًا.') :
       duplicate ? tr('يوجد معامل تحويل بين هاتين الوحدتين بالفعل.') :
       from?.enabled === false || to?.enabled === false ? tr('اختر وحدات قياس مفعّلة.') : '';
-    const valueError = original?.referenceOnly === 'zero' && number === '0'
-      ? tr('القيمة المسجلة في ERPNext صفر. أدخل معاملًا صحيحًا لتفعيل التحويل في المخزون.')
-      : value.value && !conversionValue(number)
-        ? tr('أدخل معاملًا أكبر من صفر وحتى مليار، بتسع منازل عشرية كحد أقصى.') : '';
+    const normalized = conversionValue(number);
+    const valueError = value.value && !normalized
+      ? tr('أدخل معاملًا أكبر من صفر وحتى مليار، بتسع منازل عشرية كحد أقصى.') : '';
     toCode.setCustomValidity(pairError);
     value.setCustomValidity(valueError);
     output.classList.toggle('bad', !!(pairError || valueError));
     output.textContent = pairError || valueError;
-    if (!output.textContent && from && to && number)
-      output.innerHTML = `<bdi>1 ${E(from.name)}</bdi> = <bdi>${E(number)} ${E(to.name)}</bdi>`;
+    if (!output.textContent && from && to && normalized) {
+      // The server preserves the underlying standard while this pair and
+      // its displayed value are unchanged. Never invert a rounded preview.
+      const scale = original?.ratio && original.fromCode === from.code &&
+        original.toCode === to.code && normalized === original.value ? original.ratio : normalized;
+      output.innerHTML = equivalent(from, to, scale, 'forward') +
+        equivalent(to, from, inverse(scale), 'reverse') + powerNote(from, to);
+    }
     form.querySelector('.form-error').textContent = '';
+  }
+  // A formula is a calculator, never an editable multiplier. Its form has
+  // its own ID so pressing Enter cannot submit a conversion master record.
+  function calculator(record) {
+    const group = category(record.categoryCode);
+    const enabled = formulaBetween(unit(record.fromCode), unit(record.toCode));
+    const heading = `<h2>${tr('حاسبة التحويل')} · ${link('category', group.code, group.name)}</h2>`;
+    if (!enabled) return heading + `<p class="caption">${tr('فعّل وحدتي القياس لاستخدام المعادلة.')}</p>`;
+    return `${heading}<div class="conversion-fields">
+      <div class="conversion-pair">
+        ${field({ id: 'conversion-fromCode', name: 'fromCode', label: tr('من'), options: [] })}
+        ${field({ id: 'conversion-toCode', name: 'toCode', label: tr('إلى'), options: [] })}
+      </div>
+      <div class="conversion-entry">
+        ${field({ id: 'conversion-value', name: 'value', label: tr('القيمة المراد تحويلها'),
+          value: '1', maxLength: 30, inputMode: group.code === 'temperature' ? 'text' : 'decimal' })}
+        ${btn(tr('تبديل الوحدتين'), 'conversion-swap', '', 'small')}
+      </div>
+      <output class="conversion-equivalent" for="conversion-value conversion-fromCode conversion-toCode" aria-live="polite"></output>
+      <bdi class="conversion-formula" dir="ltr"></bdi>
+      ${group.code === 'frequencyAndWavelength' ? `<small>${tr('يُحسب الطول الموجي باستخدام سرعة الضوء في الفراغ.')}</small>` : ''}
+    </div>`;
+  }
+  function calculate(form) {
+    const { fromCode, toCode, value } = form.elements;
+    const from = unit(fromCode.value), to = unit(toCode.value);
+    const formula = formulaBetween(from, to);
+    form.querySelector('[data-action=conversion-swap]').disabled = !formula;
+    const output = form.querySelector('.conversion-equivalent');
+    const equation = form.querySelector('.conversion-formula');
+    if (!formula) {
+      value.setCustomValidity('');
+      output.classList.remove('bad');
+      output.textContent = equation.textContent = '';
+      return;
+    }
+    const number = normalizeNumber(value.value);
+    const temperature = from.categoryCode === 'temperature';
+    const result = convertFormula(formula, number, temperature ? 9 : 15);
+    let error = '';
+    if (number && result === undefined)
+      error = temperature ? tr('أدخل درجة حرارة تساوي الصفر المطلق أو تزيد عليه.') : tr('أدخل قيمة موجبة للتردد أو الطول الموجي.');
+    else if (!temperature && result === '0') error = tr('القيمة المحوّلة أصغر من دقّة العرض.');
+    value.setCustomValidity(error);
+    output.classList.toggle('bad', !!error);
+    output.textContent = error;
+    if (!error && result !== undefined) output.innerHTML = `<bdi dir="ltr">${E(result)}</bdi> <bdi>${E(to.name)}</bdi>`;
+    equation.textContent = formulaText(formula);
+    if (!error) return result;
+  }
+  function updateCalculator(form, selected) {
+    const { fromCode, toCode, value } = form.elements;
+    if (!value) return;
+    const record = get(form.dataset.original);
+    const units = farm().units.filter((u) => u.enabled && u.categoryCode === record.categoryCode);
+    function populate(control, rows, code) {
+      control.replaceChildren(...choices(rows).map(([id, name]) => new Option(name, id)));
+      if ((selected && !code) || rows.some((u) => u.code === code)) control.value = code || '';
+    }
+    if (selected) {
+      const from = unit(record.fromCode), to = unit(record.toCode);
+      populate(fromCode, units.filter((u) => formulaBetween(from, u) || formulaBetween(to, u)), selected.fromCode);
+      value.value = selected.value ?? '1';
+    }
+    const source = unit(fromCode.value);
+    toCode.disabled = !source;
+    populate(toCode, units.filter((u) => formulaBetween(source, u)), selected?.toCode ?? toCode.value);
+    calculate(form);
   }
   function quick() {
     const target = document.getElementById('dialog');
@@ -228,7 +318,7 @@ export function createConversionDesk({ tr, E, I, btn, field, dialog, csv, draw, 
     const record = code ? get(code) : draft();
     if (!record) return `<div class="empty"><strong>${tr('معامل التحويل غير موجود')}</strong>
       ${btn(tr('معاملات التحويل'), 'conversion-list')}</div>`;
-    return `<form id="conversion-form" class="item-desk" data-original="${E(code)}" data-modified="${E(record.modified)}">
+    return `<form id="${record.formula ? 'conversion-calculator' : 'conversion-form'}" class="item-desk" data-original="${E(code)}" data-modified="${E(record.modified)}">
       <header class="item-heading">
         <div class="item-crumbs">
           ${btn(tr('معاملات التحويل'), 'conversion-list', '', 'ghost')}<span>/</span>
@@ -236,21 +326,25 @@ export function createConversionDesk({ tr, E, I, btn, field, dialog, csv, draw, 
           <span class="pill open" id="conversion-state" ${code ? 'hidden' : ''}>${tr('لم يتم الحفظ')}</span>
         </div>
         <div class="actions">
-          <a class="btn" id="conversion-items" target="_blank" rel="noopener" hidden>${I('box')}${tr('أصناف الفئة')}</a>
+          ${btn(tr('حاسبة التحويل'), 'unit-calculator', '', '', 'calculator')}
+          <a class="btn" id="conversion-items" target="_blank" rel="noopener" href="/items?disabled=all&amp;unitCategory=${encodeURIComponent(record.categoryCode)}" ${record.categoryCode ? '' : 'hidden'}>${I('box')}${tr('أصناف الفئة')}</a>
           ${readOnly(record) ? '' : `<button type="submit" class="btn primary">${tr('حفظ')}</button>`}
         </div>
       </header>
       <div class="form-error" role="alert"></div>
       <section class="item-section"><div>
-        ${fields(record, false)}
+        ${record.formula ? calculator(record) : fields(record, false)}
         ${readOnly(record) ? '' : `<p class="caption conversion-help">${tr('يُطبّق المعامل في الاتجاهين على الحركات الجديدة. لمعامل الصنف الخاص الأولوية.')}</p>`}
         ${record.erpId ? `<p class="caption">ERPNext · <bdi>${E(record.erpId)}</bdi></p>` : ''}
       </div></section>
     </form>`;
   }
   function mounted() {
-    if (editor()) updateChoices(editor(), get(editor().dataset.original) ?? draft());
-    else directory.mounted();
+    const form = editor();
+    if (!form) return directory.mounted();
+    const record = get(form.dataset.original) ?? draft();
+    if (record?.formula) updateCalculator(form, { ...record, value: '1' });
+    else updateChoices(form, record);
   }
   function markDirty(form) {
     form.dataset.dirty = 'yes';
@@ -263,13 +357,14 @@ export function createConversionDesk({ tr, E, I, btn, field, dialog, csv, draw, 
     if (form === editor()) markDirty(form);
   }
   function capture() {
-    const form = dirty() ? editor() : document.querySelector('dialog[open] #conversion-quick');
+    const form = dirty() ? editor() : document.querySelector('#conversion-calculator, dialog[open] #conversion-quick');
     if (!form) return;
     const draft = Object.fromEntries(new FormData(form));
     const version = form.dataset.modified;
     return () => {
       const target = document.getElementById(form.id);
       if (!target) return;
+      if (target.id === 'conversion-calculator') return updateCalculator(target, draft);
       if (version !== undefined) target.dataset.modified = version;
       restore(target, draft);
     };
@@ -284,7 +379,7 @@ export function createConversionDesk({ tr, E, I, btn, field, dialog, csv, draw, 
           if (el.value && unit(filters[k])?.categoryCode !== el.value) filters[k] = '';
         }
       }
-      history.replaceState(null, '', url());
+      history.replaceState(null, '', workspaceURL(url()));
       if (key === 'category') {
         directory.reset();
         draw();
@@ -293,6 +388,11 @@ export function createConversionDesk({ tr, E, I, btn, field, dialog, csv, draw, 
       return;
     }
     const form = el.form;
+    if (form?.id === 'conversion-calculator') {
+      if (el.name === 'fromCode') updateCalculator(form);
+      else calculate(form);
+      return;
+    }
     if (!form || !['conversion-form', 'conversion-quick'].includes(form.id)) return;
     if (el.name === 'categoryCode' || (el.tagName === 'SELECT' && !el.isTrusted)) updateChoices(form);
     else preview(form);
@@ -307,6 +407,13 @@ export function createConversionDesk({ tr, E, I, btn, field, dialog, csv, draw, 
     const code = button.dataset.value;
     switch (button.dataset.action) {
       case 'conversion-add': return quick();
+      case 'conversion-swap': {
+        const { fromCode, toCode, value } = button.form.elements;
+        const result = calculate(button.form);
+        return updateCalculator(button.form, {
+          fromCode: toCode.value, toCode: fromCode.value, value: result ?? value.value,
+        });
+      }
       case 'conversion-full': {
         const draft = Object.fromEntries(new FormData(button.form));
         navigate(url(''));
@@ -324,8 +431,8 @@ export function createConversionDesk({ tr, E, I, btn, field, dialog, csv, draw, 
       case 'conversion-direction': filters.descending = !filters.descending; break;
       case 'conversion-reload': return refresh();
       case 'conversion-export':
-        return csv('unit-conversions', columns(), directory.exportRows().map((row) =>
-          [row.code, row.category, row.from, row.to, row.value]));
+        return csv('unit-conversions', [...columns(), tr('النسبة الدقيقة')], directory.exportRows().map((row) =>
+          [row.code, row.category, row.from, row.to, row.value, row.formula ? '' : row.ratio ?? ratio(...parts(row.value))]));
       default: return;
     }
     directory.reset();
@@ -338,6 +445,21 @@ export function createConversionDesk({ tr, E, I, btn, field, dialog, csv, draw, 
     if (form.dataset.original) record.modified = form.dataset.modified;
     return record;
   }
+  function calculatorPreset() {
+    const form = editor();
+    if (!form) return draft();
+    const { fromCode, toCode, categoryCode, value } = form.elements;
+    const preset = { fromCode: fromCode?.value, toCode: toCode?.value, categoryCode: categoryCode?.value };
+    if (form.id === 'conversion-calculator') return { ...preset, quantity: value?.value };
+    if (dirty() && form.checkValidity()) {
+      const code = form.dataset.original;
+      const number = conversionValue(normalizeNumber(value.value));
+      const original = get(code);
+      if (number && (original?.value !== number || original.fromCode !== preset.fromCode || original.toCode !== preset.toCode))
+        preset.factor = { ...preset, code: code || '@draft', value: number };
+    }
+    return preset;
+  }
   function saved(record) {
     if (!matches(describe(record))) reset();
     directory.reset(record.code);
@@ -346,6 +468,6 @@ export function createConversionDesk({ tr, E, I, btn, field, dialog, csv, draw, 
   }
   return {
     render, mounted, reset, selectRows: directory.selectRows, input, action, dirty, canLeave,
-    capture, currentURL, value, saved,
+    capture, currentURL, value, saved, calculatorPreset,
   };
 }

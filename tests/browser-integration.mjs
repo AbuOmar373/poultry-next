@@ -62,8 +62,14 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
       return page;
     }
     const loginSelector = '#login-form[data-step=login]';
-    async function expectLogin(page) {
-      await page.waitForURL(origin + '/login');
+    function checkRoute(page, path, params = {}) {
+      const url = new URL(page.url());
+      assert.equal(url.origin, origin);
+      assert.equal(url.pathname, path);
+      for (const [key, value] of Object.entries(params)) assert.equal(url.searchParams.get(key), value, key);
+    }
+    async function expectLogin(page, next) {
+      await page.waitForURL(origin + '/login' + (next ? '?' + new URLSearchParams({ next }) : ''));
       const form = page.locator(loginSelector);
       await form.waitFor();
       assert.deepEqual(
@@ -79,9 +85,9 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
         else await field.fill(value);
       }
     }
-    async function submit(page, selector, fields, endpoint) {
+    async function submit(page, selector, fields, endpoint, next) {
       const form = page.locator(selector);
-      if (endpoint === 'login') await expectLogin(page);
+      if (endpoint === 'login') await expectLogin(page, next);
       await fillFields(form, fields);
       const [response] = await Promise.all([
         page.waitForResponse(
@@ -133,10 +139,10 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
       },
       'register',
     );
-    await owner.locator('.workspace').waitFor();
-    assert.equal(await owner.locator('#tenant-code').textContent(), tenant);
+    await expectFarm(owner, 'owner');
     await nav(owner, 'accounts');
     await owner.locator('[data-action=event][data-value=capital]').click();
+    checkRoute(owner, '/accounts');
     const ref = 'CAP-BROWSER';
     await submit(owner, '#event-form', { ref, amount: '1250' }, 'event');
     // The editor closes before the refreshed cash ledger is rendered.
@@ -162,7 +168,11 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     await worker.locator('#language').selectOption('en');
     await owner.waitForFunction((selector) => document.querySelector(selector)?.value === 'en', preference);
     await owner.locator('[data-action=translations]').click();
-    await owner.locator('[data-translation-row][data-kind=farm] [data-action=edit-translation]').click();
+    const editTranslation = owner.locator('[data-translation-row][data-kind=farm] [data-action=edit-translation]');
+    await editTranslation.waitFor();
+    checkRoute(owner, '/settings', { view: 'translations' });
+    await owner.reload({ waitUntil: 'domcontentloaded' });
+    await editTranslation.click();
     const translated = 'New Dawn Farm';
     await submit(owner, '#translation-form', { en: translated }, 'translations');
     await worker.locator('.titleline').filter({ hasText: translated }).waitFor();
@@ -180,6 +190,25 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
       await expectFarm(staff, role);
       await staff.goto(origin + '/login', { waitUntil: 'domcontentloaded' });
       await expectFarm(staff, role);
+      if (role === 'warehouse') {
+        await staff.goto(origin + '/assets', { waitUntil: 'domcontentloaded' });
+        await expectFarm(staff, role);
+      }
+      await nav(staff, 'inventory');
+      await staff.locator('.workspace [data-action=event][data-value=purchase]').click();
+      await staff.locator('#event-form [name=item]').selectOption('F01');
+      assert.equal(await staff.locator('[data-record-link="f-item"]').isVisible(), role === 'accountant');
+      const clearItem = staff.locator('[data-record-clear="f-item"]');
+      assert.match(await clearItem.getAttribute('aria-label'), /Clear selection/);
+      await clearItem.click();
+      assert.equal(await staff.locator('#event-form [name=item]').inputValue(), '');
+      assert.equal(await staff.locator('#event-form [name=uom]').inputValue(), '');
+      assert.equal(await clearItem.count(), 0);
+      await staff.locator('#event-form [name=item]').click();
+      await staff.locator('#choice-search').fill('Not yet in the catalog');
+      assert.equal(await staff.locator('#choice-popup [data-choice-create]').isVisible(), role === 'accountant');
+      await staff.keyboard.press('Escape');
+      await staff.locator('#dialog .dialog-head [data-action=close-dialog]').click();
       await staff.locator('.top-actions [data-action=logout]').click();
       await expectLogin(staff);
       await staff.close();
@@ -191,18 +220,37 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     await setup.locator('#admin-farms').waitFor();
     await setup.locator('.adm-tools [data-action=logout]').click();
     await expectLogin(setup);
+    await setup.goto(origin + '/admin', { waitUntil: 'domcontentloaded' });
+    await expectLogin(setup);
     await setup.close();
 
-    const admin = await open('/admin');
-    await submit(admin, loginSelector, { username: 'platform', password }, 'login');
-    await admin.waitForURL(origin + '/admin');
-    const farmRow = admin.locator('tr[data-tenant="' + tenant + '"]');
-    await farmRow.waitFor();
+    const admin = await open('/admin/plans');
+    await submit(admin, loginSelector, { username: 'platform', password }, 'login', '/admin/plans');
+    await admin.locator('#admin-plans').waitFor();
+    checkRoute(admin, '/admin/plans');
     assert.equal(await admin.locator('.adm-user').textContent(), 'platform');
+    const farmRow = admin.locator('tr[data-tenant="' + tenant + '"]');
     await admin.goto(origin + '/login', { waitUntil: 'domcontentloaded' });
     await admin.waitForURL(origin + '/admin');
     await farmRow.waitFor();
     t.diagnostic('عاد المدير بعد الخروج إلى شاشة الدخول الموحدة، وفتحت جلسة المدير النشطة لوحة الإدارة تلقائيًا.');
+    await admin.locator('[data-action=create]').click();
+    await admin.locator('#adm-farmName').fill('مسودة المزرعة');
+    await admin.locator('#adm-plan').selectOption('monthly');
+    await admin.locator('[data-record-link=adm-plan]').click();
+    await admin.locator('#adm-linked-plan #plan-form').waitFor();
+    await admin.keyboard.press('Escape');
+    await admin.locator('#adm-linked-plan').waitFor({ state: 'hidden' });
+    assert.equal(await admin.locator('#adm-plan').inputValue(), 'monthly');
+    await admin.locator('[data-record-clear=adm-plan]').click();
+    assert(await admin.locator('#adm-plan').evaluate((el) => el.validity.valueMissing));
+    assert(await admin.locator('#adm-end').isDisabled());
+    assert.equal(await admin.locator('#adm-end').inputValue(), '');
+    await admin.locator('#adm-plan').selectOption('monthly');
+    assert(await admin.locator('#adm-end').isEnabled());
+    assert.equal(await admin.locator('#adm-farmName').inputValue(), 'مسودة المزرعة');
+    await admin.keyboard.press('Escape');
+    await admin.locator('#tenant-form').waitFor({ state: 'hidden' });
     await nav(owner, 'subscription');
     await owner.locator('[data-action=request-renewal]').click();
     await owner.locator('#renewal-form input[value=monthly]').check();
@@ -219,12 +267,22 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
       .waitFor({ timeout: 10000 });
     t.diagnostic('ظهر طلب التجديد لدى الإدارة ووصل القرار وسببه إلى المالك دون تحديث الصفحة.');
     const adminTab = async (name) => {
-      await admin.locator('nav [data-action="' + name + '"]').click();
+      await admin.locator('nav a[href][data-action="' + name + '"]').click();
       await admin.locator('#admin-' + name).waitFor();
+      checkRoute(admin, '/admin/' + name);
     };
     await adminTab('plans');
     await adminTab('smtp');
     await admin.locator('#smtp-form').waitFor();
+    await admin.goBack();
+    await admin.locator('#admin-plans').waitFor();
+    checkRoute(admin, '/admin/plans');
+    await admin.goForward();
+    await admin.locator('#smtp-form').waitFor();
+    checkRoute(admin, '/admin/smtp');
+    await admin.reload({ waitUntil: 'domcontentloaded' });
+    await admin.locator('#smtp-form').waitFor();
+    checkRoute(admin, '/admin/smtp');
     await Promise.all([
       admin.waitForResponse((r) => new URL(r.url()).pathname === '/api/admin/email-log'),
       adminTab('email-log'),
@@ -238,26 +296,54 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     assert.match(download.suggestedFilename(), /\.xlsx$/);
     assert.equal(await download.failure(), null);
     await owner.locator('.top-actions [data-action=logout]').click();
+    await expectLogin(owner);
+    const stockReport = '/reports?tab=stock';
+    await owner.goto(origin + stockReport, { waitUntil: 'domcontentloaded' });
+    await expectLogin(owner, stockReport);
+    await owner.reload({ waitUntil: 'domcontentloaded' });
     const nextState = owner.waitForResponse((r) => new URL(r.url()).pathname === '/api/state');
-    await submit(owner, loginSelector, { username: email, password }, 'login');
+    await submit(owner, loginSelector, { username: email, password }, 'login', stockReport);
     assert.equal((await (await nextState).json()).report.cash, 125000);
-    await expectFarm(owner, 'owner');
+    const stockTab = owner.locator('[data-action=report-tab][data-value=stock].active');
+    await stockTab.waitFor();
+    checkRoute(owner, '/reports', { tab: 'stock' });
     assert.deepEqual(loginRequests, Array(5).fill('/api/login'));
-    await nav(owner, 'reports');
     await owner.locator('[data-action=report-tab][data-value=journal]').click();
     await owner.locator('#ledgerAccount').waitFor();
+    checkRoute(owner, '/reports', { tab: 'journal' });
+    await owner.goBack();
+    await stockTab.waitFor();
+    checkRoute(owner, '/reports', { tab: 'stock' });
+    await owner.goForward();
+    await owner.locator('#ledgerAccount').waitFor();
+    checkRoute(owner, '/reports', { tab: 'journal' });
+    await owner.locator('#ledgerAccount').selectOption('111');
+    checkRoute(owner, '/reports', { tab: 'journal', account: '111' });
+    await owner.reload({ waitUntil: 'domcontentloaded' });
+    await owner.locator('#ledgerAccount').waitFor();
+    assert.equal(await owner.locator('#ledgerAccount').inputValue(), '111');
+    await owner.locator('#ledgerAccount').selectOption('');
     const journalLines = owner.locator('.workspace tbody tr').filter({ hasText: ref });
     assert.equal(await journalLines.count(), 2);
     t.diagnostic('بقي القيد المدين والدائن في دفتر اليومية بعد الدخول بالبريد، ونجح تنزيل سجل التجديد.');
     await nav(owner, 'subscription');
     await owner.locator('[data-renewal=declined] .renewal-reason').filter({ hasText: reason }).waitFor();
+    // The same decision banner may already be visible above the previous report.
+    await owner.locator('.sidebar [data-value=subscription][aria-current=page]').waitFor();
+    checkRoute(owner, '/subscription');
+    t.diagnostic('عاد المالك والمدير إلى الروابط المطلوبة بعد الدخول وحُفظت تبويبات التقارير والإدارة عند الرجوع والتقدّم والتحديث.');
 
-    await nav(owner, 'assets');
+    await owner.locator('.sidebar a[href][data-action=nav][data-value=assets]').click();
     await owner.locator('.workspace [data-action=master][data-value=barn]').click();
     await submit(owner, '#master-form', { code: 'H02', name: 'الحظيرة الثانية' }, 'master');
     await owner.locator('.asset-houses').filter({ hasText: 'H02' }).first().waitFor();
     await owner.locator('.workspace [data-action=event][data-value=asset]').click();
     const vehicle = owner.locator('#event-form');
+    await vehicle.locator('[name=barn]').selectOption('H02');
+    await vehicle.locator('[data-record-link=f-barn]').click();
+    assert.equal(await owner.locator('.record-overlay [name=name]').inputValue(), 'الحظيرة الثانية');
+    await owner.keyboard.press('Escape');
+    assert.equal(await vehicle.locator('[name=barn]').inputValue(), 'H02');
     await vehicle.locator('[name=category]').selectOption('vehicle');
     await vehicle.locator('[name=allocationScope]').selectOption('multiple');
     for (const barn of ['H01', 'H02'])
@@ -273,9 +359,10 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     );
     const registered = owner.locator('.asset-register').filter({ hasText: assetCode }).first();
     await registered.waitFor();
+    checkRoute(owner, '/assets');
     await owner.reload({ waitUntil: 'domcontentloaded' });
-    await nav(owner, 'assets');
     await registered.waitFor();
+    checkRoute(owner, '/assets');
     async function readVehicle() {
       const state = await owner.request.get(origin + '/api/state?mode=live&month=' + assetMonth);
       assert.equal(state.status(), 200);
@@ -326,7 +413,6 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     });
     await registered.filter({ hasText: newName }).waitFor();
     await owner.reload({ waitUntil: 'domcontentloaded' });
-    await nav(owner, 'assets');
     await editVehicle.click();
     assert.equal(await assetEditor.locator('[name=name]').inputValue(), newName);
     assert.equal(await assetEditor.locator('[name=distributionMethod]').inputValue(), 'custom');
@@ -359,8 +445,32 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
       assert.deepEqual(await row.locator('a').allTextContents(), [name, group, unit], code);
     }
     t.diagnostic('ظهرت الأصناف الستة في المزرعة الجديدة بأسمائها ومجموعاتها ووحدات قياسها.');
+    const choicePopup = owner.locator('#choice-popup');
+    const choiceSearch = owner.locator('#choice-search');
+    const choices = owner.locator('#choice-results [role=option]');
+    const createChoice = choicePopup.locator('button[data-choice-create]');
+    async function createFromChoice(control, name, formId) {
+      await control.click();
+      await choiceSearch.fill(name);
+      await createChoice.click();
+      assert.equal(await owner.locator(formId + ' [name=name]').inputValue(), name);
+    }
     const carton = { code: 'PACK-01', name: 'كرتون بيض', group: 'packing', unit: 'قطعة' };
     await addItem.click();
+    const quickUom = owner.locator('#master-form [name=unit]');
+    const clearChoice = (id) => owner.locator('[data-record-clear="' + id + '"]');
+    await owner.locator('#master-form [name=group]').selectOption('feed');
+    assert.equal(await clearChoice('f-unit').count(), 0);
+    await clearChoice('f-group').click();
+    await clearChoice('f-unit').press('Enter');
+    assert.equal(await quickUom.inputValue(), '');
+    assert(await quickUom.evaluate((el) => document.activeElement === el && el.validity.valueMissing));
+    assert.equal(await owner.locator('#master-form [data-record-link=f-unit]').count(), 0);
+    await quickUom.click();
+    await quickUom.fill('غرام');
+    await choices.first().waitFor();
+    await quickUom.press('Enter');
+    assert.equal(await quickUom.inputValue(), 'جرام');
     await submit(owner, '#master-form', carton, 'master');
     await itemName(carton.name).click();
     const editor = owner.locator('#item-form');
@@ -372,7 +482,12 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     await owner.locator('[data-action=item-list]').click();
     const status = owner.locator('#item-status');
     assert.equal(await status.inputValue(), '0');
+    assert.equal(await clearChoice('item-status').count(), 0);
     assert.equal(await itemName(renamed).count(), 0);
+    await status.click();
+    await choicePopup.waitFor();
+    assert.equal(await createChoice.isVisible(), false);
+    await choiceSearch.press('Escape');
     await status.selectOption('1');
     await itemName(renamed).waitFor();
 
@@ -478,8 +593,8 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     await addItem.click();
     const pendingItem = { code: 'TOOLS-01', name: 'فرشاة تنظيف', unit: 'قطعة' };
     await fillFields(quickItem, pendingItem);
-    await quickItem.locator('[data-action=group-inline]').click();
-    const inline = await submit(owner, '#group-inline-form', { ...group, name: 'أدوات التنظيف' }, 'master');
+    await createFromChoice(quickItem.locator('[name=group]'), 'أدوات التنظيف', '#group-inline-form');
+    const inline = await submit(owner, '#group-inline-form', { parent: group.parent, stockGroup: group.stockGroup }, 'master');
     const inlineGroup = await inline.json();
     await owner.locator('#group-inline-form').waitFor({ state: 'hidden' });
     assert.equal(await quickItem.locator('[name=group]').inputValue(), inlineGroup.code);
@@ -536,9 +651,73 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
       assert.equal(await visibleRows.count(), shown);
       assert(total > 230, status);
     }
+    const unitCalculator = owner.locator('#dialog #unit-calculator');
+    const calcItem = unitCalculator.locator('#calculator-item');
+    const calcFrom = unitCalculator.locator('#calculator-from');
+    const calcTo = unitCalculator.locator('#calculator-to');
+    const calcQuantity = unitCalculator.locator('#calculator-quantity');
+    const calcResult = unitCalculator.locator('#calculator-result');
+    async function openUnitCalculator() {
+      await owner.locator('[data-action=unit-calculator]').click();
+      await unitCalculator.waitFor();
+    }
+    const closeUnitCalculator = () => owner.locator('#dialog .dialog-head [data-action=close-dialog]').click();
+    async function calculate(from, to, amount, expected) {
+      await calcFrom.selectOption(from);
+      await calcTo.selectOption(to);
+      await calcQuantity.fill(amount);
+      assert.match(await calcResult.innerText(), expected);
+    }
     await owner.setViewportSize({ width: 1440, height: 960 });
     await nav(owner, 'units');
     await expectSeededDirectory();
+    await owner.keyboard.press('Control+k');
+    await choiceSearch.fill('F٠١');
+    await choiceSearch.press('Enter');
+    assert.equal(await editor.locator('[name=code]').inputValue(), 'F01');
+    await owner.locator('.sidebar [data-jump]').click();
+    await choiceSearch.fill('وحدات القياس');
+    await choiceSearch.press('Enter');
+    await owner.locator('#unit-search').waitFor();
+    await openUnitCalculator();
+    await calcFrom.selectOption('liter');
+    await calcFrom.press('k');
+    assert.equal(await choiceSearch.inputValue(), 'k');
+    await choiceSearch.press('Escape');
+    assert.equal(await calcFrom.inputValue(), 'liter');
+    const selectBox = await calcFrom.boundingBox();
+    await calcFrom.click();
+    const searchBox = await choiceSearch.boundingBox();
+    assert.equal(await choicePopup.locator('input').count(), 0);
+    assert(Math.abs(searchBox.y + searchBox.height / 2 - selectBox.y - selectBox.height / 2) < 4);
+    assert(searchBox.x < selectBox.x + selectBox.width && searchBox.x + searchBox.width > selectBox.x);
+    await choiceSearch.fill('not-a-real-unit');
+    assert.equal(await choices.count(), 0);
+    await choiceSearch.fill('KGM');
+    await choiceSearch.press('Enter');
+    assert.equal(await calcFrom.inputValue(), 'kg');
+    assert.equal(await calcTo.locator('option[value=liter]').count(), 0);
+    await calcTo.selectOption('pound');
+    await calcTo.click();
+    await choiceSearch.fill('جِـرَام');
+    await choices.filter({ hasText: /(?:^|[^\p{L}])جرام(?:$|[^\p{L}])/u }).click();
+    assert.equal(await calcTo.inputValue(), 'gram');
+    await calcQuantity.fill('١٫٢٥');
+    assert.match(await calcResult.innerText(), /1250\s*جرام/);
+    await clearChoice('calculator-to').click();
+    assert.equal(await calcTo.inputValue(), '');
+    assert.equal(await calcFrom.inputValue(), 'kg');
+    assert.equal(await calcResult.innerText(), '—');
+    assert.equal(await calcQuantity.inputValue(), '١٫٢٥');
+    assert(await unitCalculator.locator('#calculator-swap').isDisabled());
+    await calcTo.selectOption('gram');
+    assert.match(await calcResult.innerText(), /1250\s*جرام/);
+    await clearChoice('calculator-from').click();
+    assert.equal(await calcFrom.inputValue(), '');
+    assert(await calcTo.isDisabled());
+    assert.equal(await calcResult.innerText(), '—');
+    await closeUnitCalculator();
+    t.diagnostic('اختير الكيلوجرام برمزه المشترك من لوحة المفاتيح والجرام باسمه المشكول من نتائج البحث.');
     await owner.locator('#unit-category').selectOption('mass');
     const unitSearch = owner.locator('#unit-search');
     const matchingUnit = visibleRows.locator('[data-action=unit-edit]');
@@ -692,15 +871,27 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     await editCategory(renamedCategory).click();
     await categoryEditor.locator('[data-action=category-new-unit]').click();
     assert.equal(await unitEditor.locator('[name=category]').inputValue(), renamedCategory);
-    const openCategory = owner.locator('#unit-open-category');
+    const recordArrow = (id, page = owner) => page.locator('[data-record-link="' + id + '"]');
+    async function followRecord(id) {
+      const [record] = await Promise.all([
+        owner.context().waitForEvent('page', { timeout: 12000 }), recordArrow(id).click(),
+      ]);
+      record.setDefaultTimeout(12000);
+      record.on('pageerror', (error) => errors.push(error.message));
+      return record;
+    }
+    const openCategory = recordArrow('unit-category-input');
     assert.equal(await openCategory.getAttribute('href'), '/unit-categories?code=' + categoryCode);
-    await openCategory.click();
-    assert.equal(await categoryInput.inputValue(), renamedCategory);
-    await owner.goBack();
+    const selectedCategory = await followRecord('unit-category-input');
+    assert.equal(await selectedCategory.locator('#category-form [name=name]').inputValue(), renamedCategory);
+    await selectedCategory.close();
+    await unitEditor.locator('[name=category]').fill('نص غير مطابق لسجل');
+    assert.equal(await openCategory.count(), 0);
     await unitEditor.locator('[name=category]').fill('العدد');
     assert.equal(await openCategory.getAttribute('href'), '/unit-categories?code=count');
-    owner.once('dialog', (dialog) => dialog.dismiss());
-    await openCategory.click();
+    const countCategory = await followRecord('unit-category-input');
+    assert.equal(await countCategory.locator('#category-form [name=name]').inputValue(), 'العدد');
+    await countCategory.close();
     assert.equal(await unitEditor.locator('[name=category]').inputValue(), 'العدد');
     owner.once('dialog', (dialog) => dialog.accept());
     await owner.goBack();
@@ -785,6 +976,13 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
       { code: eggs, name: 'بيض مشترى', group: 'other', standardRate: '0.50' }, 'eggs', 'كرتون', 'طبق',
     );
     await createWithUnits({ code: feed, name: 'علف بياض', group: 'feed' }, 'feed', bag, '');
+    await openUnitCalculator();
+    await calcItem.selectOption(eggs);
+    await calculate('carton', 'tray', '2', /24\s*طبق/);
+    await calcItem.selectOption(feed);
+    await calculate('feedBag20', 'gram', '١٫٥', /30000\s*جرام/);
+    await closeUnitCalculator();
+    t.diagnostic('طبّقت الحاسبة معاملات كل صنف عند التحويل من الكرتون إلى الطبق ومن كيس العلف إلى الجرام.');
 
     const categoryFilter = owner.locator('#item-unitCategory');
     await categoryFilter.selectOption('mass');
@@ -813,7 +1011,13 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     async function recordStock(type, item, fields, defaultUnit, stockQuantity, total) {
       const action = type === 'sale' ? '[data-action=sell-stock]' : '[data-action=event][data-value=' + type + ']';
       await owner.locator('.workspace ' + action).click();
-      await stockForm.locator('[name=item]').selectOption(item);
+      const itemSelect = stockForm.locator('[name=item]');
+      if (type === 'purchase') {
+        await itemSelect.click();
+        await choiceSearch.fill(item.toLowerCase());
+        await choiceSearch.press('Enter');
+        assert.equal(await itemSelect.inputValue(), item);
+      } else await itemSelect.selectOption(item);
       assert.equal(await stockForm.locator('[name=uom]').inputValue(), defaultUnit);
       await fillFields(stockForm, fields);
       assert((await preview.locator('.unit-amount').allTextContents()).includes(stockQuantity));
@@ -873,32 +1077,97 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     await owner.waitForURL(origin + '/unit-conversions');
     await owner.setViewportSize({ width: 390, height: 844 });
     await expectSeededDirectory();
+    await openUnitCalculator();
+    await calculate('kelvin', 'fahrenheit', '٢٧٣٫١٥', /32\s*درجة فهرنهايت/);
+    await calcTo.click();
+    await choiceSearch.fill('celsius');
+    assert(await choicePopup.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      return box.left >= 0 && box.right <= innerWidth && el.scrollWidth <= el.clientWidth;
+    }));
+    await choiceSearch.press('Escape');
+    assert.equal(await choicePopup.isVisible(), false);
+    assert(await unitCalculator.isVisible());
+    assert(await calcTo.evaluate((el) => document.activeElement === el));
+    assert.equal(await calcTo.inputValue(), 'fahrenheit');
+    await calcQuantity.fill('-1');
+    assert.doesNotMatch(await calcResult.innerText(), /32\s*درجة فهرنهايت/);
+    assert(await unitCalculator.evaluate((form) => form.scrollWidth <= form.clientWidth));
+    await closeUnitCalculator();
     await visibleRows.first().locator('[data-select-conversion]').check();
     await owner.locator('[data-action=conversion-more]').click();
     assert.equal(await visibleRows.count(), 40);
     assert.equal(await owner.locator('[data-select-conversion]:checked').count(), 1);
     await owner.locator('#conversion-search').fill('ERP-UOM-CNV-00202');
+    const formulaText = await visibleRows.locator('td:last-child bdi').innerText();
+    assert.match(formulaText, /=/);
+    const [formulaFile] = await Promise.all([
+      owner.waitForEvent('download'),
+      owner.locator('[data-action=conversion-export]').first().click(),
+    ]);
+    assert((await readFile(await formulaFile.path(), 'utf8')).includes(formulaText));
     await visibleRows.locator('[data-action=conversion-edit]').click();
-    assert(await owner.locator('#conversion-value').isDisabled());
-    assert.equal(await owner.locator('#conversion-form button[type=submit]').count(), 0);
-    assert.match(await owner.locator('.conversion-equivalent').innerText(), /معادلة خاصة/);
+    const calculator = owner.locator('#conversion-calculator');
+    const reading = calculator.locator('#conversion-value');
+    const result = calculator.locator('output bdi').first();
+    assert.equal(await calculator.locator('button[type=submit]').count(), 0);
+    await reading.fill('٠');
+    assert.equal(await result.innerText(), '32');
+    await reading.fill('١٠٠');
+    assert.equal(await result.innerText(), '212');
+    await calculator.locator('[data-action=conversion-swap]').click();
+    assert.equal(await reading.inputValue(), '212');
+    assert.equal(await result.innerText(), '100');
+    await reading.fill('−٤٠');
+    assert.equal(await result.innerText(), '-40');
+    await reading.fill('-460');
+    assert(await reading.evaluate((input) => input.validity.customError));
+    await clearChoice('conversion-fromCode').click();
+    assert.equal(await calculator.locator('output').innerText(), '');
+    assert.equal(await calculator.locator('.conversion-formula').innerText(), '');
+    assert(await calculator.locator('[data-action=conversion-swap]').isDisabled());
+    assert.equal(await reading.inputValue(), '-460');
+    assert(await reading.evaluate((input) => input.validity.valid));
+    await fillFields(calculator, { fromCode: 'kelvin', toCode: 'fahrenheit', value: '٢٧٣٫١٥' });
+    assert.equal(await result.innerText(), '32');
+    assert(await calculator.evaluate((form) => form.scrollWidth <= form.clientWidth));
+    await owner.locator('[data-action=conversion-list]').click();
+    await owner.locator('#conversion-search').fill('ERP-UOM-CNV-00212');
+    await visibleRows.locator('[data-action=conversion-edit]').click();
+    await reading.fill('0');
+    assert(await reading.evaluate((input) => input.validity.customError));
+    await fillFields(calculator, { fromCode: 'kilohertz', value: '2' });
+    assert.equal(await result.innerText(), '149.896229');
+    await calculator.locator('[data-action=conversion-swap]').click();
+    assert.equal(await result.innerText(), '2');
     await owner.locator('[data-action=conversion-list]').click();
     await owner.locator('#conversion-search').fill('ERP-UOM-CNV-00010');
     await visibleRows.locator('[data-action=conversion-edit]').click();
-    assert.equal(await owner.locator('#conversion-value').inputValue(), '0');
-    assert(await owner.locator('#conversion-value').evaluate((input) => input.validity.customError));
+    assert.equal(await owner.locator('#conversion-fromCode').inputValue(), 'ellsUk');
+    assert.equal(await owner.locator('#conversion-toCode').inputValue(), 'meter');
+    assert.equal(await owner.locator('#conversion-value').inputValue(), '1.143');
+    assert(await owner.locator('#conversion-value').evaluate((input) => input.validity.valid));
+    await clearChoice('conversion-categoryCode').click();
+    for (const name of ['fromCode', 'toCode']) {
+      const selector = owner.locator('#conversion-' + name);
+      assert.equal(await selector.inputValue(), '');
+      assert(await selector.isDisabled());
+      assert(await owner.locator('[data-action=unit-inline][data-value=' + name + ']').isDisabled());
+    }
+    owner.once('dialog', (dialog) => dialog.accept());
+    t.diagnostic('حُسبت الحرارة والطول الموجي في الاتجاهين، وصُدّرت المعادلة، وظهر طول الإلّ البريطاني الصحيح.');
     await owner.locator('[data-action=conversion-list]').click();
     await owner.locator('[data-action=conversion-clear]').click();
     const quickConversion = owner.locator('#conversion-quick');
     await owner.locator('[data-action=conversion-add]').click();
-    await quickConversion.locator('[data-action=category-inline]').click();
-    const bundleCategory = await (await submit(owner, '#category-inline-form', { name: 'رزم التغليف' }, 'master')).json();
+    await createFromChoice(quickConversion.locator('[name=categoryCode]'), 'رزم التغليف', '#category-inline-form');
+    const bundleCategory = await (await submit(owner, '#category-inline-form', {}, 'master')).json();
     await owner.locator('#category-inline-form').waitFor({ state: 'hidden' });
     assert.equal(await quickConversion.locator('[name=categoryCode]').inputValue(), bundleCategory.code);
     async function addBundleUnit(field, name) {
-      await quickConversion.locator('[data-action=unit-inline][data-value=' + field + ']').click();
+      await createFromChoice(quickConversion.locator('[name=' + field + ']'), name, '#unit-inline-form');
       assert.equal(await owner.locator('#unit-inline-form [name=category]').inputValue(), bundleCategory.name);
-      const unit = await (await submit(owner, '#unit-inline-form', { name }, 'master')).json();
+      const unit = await (await submit(owner, '#unit-inline-form', {}, 'master')).json();
       await owner.locator('#unit-inline-form').waitFor({ state: 'hidden' });
       assert.equal(await quickConversion.locator('[name=' + field + ']').inputValue(), unit.code);
       return unit;
@@ -906,7 +1175,7 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     const bundle = await addBundleUnit('fromCode', 'رزمة ورق');
     const paperUnit = await addBundleUnit('toCode', 'ورقة');
     await quickConversion.locator('[name=value]').fill('٥٠٠');
-    assert.match(await quickConversion.locator('output').innerText(), /500\s*ورقة/);
+    await quickConversion.locator('output [data-direction=forward]').filter({ hasText: /500\s*ورقة/ }).waitFor();
     const bundleFactor = await (await submit(owner, '#conversion-quick', {}, 'master')).json();
     const bundleRow = visibleRows.filter({ hasText: bundleFactor.code });
     await bundleRow.waitFor();
@@ -938,10 +1207,29 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     await owner.locator('[data-action=conversion-list]').click();
     const editConversion = owner.locator('[data-action=conversion-edit][data-value="' + conversion.code + '"]');
     await owner.locator('#conversion-category').selectOption('mass');
+    await owner.locator('#conversion-search').fill('KGM رِطْل');
+    assert.equal(await visibleRows.count(), 1);
+    assert.equal(await visibleRows.locator('td:last-child bdi.num').textContent(), '2.204622622');
+    await owner.locator('#conversion-search').fill('');
     await owner.locator('#conversion-from').selectOption('kg');
     await owner.locator('#conversion-to').selectOption(poundCode);
     assert.equal(await visibleRows.count(), 1);
-    assert.equal(Number(await visibleRows.locator('td:last-child').textContent()), 2.204623);
+    assert.equal(await visibleRows.locator('td:last-child bdi.num').textContent(), '2.204622622');
+    await visibleRows.locator('[data-action=conversion-edit]').click();
+    assert.match(await conversionForm.locator('[data-direction=forward]').innerText(), /≈\s*2\.204622621848775807/);
+    assert.match(await conversionForm.locator('[data-direction=reverse]').innerText(), /=\s*0\.45359237/);
+    await openUnitCalculator();
+    assert.equal(await calcFrom.inputValue(), 'kg');
+    assert.equal(await calcTo.inputValue(), poundCode);
+    await calcQuantity.fill('١٠٠٠');
+    assert.match(await calcResult.innerText(), /2204\.62262/);
+    await unitCalculator.locator('#calculator-swap').click();
+    assert.equal(await calcFrom.inputValue(), poundCode);
+    assert.equal(await calcTo.inputValue(), 'kg');
+    assert.match(await calcResult.innerText(), /453\.59237\s*كجم/);
+    assert(await unitCalculator.evaluate((form) => form.scrollWidth <= form.clientWidth));
+    await closeUnitCalculator();
+    await owner.locator('[data-action=conversion-list]').click();
     await owner.locator('#conversion-to').selectOption('gram');
     await visibleRows.filter({ hasText: 'كجم' }).filter({ hasText: 'جرام' }).waitFor();
     t.diagnostic('ظهرت وحدات ERPNext ومعاملاتها في المزرعة الجديدة، وعادلت ٠٫٠٥ طن من العلف ٥٠ كجم في معاينة الشراء.');
@@ -963,6 +1251,12 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     await nav(owner, 'units');
     await owner.locator('#unit-search').fill(mg.name);
     await editMg.click();
+    await openUnitCalculator();
+    assert.equal(await calcFrom.inputValue(), mg.code);
+    await calcTo.selectOption('gram');
+    await calcQuantity.fill('2500');
+    assert.match(await calcResult.innerText(), /2\.5\s*جرام/);
+    await closeUnitCalculator();
     await unitEditor.locator('[data-action=unit-conversions]').click();
     await owner.waitForURL(origin + '/unit-conversions?unit=' + encodeURIComponent(mg.code));
     await editConversion.waitFor();
@@ -995,11 +1289,17 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     await owner.waitForFunction(() => document.querySelector('#item-uoms [name=factor]')?.value === '0.004');
     await itemFactor.fill('0.002');
     const oldEditor = await editor.elementHandle();
+    await openUnitCalculator();
+    await calculate(mg.code, 'gram', '2500', /(?<![\d.])5\s*جرام/);
     await submit(conversionPage, '#conversion-form', { value: '0.001' }, 'master');
     await oldEditor.waitForElementState('hidden');
     await conversionPage.close();
+    assert.equal(await calcQuantity.inputValue(), '2500');
+    assert.match(await calcResult.innerText(), /(?<![\d.])5\s*جرام/);
+    await closeUnitCalculator();
     assert.equal(await itemFactor.inputValue(), '0.002');
     assert.equal(await editor.locator('[name=code]').inputValue(), customPowder.code);
+    t.diagnostic('استخدمت الحاسبة معامل الوحدة العام ثم معامل مسودة الصنف دون فقد التعديلات عند إغلاقها.');
     t.diagnostic('تحدّث اقتراح المعامل في مسودة الصنف من تبويب آخر، واحتفظت المسودة بالمعامل عند تعديله يدويًا.');
     await submit(owner, '#item-form', {}, 'master');
     await owner.waitForURL(origin + '/items?code=' + customPowder.code + '#uom');
@@ -1016,11 +1316,175 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     assert.equal(Number(afterPurchases.unitConversions.find((row) => row.code === conversion.code).value), 0.001);
     t.diagnostic('حُسب رصيد الصنف الأول بالمعامل العام دون إضافة صف، وطُبق المعامل اليدوي على الصنف الثاني وحده.');
 
+    await nav(owner, 'items');
+    await owner.locator('.item-add summary').click();
+    await owner.locator('.item-add [data-action=item-full]').click();
+    const temperature = { code: 'THERM-01', name: 'اختبار الحرارة', group: 'other', unit: 'درجة فهرنهايت', standardRate: '10' };
+    await fillFields(editor, temperature);
+    await editor.locator('[data-action=item-tab][data-value=uom]').click();
+    await editor.locator('[data-action=item-add-unit]').click();
+    await editor.locator('[name=altUnit]').fill('درجة مئوية');
+    assert(await itemFactor.isDisabled());
+    assert.match(await editor.locator('.item-equivalent').innerText(), /°F = °C/);
+    const thermalItem = await (await submit(owner, '#item-form', {}, 'master')).json();
+    assert.deepEqual(thermalItem.uoms, [{ unit: 'درجة مئوية', formula: 'celsius:fahrenheit' }]);
+    await owner.waitForURL(origin + '/items?code=' + temperature.code + '#uom');
+    await editor.locator('button[type=submit]:enabled').waitFor();
+    await nav(owner, 'inventory');
+    await recordStock('purchase', temperature.code, {
+      uom: 'درجة مئوية', ref: 'BUY-TEMP', qty: '40', price: '2', party: 'المورد',
+    }, temperature.unit, '104 درجة فهرنهايت', '80.00');
+    await recordStock('sale', temperature.code, {
+      uom: 'درجة مئوية', ref: 'SELL-TEMP', qty: '20', party: 'العميل',
+    }, temperature.unit, '68 درجة فهرنهايت', '680.00');
+    assert.match(await exportCsv('moves'), /"20","درجة مئوية","°F = °C × 9\/5 \+ 32","68","درجة فهرنهايت","-68","36"/);
+    t.diagnostic('حُفظت معادلة الحرارة في الصنف وطبّقت حسب الكمية في الشراء والبيع والتكلفة والتصدير.');
+
+    await nav(owner, 'items');
+    await addItem.click();
+    const fabric = { code: 'CLOTH-01', name: 'قماش اختبار', group: 'other', unit: 'إل بريطاني' };
+    await submit(owner, '#master-form', fabric, 'master');
+    await itemName(fabric.name).waitFor();
+    await nav(owner, 'inventory');
+    await recordStock('purchase', fabric.code, {
+      uom: 'متر', ref: 'BUY-ELL', qty: '1.143', price: '10', party: 'المورد',
+    }, fabric.unit, '1 إل بريطاني', '11.43');
+    assert.match(await exportCsv('moves'), /"1.143","متر","ell = m \/ 1.143","1","إل بريطاني"/);
+    await recordStock('purchase', 'F01', {
+      uom: 'رطل', ref: 'BUY-LB', qty: '1000', price: '0.25', party: 'المورد',
+    }, 'كجم', '453.592 كجم', '250.00');
+    const poundCsv = await exportCsv('moves');
+    assert.match(poundCsv, /"1000","رطل","0.45359237","453.592","كجم".*"45359237\/100000000"/);
+    t.diagnostic('تطابقت المعاينة والكمية المحفوظة والنسبة الدقيقة في تصدير شراء العلف بالرطل.');
+
+    await owner.locator('.workspace [data-action=event][data-value=purchase]').click();
+    const draftPurchase = { ref: 'UNPOSTED-LINK', qty: '7', party: 'مورد مستلزمات المزرعة' };
+    await fillFields(stockForm, draftPurchase);
+    await createFromChoice(stockForm.locator('[name=item]'), 'صنف جديد من فاتورة الشراء', '#linked-master-form');
+    const itemGroup = owner.locator('#linked-master-form [name=group]');
+    await createFromChoice(itemGroup, 'مستلزمات الصيانة', '#group-inline-form');
+    const parentPicker = owner.locator('#group-inline-form [name=parent]');
+    await createFromChoice(parentPicker, 'أدوات المزرعة', '#group-parent-form');
+    const newParent = await (await submit(owner, '#group-parent-form', {}, 'master')).json();
+    await owner.locator('#group-parent-form').waitFor({ state: 'hidden' });
+    assert.equal(newParent.isGroup, true);
+    assert.equal(await parentPicker.inputValue(), newParent.code);
+    const subgroup = await (await submit(owner, '#group-inline-form', {}, 'master')).json();
+    await owner.locator('#group-inline-form').waitFor({ state: 'hidden' });
+    assert.equal(await itemGroup.inputValue(), subgroup.code);
+    const itemLink = await (await submit(owner, '#linked-master-form', { code: 'LINKED-01' }, 'master')).json();
+    await owner.locator('#linked-master-form').waitFor({ state: 'hidden' });
+    assert.equal(await stockForm.locator('[name=item]').inputValue(), itemLink.code);
+    assert.equal(await stockForm.locator('[name=uom]').inputValue(), itemLink.unit);
+    for (const [field, value] of Object.entries(draftPurchase))
+      assert.equal(await stockForm.locator('[name="' + field + '"]').inputValue(), value);
+    await stockForm.locator('[name=price]').fill('45');
+    const linkedEditor = await followRecord('f-item');
+    assert.equal(await linkedEditor.locator('#item-form [name=code]').inputValue(), itemLink.code);
+    assert.equal(await recordArrow('f-group', linkedEditor).getAttribute('href'),
+      '/item-groups?code=' + encodeURIComponent(subgroup.code));
+    await submit(linkedEditor, '#item-form', { name: 'صنف معدّل من سهم الشراء' }, 'master');
+    await owner.waitForFunction(() =>
+      document.querySelector('#event-form [name=item]')?.selectedOptions[0]?.text.includes('صنف معدّل من سهم الشراء'));
+    await linkedEditor.close();
+    await recordArrow('f-location').click();
+    await submit(owner, '.record-overlay #input-text-form', { name: 'المستودع بعد التعديل' }, 'input-text');
+    await owner.waitForFunction(() =>
+      document.querySelector('#event-form [name=location]')?.selectedOptions[0]?.text.includes('المستودع بعد التعديل'));
+    for (const [field, value] of Object.entries({ ...draftPurchase, price: '45', item: itemLink.code }))
+      assert.equal(await stockForm.locator('[name="' + field + '"]').inputValue(), value);
+    await stockForm.locator('[name=item]').selectOption('F01');
+    const newPack = 'عبوة علف 25 كجم';
+    await createFromChoice(stockForm.locator('[name=uom]'), newPack, '#unit-inline-form');
+    await submit(owner, '#unit-inline-form', { linkedFactor: '٢٥' }, 'master');
+    await owner.locator('#unit-inline-form').waitFor({ state: 'hidden' });
+    assert.equal(await stockForm.locator('[name=uom]').inputValue(), newPack);
+    assert.match(await preview.innerText(), /175\s*كجم/);
+    await clearChoice('f-uom').click();
+    assert.equal(await stockForm.locator('[name=uom]').inputValue(), '');
+    assert(await stockForm.locator('[name=uom]').evaluate((el) => el.validity.valueMissing));
+    assert(await preview.isHidden());
+    await owner.keyboard.type('KGM');
+    await owner.keyboard.press('Enter');
+    assert.equal(await stockForm.locator('[name=uom]').inputValue(), 'كجم');
+    await clearChoice('f-item').click();
+    assert.equal(await stockForm.locator('[name=item]').inputValue(), '');
+    assert.equal(await stockForm.locator('[name=uom]').inputValue(), '');
+    assert.equal(await stockForm.locator('[name=qty]').inputValue(), draftPurchase.qty);
+    assert.equal(await stockForm.locator('[name=party]').inputValue(), draftPurchase.party);
+    assert.equal(await stockForm.locator('[name=item] option[value=F01]').count(), 1);
+    t.diagnostic('أزيل الاختيار من الحقل وبقي الصنف في القائمة، وحُفظت الكمية وبيانات المورد في المسودة.');
+    await owner.locator('#dialog .dialog-head [data-action=close-dialog]').click();
+    t.diagnostic('أضيف الصنف من قائمة الشراء دون ترحيل الفاتورة، وظهرت معاينة وحدة جديدة بمعامل عام.');
+
+    await nav(owner, 'units');
+    await openUnitCalculator();
+    await calcFrom.selectOption('kg');
+    await calcQuantity.fill('40');
+    await createFromChoice(calcTo, 'عبوة 8 كجم', '#unit-inline-form');
+    await submit(owner, '#unit-inline-form', { linkedFactor: '٨' }, 'master');
+    await owner.locator('#unit-inline-form').waitFor({ state: 'hidden' });
+    assert.match(await calcResult.innerText(), /5\s*عبوة 8 كجم/);
+    await unitCalculator.locator('#calculator-swap').click();
+    assert.match(await calcResult.innerText(), /320\s*كجم/);
+    await closeUnitCalculator();
+    t.diagnostic('ارتبطت الوحدة الجديدة بالحاسبة وحُسب التحويل بالاتجاهين دون إعادة الفتح.');
+
+    await nav(owner, 'items');
+    await owner.locator('.item-add summary').click();
+    await owner.locator('.item-add [data-action=item-full]').click();
+    await fillFields(editor, { code: 'UNIT-LINK', name: 'صنف بوحدة شراء خاصة', group: 'other', unit: 'كجم' });
+    const itemTab = (key) => editor.locator('[data-action=item-tab][data-value=' + key + ']').click();
+    await itemTab('sales');
+    await editor.locator('[name=salesUom]').selectOption('جرام');
+    await itemTab('details');
+    const baseField = editor.locator('[name=unit]');
+    await baseField.click();
+    await baseField.fill('وحدة للبحث فقط');
+    await baseField.press('Escape');
+    assert.equal(await baseField.inputValue(), 'كجم');
+    assert.equal(await editor.locator('[name=salesUom]').inputValue(), 'جرام');
+    await itemTab('purchasing');
+    const purchaseUnit = editor.locator('[name=purchaseUom]');
+    await createFromChoice(purchaseUnit, 'كيس خاص', '#unit-inline-form');
+    await submit(owner, '#unit-inline-form', {}, 'master');
+    await editor.locator('[name=factor]').waitFor();
+    assert.equal(await purchaseUnit.inputValue(), 'كيس خاص');
+    assert.equal(await editor.locator('[name=factor]').inputValue(), '');
+    const linkedItem = await (await submit(owner, '#item-form', { factor: '12' }, 'master')).json();
+    assert.equal(linkedItem.purchaseUom, 'كيس خاص');
+    assert.equal(linkedItem.salesUom, 'جرام');
+    assert.equal(linkedItem.uoms[0].factor, '12');
+    t.diagnostic('بقيت وحدة البيع بعد إلغاء البحث، وطلبت وحدة الشراء الجديدة معاملًا خاصًا بالصنف.');
+
+    await editor.locator('button[type=submit]:enabled').waitFor();
+    await owner.locator('#mode').selectOption('demo');
+    await owner.locator('.sidebar [data-value=dashboard][aria-current=page]').waitFor();
+    await nav(owner, 'units');
+    await owner.locator('[data-action=unit-more]').click();
+    const unitLinks = owner.locator('#item-results a[data-action=unit-edit]');
+    assert.equal(await unitLinks.count(), 40);
+    assert.equal(new URL(await unitLinks.last().getAttribute('href'), origin).searchParams.get('mode'), 'demo');
+    await nav(owner, 'items');
+    checkRoute(owner, '/items', { mode: 'demo' });
+    await owner.locator('#item-code').fill('F01');
+    const filteredItem = owner.locator('#item-results a[data-action=item-edit][data-value=F01]');
+    const trainingHref = new URL(await filteredItem.getAttribute('href'), origin);
+    assert.equal(trainingHref.searchParams.get('mode'), 'demo');
+    assert.equal(trainingHref.hash, '#details');
+    await addItem.click();
+    const trainingUnit = await followRecord('f-unit');
+    await trainingUnit.locator('#unit-form').waitFor();
+    assert.equal(await trainingUnit.locator('#mode').inputValue(), 'demo');
+    await trainingUnit.close();
+    t.diagnostic('فتح السهم الوحدة في وضع التدريب وبقيت مسودات المشتريات عند تعديل السجلات المرتبطة.');
+
     await transact(async ({ manager }) => {
       const entry = await manager
         .getRepository('events')
         .findOneByOrFail({ tenant_id: tenant, mode: 'live', ref });
       assert.equal(entry.type, 'capital');
+      assert.equal(await manager.getRepository('events').countBy({ tenant_id: tenant, mode: 'live', ref: draftPurchase.ref }), 0);
       assert.equal(JSON.parse(entry.payload).amount, '1250');
       const account = await manager
         .getRepository('users')

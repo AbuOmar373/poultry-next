@@ -1,5 +1,8 @@
 import { createUnitDirectory } from './unit-directory.js';
-import { categoryByName, categoryURL, unitsInCategoryURL } from './unit-categories.js';
+import { workspaceURL } from './farm-routes.js';
+import { normalizeNumber } from './conversion-factors.js';
+import { matchesSearch, unitSearchFields } from './search-text.js';
+import { addLinkedCategory, categoryByName, categoryURL, unitsInCategoryURL } from './unit-categories.js';
 
 export const isUnitsPath = () => /^\/units\/?$/.test(location.pathname);
 export const unitURL = (code) => '/units?code=' + encodeURIComponent(code);
@@ -52,11 +55,10 @@ export function createUnitDesk({
     directory.reset();
   }
   function matches(unit) {
-    const q = key(filters.search);
-    return (!q || [unit.name, unit.symbol, unit.commonCode, ...(unit.aliases ?? [])].some((s) => key(s).includes(q))) &&
-      (!filters.category || filters.category === unit.categoryCode) &&
+    return (!filters.category || filters.category === unit.categoryCode) &&
       (!filters.status || String(+unit.enabled) === filters.status) &&
-      (!filters.whole || String(+!!unit.wholeUnit) === filters.whole);
+      (!filters.whole || String(+!!unit.wholeUnit) === filters.whole) &&
+      (!filters.search || matchesSearch(filters.search, unitSearchFields(unit), unit.category));
   }
   function filtered() {
     const col = filters.sort;
@@ -89,6 +91,7 @@ export function createUnitDesk({
         <div class="actions">
           ${btn(tr('فئات وحدات القياس'), 'nav', 'unit-categories', '', 'categories')}
           ${btn(tr('معاملات التحويل'), 'nav', 'unit-conversions', '', 'convert')}
+          ${btn(tr('حاسبة التحويل'), 'unit-calculator', '', '', 'calculator')}
           ${icon('reload', 'refresh', tr('تحديث القائمة'))}
           ${icon('export', 'download', tr('تصدير CSV'))}
           <div class="item-add">
@@ -118,60 +121,56 @@ export function createUnitDesk({
     </section>`;
   }
 
-  const nameField = (unit) => field({
-    id: 'unit-name', name: 'name', label: tr('اسم الوحدة'), value: unit.name, maxLength: 30, readOnly: unit.builtIn,
+  const nameField = (unit, prefix = '') => field({
+    id: prefix + 'unit-name', name: 'name', label: tr('اسم الوحدة'), value: unit.name, maxLength: 30, readOnly: unit.builtIn,
     help: unit.builtIn ? tr('اسم الوحدة المدمجة ثابت.') : '',
   });
-  function categoryField(unit, standalone = false, fixed = false) {
+  function categoryField(unit, fixed = false, prefix = '') {
     const input = field({
-      id: 'unit-category-input', name: 'category', label: tr('الفئة'), value: unit.category, maxLength: 80,
-      list: fixed ? undefined : 'unit-categories', readOnly: fixed, required: false,
+      id: prefix + 'unit-category-input', name: 'category', label: tr('الفئة'), value: unit.category, maxLength: 80,
+      list: fixed ? undefined : prefix + 'unit-categories', readOnly: fixed, required: false,
     });
     if (fixed) return input;
     return `<div class="item-group-field">${input}
-      ${standalone ? `<a id="unit-open-category" class="btn icon-only" data-action="category-edit" hidden
-        title="${tr('فتح الفئة')}" aria-label="${tr('فتح الفئة')}">${I('categories')}</a>` : ''}
       <button type="button" class="btn icon-only" data-action="category-inline"
         title="${tr('أضف فئة')}" aria-label="${tr('أضف فئة')}">${I('plus')}</button>
-      <datalist id="unit-categories">${categories().map(({name}) => `<option value="${E(name)}"></option>`).join('')}</datalist>
+      <datalist id="${prefix}unit-categories">${categories().map(({name}) => `<option value="${E(name)}"></option>`).join('')}</datalist>
     </div>`;
   }
-  function syncCategoryLink() {
-    const link = byId('unit-open-category');
-    if (!link) return;
-    const category = categoryByName(farm(), editor().elements.category.value);
-    link.hidden = !category;
-    if (category) {
-      link.dataset.value = category.code;
-      link.href = categoryURL(category.code);
-    }
-  }
-  function mounted() {
-    directory.mounted();
-    syncCategoryLink();
-  }
-  function fields(unit, standalone = false, fixedCategory = false) {
+  function fields(unit, fixedCategory = false, prefix = '') {
     const optional = (name, label, maxLength, extra = {}) =>
-      field({ id: 'unit-' + name, name, label, value: unit[name], maxLength, required: false, ...extra });
+      field({ id: prefix + 'unit-' + name, name, label, value: unit[name], maxLength, required: false, ...extra });
     const check = (name, text, checked, help) => `<label class="item-check">
       <input type="checkbox" name="${name}" ${checked ? 'checked' : ''}>
       <span>${text}<small>${help}</small></span></label>`;
     return `<div class="item-pair">
       <div class="item-stack">
-        ${nameField(unit)}
+        ${nameField(unit, prefix)}
         ${optional('symbol', tr('الرمز'), 30)}
         ${optional('commonCode', tr('الرمز المشترك'), 3, { help: tr('رمز الوحدة وفق معيار UN/CEFACT، مثل KGM للكيلوجرام.') })}
         ${optional('description', tr('الوصف'), 2000, { type: 'textarea' })}
       </div>
       <div class="item-stack">
-        ${categoryField(unit, standalone, fixedCategory)}
+        ${categoryField(unit, fixedCategory, prefix)}
         ${check('enabled', tr('مفعّلة'), unit.enabled !== false, tr('عند التعطيل تبقى السجلات السابقة وتُمنع الحركات الجديدة بهذه الوحدة.'))}
         ${check('wholeUnit', tr('أعداد صحيحة فقط'), unit.wholeUnit, tr('امنع الكسور في الكمية المدخلة بهذه الوحدة، أو في الرصيد المحوّل إليها.'))}
       </div>
     </div>`;
   }
 
-  function quick(targetInput) {
+  function linkedCategory(control) {
+    if (control?.id === 'item-unit') return byId('item-unitCategory')?.value;
+    if (control?.dataset.conversionFilter) return byId('conversion-category')?.value;
+    return control?.form?.elements.categoryCode?.value;
+  }
+  function createLinked(control, query, options = {}) {
+    if (control.disabled || control.readOnly) return;
+    const categoryCode = options.base?.categoryCode ?? linkedCategory(control);
+    if (control.form?.elements.categoryCode && !categoryCode) return;
+    if (categoryCode && !farm().unitCategories.some((row) => row.code === categoryCode)) return;
+    quick(control, query, options);
+  }
+  function quick(targetInput, query, { base, selected } = {}) {
     let target = byId('dialog');
     if (targetInput) {
       target = document.createElement('dialog');
@@ -180,21 +179,30 @@ export function createUnitDesk({
       target.addEventListener('close', () => target.remove(), { once: true });
       byId('dialog').after(target);
     } else target.reopen = () => quick();
-    const categoryCode = targetInput?.form.elements.categoryCode?.value;
-    const name = categoryCode ? '' : targetInput?.value.trim();
+    const prefix = targetInput && editor() ? 'linked-' : '';
+    const categoryCode = base?.categoryCode ?? linkedCategory(targetInput);
+    const name = targetInput?.tagName === 'INPUT' ? targetInput.value.trim() : '';
     const unit = {
-      name: name && !findUnit(farm(), name) ? name : '',
+      name: query?.trim() ?? (name && !findUnit(farm(), name) ? name : ''),
       category: categoryCode ? farm().unitCategories.find((c) => c.code === categoryCode).name :
         targetInput ? '' : categoryName(),
     };
-    dialog(tr('وحدة قياس جديدة'), '', `<form id="${targetInput ? 'unit-inline-form' : 'unit-quick'}" class="item-quick">
-      <div class="item-stack">${nameField(unit)}${categoryField(unit, false, !!categoryCode)}</div>
+    const factor = base ? field({
+      name: 'linkedFactor', label: tr('معامل التحويل'), inputMode: 'decimal', maxLength: 30,
+      help: tr('أدخل ما يعادل وحدة واحدة بوحدة {unit}. يسري هذا المعامل على جميع الأصناف.', { unit: base.name }),
+    }) : '';
+    dialog(base ? tr('أضف وحدة ومعامل تحويل عام') : tr('وحدة قياس جديدة'), '', `<form id="${targetInput ? 'unit-inline-form' : 'unit-quick'}" class="item-quick">
+      <div class="item-stack">${nameField(unit, prefix)}${categoryField(unit, !!categoryCode, prefix)}</div>
+      ${factor}
       <div class="form-error" role="alert"></div>
       <div class="form-foot">
         ${btn(tr('تعديل النموذج الكامل'), 'unit-full')}
         <button type="submit" class="btn primary">${tr('حفظ')}</button>
       </div></form>`, target);
-    target.querySelector('form').unitTarget = targetInput;
+    const form = target.querySelector('form');
+    form.unitTarget = targetInput;
+    form.unitBase = base;
+    form.unitSelected = selected;
     target.querySelector('[name=name]').focus();
   }
   function render() {
@@ -215,12 +223,13 @@ export function createUnitDesk({
         </div>
         <div class="actions">
           ${code ? btn(tr('معاملات التحويل'), 'unit-conversions', code, '', 'convert') : ''}
+          ${btn(tr('حاسبة التحويل'), 'unit-calculator', '', '', 'calculator')}
           ${uses ? btn(tr('الأصناف المرتبطة ({count})', { count: uses }), 'unit-items', code, '', 'box') : ''}
           <button class="btn primary" type="submit">${tr('حفظ')}</button>
         </div>
       </header>
       <div class="form-error" role="alert"></div>
-      <section class="item-section"><div>${fields(unit, true)}</div></section>
+      <section class="item-section"><div>${fields(unit)}</div></section>
     </form>`;
   }
   function markDirty() {
@@ -230,21 +239,26 @@ export function createUnitDesk({
   function input(el) {
     if (el.dataset.unitFilter) {
       filters[el.dataset.unitFilter] = el.value;
-      if (el.dataset.unitFilter === 'category') history.replaceState(null, '', listURL());
+      if (el.dataset.unitFilter === 'category') history.replaceState(null, '', workspaceURL(listURL()));
       update();
     }
-    if (el.form?.id === 'unit-form') {
-      if (el.name === 'category') syncCategoryLink();
-      markDirty();
-    }
+    if (el.form?.id === 'unit-form') markDirty();
   }
   function capture() {
-    if (!dirty()) return;
-    const modified = editor().dataset.modified;
+    const form = dirty() ? editor() : document.querySelector('dialog[open] #unit-quick');
+    if (!form) return;
+    const modified = form.dataset.modified;
+    const field = form.elements.category;
+    const selected = categoryByName(farm(), field.value);
     return () => {
-      if (!editor()) return;
-      editor().dataset.modified = modified;
-      syncCategoryLink();
+      const next = byId(form.id);
+      if (!next) return;
+      // Reusing the old label after a rename would create a second category.
+      const category = selected && farm().unitCategories.find((row) => row.code === selected.code);
+      if (category && category.name !== selected.name && next.elements.category.value === field.value)
+        next.elements.category.value = category.name;
+      if (next !== editor()) return;
+      next.dataset.modified = modified;
       markDirty();
     };
   }
@@ -253,6 +267,10 @@ export function createUnitDesk({
     unit.categoryCode = categoryByName(farm(), unit.category)?.code;
     unit.enabled = form.elements.enabled?.checked ?? true;
     unit.wholeUnit = !!form.elements.wholeUnit?.checked;
+    if (form.unitBase) {
+      unit.linkedConversion = { toCode: form.unitBase.code, value: normalizeNumber(unit.linkedFactor) };
+      delete unit.linkedFactor;
+    }
     if (form.dataset.original) unit.modified = form.dataset.modified;
     return unit;
   }
@@ -271,21 +289,20 @@ export function createUnitDesk({
       case 'unit-inline': {
         const control = button.closest('.item-uom-row')?.querySelector('[name=altUnit]') ||
           button.form.elements.namedItem(code);
-        return quick(control);
+        return createLinked(control);
       }
       case 'unit-new': return navigate(createURL());
       case 'unit-full': {
         const form = button.form;
         const draft = value(form);
         if (form.unitTarget) {
-          form.firstElementChild.outerHTML = fields(draft, false, !!form.unitTarget.form.elements.categoryCode);
+          form.firstElementChild.outerHTML = fields(draft, form.elements.category.readOnly, editor() ? 'linked-' : '');
           button.remove();
           form.querySelector('[name=symbol]').focus();
         } else {
           navigate(createURL());
           editor().elements.namedItem('name').value = draft.name;
           editor().elements.category.value = draft.category;
-          syncCategoryLink();
           if (draft.name || draft.category) markDirty();
         }
         return;
@@ -317,21 +334,29 @@ export function createUnitDesk({
       }
     }
   }
-  function saved(form, unit) {
+  function saved(form, record) {
+    const { linkedConversion, ...unit } = record;
     if (form.unitTarget) {
       const control = form.unitTarget;
       farm().units = [...farm().units, unit];
+      if (linkedConversion) farm().unitConversions = [...farm().unitConversions, linkedConversion];
+      if (unit.categoryCode) addLinkedCategory(farm(), { code: unit.categoryCode, name: unit.category, used: true });
       form.closest('dialog').close();
       if (unit.enabled) {
+        const label = [unit.symbol, unit.category].filter(Boolean).join(' · ');
+        for (const list of document.querySelectorAll('datalist[id$="stock-units"], datalist[id$="weight-units"]'))
+          list.append(new Option(label, unit.name));
+        for (const filter of document.querySelectorAll('#item-unit, #conversion-from, #conversion-to')) {
+          const category = linkedCategory(filter);
+          if (filter !== control && (!category || unit.categoryCode === category)) filter.add(new Option(unit.name, unit.code));
+        }
+        if (form.unitSelected) return form.unitSelected(control, unit);
         if (control.tagName === 'SELECT') {
           control.add(new Option(unit.name, unit.code));
           control.value = unit.code;
-        } else {
-          const label = [unit.symbol, unit.category].filter(Boolean).join(' · ');
-          for (const id of ['stock-units', 'weight-units']) byId(id)?.append(new Option(label, unit.name));
-          control.value = unit.name;
-        }
+        } else control.value = unit.name;
         control.dispatchEvent(new Event('input', { bubbles: true }));
+        if (control.id === 'calculator-from') control.dispatchEvent(new Event('change', { bubbles: true }));
       } else toast(tr('حُفظت الوحدة معطّلة. فعّلها قبل ربطها بصنف.'));
       control.focus();
       return;
@@ -343,5 +368,8 @@ export function createUnitDesk({
       history.replaceState(null, '', editURL(unit.code));
     } else history.replaceState(null, '', listURL());
   }
-  return { render, mounted, canLeave, dirty, reset, capture, input, currentURL, selectRows, action, value, saved };
+  function calculatorPreset() {
+    return { fromCode: editor()?.dataset.original, categoryCode: filters.category };
+  }
+  return { render, mounted: directory.mounted, canLeave, dirty, reset, capture, input, currentURL, selectRows, action, value, saved, calculatorPreset, createLinked };
 }
