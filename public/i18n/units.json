@@ -1,4 +1,5 @@
 {
+  "يتطلب هذا التحويل معادلة خاصة ولا يقبل معاملًا ثابتًا.": ["This conversion requires a special formula. A fixed factor cannot be used.", "इस रूपांतरण के लिए एक विशेष सूत्र चाहिए। स्थिर गुणक का उपयोग नहीं किया जा सकता।"],
   "وحدات القياس": ["Units of measure", "माप की इकाइयाँ"],
   "معاملات التحويل": ["Conversion factors", "रूपांतरण गुणांक"],
   "أصناف الفئة": ["Items in category", "श्रेणी के आइटम"],
@@ -14,7 +15,10 @@
   "اختر وحدتين مختلفتين.": ["Choose two different units.", "दो अलग-अलग इकाइयाँ चुनें।"],
   "يوجد معامل تحويل بين هاتين الوحدتين بالفعل.": ["A conversion factor already exists between these units.", "इन इकाइयों के बीच रूपांतरण गुणांक पहले से मौजूद है।"],
   "اختر وحدات قياس مفعّلة.": ["Choose enabled units.", "सक्रिय इकाइयाँ चुनें।"],
-  "أدخل قيمة أكبر من صفر وحتى 1000000 بتسع منازل عشرية على الأكثر.": ["Enter a value above zero and up to 1,000,000 with at most nine decimal places.", "शून्य से अधिक और 10,00,000 तक का मान दर्ज करें। दशमलव के बाद अधिकतम नौ अंक हो सकते हैं।"],
+  "مرجعي": ["Reference", "संदर्भ"],
+  "تحويل الوحدة إلى نفسها يساوي 1 دائمًا.": ["Converting a unit to itself always gives a factor of 1.", "किसी इकाई को उसी इकाई में बदलने का गुणक हमेशा 1 होता है।"],
+  "يتطلب هذا التحويل معادلة خاصة. تُعرض قيمة ERPNext للرجوع إليها فقط ولا تُستخدم في حركات المخزون.": ["This conversion needs a formula. The ERPNext value is for reference only and is excluded from stock movements.", "इस रूपांतरण के लिए एक विशेष सूत्र चाहिए। ERPNext का मान केवल संदर्भ के लिए है और स्टॉक लेनदेन में इस्तेमाल नहीं होता।"],
+  "القيمة المسجلة في ERPNext صفر. أدخل معاملًا صحيحًا لتفعيل التحويل في المخزون.": ["The value in ERPNext is zero. Enter a valid factor to enable this stock conversion.", "ERPNext में दर्ज मान शून्य है। इस स्टॉक रूपांतरण को चालू करने के लिए मान्य गुणक दर्ज करें।"],
   "أدخل ما يعادل وحدة واحدة من المصدر بوحدة الوجهة.": ["Enter the number of destination units in one source unit.", "स्रोत की एक इकाई में गंतव्य की कितनी इकाइयाँ हैं, यह दर्ज करें।"],
   "يُطبّق المعامل في الاتجاهين على الحركات الجديدة. لمعامل الصنف الخاص الأولوية.": ["New transactions use this factor in both directions. An item’s own factor takes priority.", "नए लेनदेन में यह गुणांक दोनों दिशाओं में लागू होता है। आइटम के अपने गुणांक को प्राथमिकता मिलती है।"],
   "عند اختيار وحدة إضافية، يُقترح معامل التحويل العام إن وُجد. يمكنك تعديله لهذا الصنف.": ["Selecting another unit suggests the general conversion factor when available. You can change it for this item.", "दूसरी इकाई चुनने पर उपलब्ध सामान्य रूपांतरण गुणांक का सुझाव मिलता है। आप इसे इस आइटम के लिए बदल सकते हैं।"],

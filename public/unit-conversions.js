@@ -1,10 +1,11 @@
 import { createUnitDirectory } from './unit-directory.js';
-import { conversionValue } from './conversion-factors.js';
+import { conversionValue, requiresFormula, scaledFactor } from './conversion-factors.js';
 import { categoryURL } from './unit-categories.js';
 import { findUnit, unitURL } from './units.js';
 
 export const isConversionsPath = () => /^\/unit-conversions\/?$/.test(location.pathname);
 const path = '/unit-conversions';
+const readOnly = (row) => row?.referenceOnly === 'identity' || row?.referenceOnly === 'formula';
 
 function normalizeNumber(text) {
   return text.trim().replace(/[٠-٩۰-۹०-९]/gu, (digit) => {
@@ -43,7 +44,9 @@ export function createConversionDesk({ tr, E, I, btn, field, dialog, csv, draw, 
     return (!filters.category || row.categoryCode === filters.category) &&
       (!filters.from || row.fromCode === filters.from) && (!filters.to || row.toCode === filters.to) &&
       (!filters.unit || row.fromCode === filters.unit || row.toCode === filters.unit) &&
-      (!term || [row.code, row.category, row.from, row.to, row.value].some((s) => s.toLowerCase().includes(term)));
+      (!term || [row.code, row.category, row.from, row.to, row.value,
+        ...(unit(row.fromCode)?.aliases ?? []), ...(unit(row.toCode)?.aliases ?? [])]
+        .some((s) => s.toLowerCase().includes(term)));
   }
   function describe(row) {
     return {
@@ -55,7 +58,8 @@ export function createConversionDesk({ tr, E, I, btn, field, dialog, csv, draw, 
     const collator = new Intl.Collator(document.documentElement.lang, { numeric: true, sensitivity: 'base' });
     const key = filters.sort;
     return farm().unitConversions.map(describe).filter(matches).sort((a, b) => {
-      const order = key === 'value' ? Number(a.value) - Number(b.value) : collator.compare(a[key], b[key]);
+      const order = key === 'value' ? Number((scaledFactor(a.value) ?? 0n) - (scaledFactor(b.value) ?? 0n))
+        : collator.compare(a[key], b[key]);
       return (filters.descending ? -1 : 1) * (order || collator.compare(a.code, b.code));
     });
   }
@@ -69,7 +73,8 @@ export function createConversionDesk({ tr, E, I, btn, field, dialog, csv, draw, 
       return `<td data-label="${titles[1]}">${link('category', row.categoryCode, row.category)}</td>
         <td data-label="${titles[2]}">${link('unit', row.fromCode, row.from)}</td>
         <td data-label="${titles[3]}">${link('unit', row.toCode, row.to)}</td>
-        <td data-label="${titles[4]}"><bdi class="num">${E(row.value)}</bdi></td>`;
+        <td data-label="${titles[4]}"><bdi class="num">${E(row.value)}</bdi>
+          ${row.referenceOnly ? `<span class="pill">${tr('مرجعي')}</span>` : ''}</td>`;
     },
   });
   function choices(rows) {
@@ -139,7 +144,7 @@ export function createConversionDesk({ tr, E, I, btn, field, dialog, csv, draw, 
         ${select('toCode', tr('إلى'), [])}
       </div>
       ${field({ name: 'value', id: 'conversion-value', label: tr('القيمة'), inputMode: 'decimal',
-        value: record.value, maxLength: 24, help: tr('أدخل ما يعادل وحدة واحدة من المصدر بوحدة الوجهة.') })}
+        value: record.value, maxLength: 24, help: readOnly(record) ? '' : tr('أدخل ما يعادل وحدة واحدة من المصدر بوحدة الوجهة.') })}
       <output class="conversion-equivalent" aria-live="polite"></output>
     </div>`;
   }
@@ -171,14 +176,25 @@ export function createConversionDesk({ tr, E, I, btn, field, dialog, csv, draw, 
     const to = unit(toCode.value);
     const number = normalizeNumber(value.value);
     const output = form.querySelector('.conversion-equivalent');
+    const original = get(form.dataset.original);
+    if (readOnly(original)) {
+      for (const control of form.querySelectorAll('.conversion-fields :is(input, select, button)')) control.disabled = true;
+      output.textContent = original.referenceOnly === 'identity'
+        ? tr('تحويل الوحدة إلى نفسها يساوي 1 دائمًا.')
+        : tr('يتطلب هذا التحويل معادلة خاصة. تُعرض قيمة ERPNext للرجوع إليها فقط ولا تُستخدم في حركات المخزون.');
+      return;
+    }
     const duplicate = from && to && farm().unitConversions.some((row) =>
       row.code !== form.dataset.original && ((row.fromCode === from.code && row.toCode === to.code) ||
         (row.fromCode === to.code && row.toCode === from.code)));
     const pairError = from && from === to ? tr('اختر وحدتين مختلفتين.') :
+      from && to && requiresFormula(from.code, to.code) ? tr('يتطلب هذا التحويل معادلة خاصة ولا يقبل معاملًا ثابتًا.') :
       duplicate ? tr('يوجد معامل تحويل بين هاتين الوحدتين بالفعل.') :
       from?.enabled === false || to?.enabled === false ? tr('اختر وحدات قياس مفعّلة.') : '';
-    const valueError = value.value && !conversionValue(number)
-      ? tr('أدخل قيمة أكبر من صفر وحتى 1000000 بتسع منازل عشرية على الأكثر.') : '';
+    const valueError = original?.referenceOnly === 'zero' && number === '0'
+      ? tr('القيمة المسجلة في ERPNext صفر. أدخل معاملًا صحيحًا لتفعيل التحويل في المخزون.')
+      : value.value && !conversionValue(number)
+        ? tr('أدخل معاملًا أكبر من صفر وحتى مليار، بتسع منازل عشرية كحد أقصى.') : '';
     toCode.setCustomValidity(pairError);
     value.setCustomValidity(valueError);
     output.classList.toggle('bad', !!(pairError || valueError));
@@ -221,13 +237,14 @@ export function createConversionDesk({ tr, E, I, btn, field, dialog, csv, draw, 
         </div>
         <div class="actions">
           <a class="btn" id="conversion-items" target="_blank" rel="noopener" hidden>${I('box')}${tr('أصناف الفئة')}</a>
-          <button type="submit" class="btn primary">${tr('حفظ')}</button>
+          ${readOnly(record) ? '' : `<button type="submit" class="btn primary">${tr('حفظ')}</button>`}
         </div>
       </header>
       <div class="form-error" role="alert"></div>
       <section class="item-section"><div>
         ${fields(record, false)}
-        <p class="caption conversion-help">${tr('يُطبّق المعامل في الاتجاهين على الحركات الجديدة. لمعامل الصنف الخاص الأولوية.')}</p>
+        ${readOnly(record) ? '' : `<p class="caption conversion-help">${tr('يُطبّق المعامل في الاتجاهين على الحركات الجديدة. لمعامل الصنف الخاص الأولوية.')}</p>`}
+        ${record.erpId ? `<p class="caption">ERPNext · <bdi>${E(record.erpId)}</bdi></p>` : ''}
       </div></section>
     </form>`;
   }

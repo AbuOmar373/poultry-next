@@ -40,7 +40,7 @@ test('أولوية التحويل المباشر والعكسي والوسيط �
   assert.equal(factor('A', 'C'), undefined);
   assert.equal(conversionValue('000.0100'), '0.01');
   assert.equal(conversionValue(1e-9), '0.000000001');
-  for (const invalid of [0, -1, Infinity, NaN, true, {}, '0.0000000001', '1000000.1', '1e3'])
+  for (const invalid of [0, -1, Infinity, NaN, true, {}, '0.0000000001', '1000000000.1', '1e3'])
     assert.equal(conversionValue(invalid), undefined);
 });
 
@@ -79,10 +79,12 @@ test('معاملات وحدات القياس العامة وأولويّة مع�
   const invalid = { status: 400 }, stale = { status: 409 }, denied = { as: 'warehouse', status: 403 };
   const demo = { mode: 'demo' };
   const kind = 'unitConversion';
-  const { start: date, unitConversions: [seed] } = await state();
+  const { start: date, unitConversions: defaults } = await state();
+  const [seed] = defaults;
+  assert.equal(defaults.length, 235);
   assert.equal(seed.code, 'MAT-UOM-CNV-00001');
   assert.equal(seed.value, '1000');
-  const ton = await create('unit', { name: 'طن', categoryCode: 'mass' });
+  const ton = await create('unit', { name: 'طن اختبار', categoryCode: 'mass' });
   const pair = { categoryCode: 'mass', fromCode: ton.code, toCode: 'kg', value: '1000' };
 
   await t.test('التحقق من الفئة والوحدتين والتكرار والإصدار المتزامن وإشعار الجلسات', async () => {
@@ -101,7 +103,7 @@ test('معاملات وحدات القياس العامة وأولويّة مع�
     assert.equal(added.code, 'MAT-UOM-CNV-00002');
     assert.equal(added.created, added.modified);
     assert.equal(conversionFactor(await state({ as: 'warehouse' }), ton.code, 'gram'), '1000000');
-    assert.equal((await state(demo)).unitConversions.length, 1);
+    assert.deepEqual((await state(demo)).unitConversions, defaults);
     await edit(kind, added, { ...demo, ...invalid });
     await edit('unit', { ...ton, categoryCode: 'count' }, invalid);
     await create(kind, { ...pair, fromCode: 'kg', toCode: ton.code }, invalid);
@@ -164,14 +166,15 @@ test('معاملات وحدات القياس العامة وأولويّة مع�
     await transact((db) => db.prepare(
       "INSERT INTO masters(tenant_id,mode,kind,code,payload) VALUES('main','demo','unit',?,?)",
     ).run(gram.code, JSON.stringify(gram)));
-    assert.deepEqual((await state(demo)).unitConversions, []);
+    assert.deepEqual((await state(demo)).unitConversions,
+      defaults.filter((row) => row.fromCode !== 'gram' && row.toCode !== 'gram'));
     await edit('unit', { ...await unit('gram', demo), categoryCode: 'mass' }, demo);
-    assert.deepEqual((await state(demo)).unitConversions, [seed]);
+    assert.deepEqual((await state(demo)).unitConversions, defaults);
     await request('register', {
       tenant: 'conversion-test', farmName: 'مزرعة أخرى', username: 'owner', name: 'مالك',
       email: 'conversion-test@example.test', password,
     }, { as: 'other', status: 201 });
-    assert.deepEqual((await state({ as: 'other' })).unitConversions, [seed]);
+    assert.deepEqual((await state({ as: 'other' })).unitConversions, defaults);
     await create(kind, pair, { as: 'other', ...invalid });
   });
 });

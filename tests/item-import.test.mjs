@@ -33,11 +33,24 @@ test('Item CSV suggests missing factors from the catalog and retains explicit ov
 });
 
 test('Catalog lookups never repair invalid numbers, duplicate units or unavailable conversions', () => {
-  for (const pair of ['Gram,0', 'Gram,bad', 'Gram,,جرام,2', 'Ton,', 'Bag', 'kg,', 'Gram,,']) {
+  for (const pair of ['Gram,0', 'Gram,bad', 'Gram,,جرام,2', 'Ton,', 'Ton,1000', 'Bag', 'kg,', 'Gram,,']) {
     assert.throws(() => parseItemImport('A,,feed,kg,,,0,' + pair, groups, tr, catalog), /1/, pair);
   }
   assert.throws(() => parseItemImport('A,,feed,kg,Ton,,0', groups, tr, catalog), /1/);
+  assert.throws(() => parseItemImport('A,,other,Ton', groups, tr, catalog), /1/);
   assert.throws(() => parseItemImport('code,name,group,unit,purchaseUom,salesUom,wholeUnit,uom1', groups, tr, catalog));
+});
+
+test('Item CSV retains nine decimal places up to a billion and ignores reference values', () => {
+  const data = structuredClone(catalog);
+  data.unitConversions[0].value = '1000000000';
+  const line = 'A,,other,Gram,,,0,kg,';
+  const read = (value) => parseItemImport(line + value, groups, tr, data)[0].value.uoms[0].factor;
+  assert.equal(read(''), '1000000000');
+  assert.equal(read('999999999.999999999'), '999999999.999999999');
+  assert.throws(() => read('1000000000.000000001'), /1/);
+  data.unitConversions[0].referenceOnly = true;
+  assert.throws(() => read(''), /1/);
 });
 
 test('Item CSV reads the UTF-8 template, escaped quotes, commas and embedded line breaks', () => {
@@ -116,7 +129,7 @@ test('Malformed unit columns and invalid defaults fail preview with their row nu
   for (const fields of [
     'Bag,kg', 'Bag,kg,yes,Bag,20', 'Bag,kg,,Bag,20', 'Bag,,1,Bag', 'Bag,,1,Bag,', ',,1,,20',
     'other,,0,Bag,20', ',other,0,Bag,20', ',,0,كجم,20', ',,0,Bag,20,bag,30',
-    ',,0,Bag,0', ',,0,Bag,-1', ',,0,Bag,1e3', ',,0,Bag,1000001', ',,0,Bag,0.0000000001',
+    ',,0,Bag,0', ',,0,Bag,-1', ',,0,Bag,1e3', ',,0,Bag,1000000001', ',,0,Bag,0.0000000001',
     ',,0,' + 'x'.repeat(31) + ',20', ',,0,Bag,20,Gram,0.001,Ton,1000',
   ]) assert.throws(() => parse(sample + '\nF,,feed,kg,' + fields), /2/, fields);
   assert.throws(() => parse(sample.replace('factor1', 'factor2')), /1/);

@@ -1,5 +1,5 @@
 import { findUnit } from './units.js';
-import { availableConversions } from './conversion-factors.js';
+import { availableConversions, factorScale, scaledFactor } from './conversion-factors.js';
 
 // The server resolves every conversion in the transaction. Preview the same decimal
 // product here without rounding a fraction of a stock unit into a whole one.
@@ -13,19 +13,26 @@ function scaled(value, digits) {
 
 export function stockThousandths(quantity, factor) {
   const count = scaled(quantity, 3);
-  const multiplier = scaled(factor, 9);
-  if (count == null || multiplier == null || !multiplier) return null;
+  const multiplier = scaledFactor(factor);
+  if (count == null || count > 1000000000000n || !multiplier) return null;
   const result = count * multiplier;
-  if (result % 1000000000n || result / 1000000000n > 1000000000000n) return null;
-  return Number(result / 1000000000n);
+  if (result % factorScale || result / factorScale > 1000000000000n) return null;
+  return Number(result / factorScale);
 }
 
 export function suggestedRate(rate, factor) {
   const base = scaled(rate, 4);
-  const multiplier = scaled(factor, 9);
+  const multiplier = scaledFactor(factor);
   if (!base || !multiplier) return '';
-  const price = (base * multiplier + 500000000n) / 1000000000n;
+  const price = (base * multiplier + factorScale / 2n) / factorScale;
   return price > 0n && price <= 1000000000000n ? String(Number(price) / 10000) : '';
+}
+
+// Let Intl format decimal strings directly. Converting a large integer in
+// billionths or a very small unit's equivalent quantity to Number loses digits.
+function fixed(value, digits) {
+  const text = String(value).padStart(digits + 1, '0');
+  return text.slice(0, -digits) + '.' + text.slice(-digits);
 }
 
 function priceTotal(qty, price, freight) {
@@ -79,24 +86,43 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
       .map((u) => [u.code, u.name]),
     ['custom', tr('عبوة أخرى')],
   ];
-  const format = (value, decimals = 3) =>
-    Number(value).toLocaleString(locale(), { maximumFractionDigits: decimals });
+  const formats = new Map();
+  const format = (value, decimals = 3) => {
+    const language = locale();
+    const key = language + ':' + decimals;
+    if (!formats.has(key)) formats.set(key, new Intl.NumberFormat(language, { maximumFractionDigits: decimals }));
+    return formats.get(key).format(value);
+  };
   const amount = (qty, unit) =>
     `<span class="unit-amount"><bdi class="num">${E(format(qty))}</bdi> <bdi>${E(unit)}</bdi></span>`;
   const stockLabel = (code) => itemFor(code)?.unit ?? '';
   const entered = (event) => amount(event.enteredQty ?? event.qty, event.uom || stockLabel(event.item));
   const base = (event) => amount(event.stockQty ?? event.qty, stockLabel(event.item));
   function equivalents(row) {
-    const units = stockConversions(farm(), itemFor(row.code)).slice(1);
-    const labels = units
-      .filter((u) => Number(u.factor) > 0)
-      .map(({ unit, factor }) => {
-        const qty = row.qty / 1000 / Number(factor);
-        const rounded = Number(qty.toFixed(3));
-        if (!rounded && qty) return '';
-        return (Math.abs(qty - rounded) > 1e-10 ? '≈ ' : '') + amount(rounded, unit);
-      });
-    return labels.filter(Boolean).join(' · ') || '—';
+    const data = farm();
+    const item = itemFor(row.code);
+    const units = stockConversions(data, item).slice(1);
+    if (!units.length) return '—';
+    // Keep the farm's chosen units and kg/g in view even when the catalog
+    // contains dozens of other ways to express this balance.
+    const chosen = new Set(item.uoms?.map((entry) => entry.unit));
+    const preferred = new Set(['kg', 'gram']);
+    for (const name of [item.purchaseUom, item.salesUom]) {
+      if (name) preferred.add(findUnit(data, name)?.code);
+    }
+    const qty = BigInt(row.qty) * factorScale;
+    const labels = [], more = [];
+    for (const { unit, code, factor } of units) {
+      const multiplier = scaledFactor(factor);
+      if (!multiplier) continue;
+      const rounded = (qty + multiplier / 2n) / multiplier;
+      if (!rounded && qty) continue;
+      const target = chosen.has(unit) || preferred.has(code) ? labels : more;
+      target.push((qty % multiplier ? '≈ ' : '') + amount(fixed(rounded, 3), unit));
+    }
+    if (more.length <= 3) return labels.concat(more).join(' · ') || '—';
+    const title = tr('وحدات أخرى ({count})', { count: more.length });
+    return labels.join(' · ') + `<details><summary>${E(title)}</summary>${more.join('<br>')}</details>`;
   }
   function show(control, visible) {
     if (!control) return;
@@ -175,7 +201,7 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
       if (previous || index >= 0) unit.selectedIndex = index;
     }
     if (previous && (unit.selectedIndex < 0 || unit.options[0]?.dataset.code !== previous.baseCode ||
-      scaled(factorOf(unit), 9) !== scaled(previous.factor, 9))) {
+      scaledFactor(factorOf(unit)) !== scaledFactor(previous.factor))) {
       unit.selectedIndex = -1;
       unit.setCustomValidity(tr('تغيّرت وحدات الصنف. اختر الوحدة من جديد.'));
     }
@@ -228,11 +254,16 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
         const priceTitle =
           type === 'adjust' ? tr('تكلفة الوحدة عند زيادة من رصيد صفر') : tr('سعر الوحدة (ريال)');
         label(f.price, priceTitle + ' · ' + chosen);
-        if (f.price.value && f.uom.selectedIndex > 0)
+        const price = scaled(f.price.value, 4);
+        const multiplier = scaledFactor(factor);
+        if (price != null && multiplier && f.uom.selectedIndex > 0) {
+          const denominator = 10000n * multiplier;
+          const unitPrice = (price * factorScale ** 2n + denominator / 2n) / denominator;
           content += line(
             tr('سعر وحدة المخزون'),
-            `<bdi>${E(format(Number(f.price.value) / Number(factor), 9))}</bdi> ${tr('ر.س')} / ${E(origin)}`,
+            `<bdi>${E(format(fixed(unitPrice, 9), 9))}</bdi> ${tr('ر.س')} / ${E(origin)}`,
           );
+        }
       }
     } else if (eggs && result != null) {
       content += line(tr('عدد البيض'), amount(result / 1000, tr('بيضة')));
@@ -329,8 +360,8 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
     const options = stockConversions(farm(), itemFor(form.elements.namedItem('item').value));
     const selected = select.selectedOptions[0];
     const current = options.find((row) => row.unit === select.value && row.code === selected?.dataset.code);
-    if (!selected || !current || !factorOf(select) || options[0].code !== select.options[0]?.dataset.code ||
-        scaled(current.factor, 9) !== scaled(factorOf(select), 9))
+    const factor = scaledFactor(current?.factor);
+    if (!factor || factor !== scaledFactor(factorOf(select)) || options[0].code !== select.options[0]?.dataset.code)
       throw Error(tr('تغيّرت وحدات الصنف. اختر الوحدة من جديد.'));
     raw.expectedFactor = factorOf(select);
     if (select.selectedIndex === 0) delete raw.uom;

@@ -62,13 +62,73 @@ test('stock preview keeps exact quantities and rejects sub-gram stock changes', 
   assert.equal(stockThousandths('1250', '0.001'), 1250);
   assert.equal(stockThousandths('.1', '0.001'), null);
   assert.equal(stockThousandths('1000000', '0.000000001'), 1);
+  assert.equal(stockThousandths('1', '1000000000'), 1000000000000);
+  assert.equal(stockThousandths('1', '999999999.999999999'), null);
+  assert.equal(stockThousandths('0.001', '1000000001'), null);
   assert.equal(stockThousandths('1', '0'), null);
+});
+
+test('Stock preview uses the exact inverse of a billion and excludes reference rows', () => {
+  const data = catalog();
+  data.unitConversions[0].value = '1000000000';
+  const [item] = data.items;
+  assert.equal(stockConversions(data, item).at(-1).factor, '0.000000001');
+  const inventory = { code: 'A', qty: 999999999999 };
+  const stock = stockClient(data);
+  assert.match(stock.equivalents(inventory), /999,999,999,999,000,000.*Gram/);
+  data.unitConversions[0].referenceOnly = 'formula';
+  assert.doesNotMatch(stock.equivalents(inventory), /Gram/);
+});
+
+test('Large catalogs keep item-specific units, purchase defaults and grams visible in inventory', () => {
+  const data = catalog();
+  for (let i = 1; i <= 5; i++) {
+    const code = 'unit' + i;
+    data.units.push({ name: 'Unit ' + i, code, categoryCode: 'mass', enabled: true });
+    data.unitConversions.push({ code, categoryCode: 'mass', fromCode: code, toCode: 'kg', value: String(i) });
+  }
+  data.items[0].purchaseUom = 'Unit 5';
+  const [visible, extras] = stockClient(data).equivalents({ code: 'A', qty: 2000 }).split('<details>');
+  assert.match(visible, /Bag/);
+  assert.match(visible, /2,000.*Gram/);
+  assert.match(visible, /Unit 5/);
+  assert.doesNotMatch(visible, /Unit 1/);
+  assert.match(extras, /<summary>.*<\/summary>.*Unit 1.*Unit 4/);
+  assert.doesNotMatch(extras, /Gram|Bag|Ton|Unit 5/);
+});
+
+test('A stock form previews a large nine-place factor without rounding it to a billion', () => {
+  const data = { ...catalog(), inventory: [] };
+  const qty = { value: '1', setCustomValidity(message) { this.error = message; } };
+  const alt = { dataset: { code: 'bag', factor: '999999999.999999999' } };
+  const uom = { value: 'Bag', selectedIndex: 1, selectedOptions: [alt] };
+  const panel = {};
+  const form = {
+    elements: { qty, uom, namedItem: () => ({ value: 'A' }) },
+    dataset: { type: 'consume' },
+    querySelector: () => panel,
+  };
+  stockClient(data).input({ name: 'qty', form });
+  assert.match(panel.innerHTML, /999,999,999\.999999999/);
+  assert.match(qty.error, /ثلاث منازل/);
+});
+
+test('A one-billionth change to a large item factor invalidates an open transaction', () => {
+  const data = catalog();
+  data.items[0].uoms[0].factor = '999999999.999999998';
+  const base = { dataset: { code: 'kg', factor: '1' } };
+  const alt = { dataset: { code: 'bag', factor: '999999999.999999999' } };
+  const uom = { value: 'Bag', selectedIndex: 1, options: [base, alt], selectedOptions: [alt] };
+  const form = { elements: { uom, namedItem: () => ({ value: 'A' }) } };
+  assert.throws(() => stockClient(data).prepare(form, {}), /تغيّرت/);
 });
 
 test('suggested selling rate rounds half up to four places and never proposes a zero price', () => {
   assert.equal(suggestedRate('0.50', '30'), '15');
   assert.equal(suggestedRate('1.2345', '0.5'), '0.6173');
   assert.equal(suggestedRate('0.0001', '0.001'), '');
+  assert.equal(suggestedRate('0.0001', '1000000000'), '100000');
+  assert.equal(suggestedRate('0.0001', '1000000000.000000001'), '');
   assert.equal(suggestedRate('100000000', '20'), '');
   assert.equal(suggestedRate(undefined, '30'), '');
 });

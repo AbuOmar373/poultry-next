@@ -414,7 +414,11 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     await owner.locator('#item-import-text').fill(sheet.join('\n'));
     await owner.locator('[data-action=import-save]').click();
     const more = owner.locator('[data-action=item-more]');
-    await more.waitFor();
+    await more.waitFor({ timeout: 30000 }).catch(async (error) => {
+      t.diagnostic(JSON.stringify({ errors, url: owner.url(), rows: await visibleRows.count(),
+        status: await owner.locator('#item-import [role=status], #item-import [role=alert], .toast').allTextContents() }));
+      throw error;
+    });
     assert.equal(await visibleRows.count(), 20);
     await visibleRows.first().locator('input').check();
     await more.click();
@@ -525,8 +529,26 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     await owner.locator('#dialog [data-action=close-dialog]').click();
     t.diagnostic('حُفظت المجموعة الرئيسية من الهاتف، وظهر الصنف عند تصفية القائمة بفرعه الرئيسي دون إمكان ربطه به مباشرة.');
 
+    async function expectSeededDirectory() {
+      const status = await owner.locator('.item-pagination [role=status]').innerText();
+      const [shown, total] = status.match(/\d+/g).map(Number);
+      assert.equal(shown, 20);
+      assert.equal(await visibleRows.count(), shown);
+      assert(total > 230, status);
+    }
     await owner.setViewportSize({ width: 1440, height: 960 });
     await nav(owner, 'units');
+    await expectSeededDirectory();
+    await owner.locator('#unit-category').selectOption('mass');
+    const unitSearch = owner.locator('#unit-search');
+    const matchingUnit = visibleRows.locator('[data-action=unit-edit]');
+    await unitSearch.fill('Pound');
+    const poundCode = await matchingUnit.getAttribute('data-value');
+    assert(poundCode);
+    await unitSearch.fill('Tonne');
+    const tonne = await matchingUnit.innerText();
+    assert(tonne);
+    await owner.locator('[data-action=unit-clear]').click();
     await owner.setViewportSize({ width: 390, height: 844 });
     await owner.locator('[data-action=unit-add]').click();
     const unitDraft = { name: 'رزمة تغليف', category: 'التعبئة' };
@@ -568,8 +590,9 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     const packs = Array.from({ length: 12 }, (_, i) => 'ربطة ' + (i + 1) + '\tالتعبئة\t1');
     await owner.locator('#unit-import-text').fill(['uom_name\tcategory\tmust_be_whole_number', ...packs].join('\n'));
     await owner.locator('#unit-import [data-action=import-save]').click();
+    // The default catalog already has multiple pages before the import.
+    await visibleRows.getByRole('link', { name: 'ربطة 12', exact: true }).waitFor();
     const moreUnits = owner.locator('[data-action=unit-more]');
-    await moreUnits.waitFor();
     assert.equal(await visibleRows.count(), 20);
     await visibleRows.first().locator('input').check();
     await moreUnits.click();
@@ -732,6 +755,8 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     await nav(owner, 'inventory');
     await owner.locator('.workspace [data-action=event][data-value=purchase]').click();
     const packsForm = owner.locator('#event-form');
+    await fillFields(packsForm, { item: 'F01', uom: tonne, qty: '0.05' });
+    assert((await packsForm.locator('#stock-unit-preview .unit-amount').allTextContents()).includes('50 كجم'));
     await fillFields(packsForm, { item: itemDraft.code, uom: extraUnit.name, qty: '0.5' });
     assert.equal(await packsForm.locator('[name=qty]').evaluate((el) => el.validity.customError), true);
     await packsForm.locator('[name=qty]').fill('2');
@@ -847,6 +872,23 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     await nav(owner, 'unit-conversions');
     await owner.waitForURL(origin + '/unit-conversions');
     await owner.setViewportSize({ width: 390, height: 844 });
+    await expectSeededDirectory();
+    await visibleRows.first().locator('[data-select-conversion]').check();
+    await owner.locator('[data-action=conversion-more]').click();
+    assert.equal(await visibleRows.count(), 40);
+    assert.equal(await owner.locator('[data-select-conversion]:checked').count(), 1);
+    await owner.locator('#conversion-search').fill('ERP-UOM-CNV-00202');
+    await visibleRows.locator('[data-action=conversion-edit]').click();
+    assert(await owner.locator('#conversion-value').isDisabled());
+    assert.equal(await owner.locator('#conversion-form button[type=submit]').count(), 0);
+    assert.match(await owner.locator('.conversion-equivalent').innerText(), /معادلة خاصة/);
+    await owner.locator('[data-action=conversion-list]').click();
+    await owner.locator('#conversion-search').fill('ERP-UOM-CNV-00010');
+    await visibleRows.locator('[data-action=conversion-edit]').click();
+    assert.equal(await owner.locator('#conversion-value').inputValue(), '0');
+    assert(await owner.locator('#conversion-value').evaluate((input) => input.validity.customError));
+    await owner.locator('[data-action=conversion-list]').click();
+    await owner.locator('[data-action=conversion-clear]').click();
     const quickConversion = owner.locator('#conversion-quick');
     await owner.locator('[data-action=conversion-add]').click();
     await quickConversion.locator('[data-action=category-inline]').click();
@@ -897,10 +939,14 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     const editConversion = owner.locator('[data-action=conversion-edit][data-value="' + conversion.code + '"]');
     await owner.locator('#conversion-category').selectOption('mass');
     await owner.locator('#conversion-from').selectOption('kg');
+    await owner.locator('#conversion-to').selectOption(poundCode);
+    assert.equal(await visibleRows.count(), 1);
+    assert.equal(Number(await visibleRows.locator('td:last-child').textContent()), 2.204623);
+    await owner.locator('#conversion-to').selectOption('gram');
     await visibleRows.filter({ hasText: 'كجم' }).filter({ hasText: 'جرام' }).waitFor();
+    t.diagnostic('ظهرت وحدات ERPNext ومعاملاتها في المزرعة الجديدة، وعادلت ٠٫٠٥ طن من العلف ٥٠ كجم في معاينة الشراء.');
     assert.equal(await editConversion.count(), 0);
     await owner.locator('#conversion-from').selectOption(mg.code);
-    await owner.locator('#conversion-to').selectOption('gram');
     await owner.locator('#conversion-search').fill(conversion.code);
     await editConversion.waitFor();
     assert(await owner.evaluate(() => document.documentElement.scrollWidth <= innerWidth));

@@ -1,4 +1,4 @@
-import { availableConversions } from './conversion-factors.js';
+import { availableConversions, scaledFactor } from './conversion-factors.js';
 import { findUnit } from './units.js';
 
 const columns = ['code', 'name', 'group', 'unit'];
@@ -68,8 +68,7 @@ function importUnits(fields, group, number, tr, data) {
     if (!unit && !factor) continue;
     if (
       !unit || unit.length > 30 || units.has(keyOf(unit)) ||
-      factor.length > 30 || !/^\d+(?:\.\d{1,9})?$/.test(factor) ||
-      Number(factor) <= 0 || Number(factor) > 1_000_000
+      findUnit(data, unit)?.enabled === false || !scaledFactor(factor)
     )
       throw invalid();
     units.set(keyOf(unit), unit);
@@ -129,7 +128,7 @@ export function parseItemImport(source, groups, tr, data = {}) {
     if (
       !group ||
       !unit ||
-      unit.length > 30 ||
+      unit.length > 30 || findUnit(data, unit)?.enabled === false ||
       name.length > 160 ||
       code.length > 50 ||
       !/^(?:[\p{L}\p{N}]\p{M}*|[_-])+$/u.test(code)

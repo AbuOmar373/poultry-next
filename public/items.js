@@ -1,6 +1,6 @@
 import { itemGroupCode } from './item-groups.js';
 import { findUnit, itemUsesUnit, unitURL } from './units.js';
-import { availableConversions } from './conversion-factors.js';
+import { availableConversions, maxConversionFactor, scaledFactor } from './conversion-factors.js';
 
 // The list and the editor share the farm session, translations and master-data endpoint.
 export const isItemsPath = () => /^\/items\/?$/.test(location.pathname);
@@ -395,7 +395,7 @@ export function createItemDesk({
         ${iconButton('unit-inline', 'plus', tr('أضف وحدة قياس'), 'altUnit')}
       </div>
       <input aria-label="${tr('معامل التحويل')}" aria-describedby="item-factor-hint" type="number" name="factor" value="${E(row.factor)}"
-        step="0.000000001" min="0.000000001" max="1000000" inputmode="decimal" required>
+        step="0.000000001" min="0.000000001" max="${maxConversionFactor}" inputmode="decimal" required>
       <output class="item-equivalent"></output>
       ${iconButton('item-drop-unit', 'close', tr('حذف الصف'))}
     </div>`;
@@ -678,10 +678,9 @@ export function createItemDesk({
       }
       label.setCustomValidity(duplicate ? tr('لا يمكن تكرار وحدة القياس.') :
         label.value && !key ? tr('هذا الحقل مطلوب.') : '');
-      const validFactor = /^(?:\d+|\d*\.\d{1,9})$/.test(factor.value) &&
-        factor.valueAsNumber > 0 && factor.valueAsNumber <= 1000000;
+      const validFactor = scaledFactor(factor.value) !== undefined;
       factor.setCustomValidity(factor.value && !validFactor ?
-        tr('أدخل معاملًا أكبر من صفر وحتى مليون، بتسع منازل عشرية كحد أقصى.') : '');
+        tr('أدخل معاملًا أكبر من صفر وحتى مليار، بتسع منازل عشرية كحد أقصى.') : '');
       const error = label.validity.customError ? label.validationMessage :
         factor.validity.customError ? factor.validationMessage : '';
       output.classList.toggle('bad', Boolean(error));

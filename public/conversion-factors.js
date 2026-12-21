@@ -1,9 +1,18 @@
 // Shared by the browser and the ledger. Work in billionths and round only
 // the final factor, including for inverse and two-step conversions.
-const scale = 1_000_000_000n;
-const maximum = 1_000_000n * scale;
+export const maxConversionFactor = 1_000_000_000;
+export const factorScale = 1_000_000_000n;
+const maximum = BigInt(maxConversionFactor) * factorScale;
+const temperatures = new Set(['kelvin', 'fahrenheit', 'celsius']);
+const frequencies = new Set(['hertz', 'kilohertz', 'megahertz', 'millihertz', 'nanohertz', 'cycleSecond']);
 
-function scaled(value) {
+export function requiresFormula(from, to) {
+  return (from !== to && temperatures.has(from) && temperatures.has(to)) ||
+    (frequencies.has(from) && to?.startsWith('wavelengthIn')) ||
+    (frequencies.has(to) && from?.startsWith('wavelengthIn'));
+}
+
+export function scaledFactor(value) {
   if (typeof value === 'number' && value > 0 && value < 1e-6 && Number(value.toFixed(9)) === value)
     value = value.toFixed(9);
   if (typeof value !== 'string' && typeof value !== 'number') return;
@@ -22,7 +31,7 @@ function decimal(numerator, denominator = 1n) {
 }
 
 export function conversionValue(input) {
-  const value = scaled(input);
+  const value = scaledFactor(input);
   return value && decimal(value);
 }
 
@@ -39,14 +48,15 @@ function factorsTo(data, target) {
     .map((unit) => unit.code));
   const rows = [];
   for (const row of data.unitConversions ?? []) {
-    if (row.categoryCode !== stock.categoryCode || !active.has(row.fromCode) || !active.has(row.toCode) ||
+    if (row.referenceOnly || row.categoryCode !== stock.categoryCode ||
+        !active.has(row.fromCode) || !active.has(row.toCode) ||
         row.fromCode === row.toCode) continue;
-    const value = scaled(row.value);
+    const value = scaledFactor(row.value);
     if (value) rows.push({ code: row.code, from: row.fromCode, to: row.toCode, value });
   }
   rows.sort((a, b) => a.code < b.code ? -1 : a.code > b.code ? 1 : 0);
   function add(code, n, d) {
-    if (!result.has(code)) result.set(code, decimal(n, d));
+    if (!result.has(code) && !requiresFormula(code, target)) result.set(code, decimal(n, d));
   }
 
   const outgoing = new Map(), incoming = new Map(), fromStock = new Map();
@@ -59,19 +69,19 @@ function factorsTo(data, target) {
     }
     if (row.from === target) fromStock.set(row.to, row.value);
   }
-  for (const [to, value] of fromStock) add(to, scale ** 2n, value);
+  for (const [to, value] of fromStock) add(to, factorScale ** 2n, value);
 
   // Prefer a common source, then a common destination, as in ERPNext.
   for (const [middle, value] of incoming)
-    for (const row of outgoing.get(middle)) add(row.to, value * scale, row.value);
+    for (const row of outgoing.get(middle)) add(row.to, value * factorScale, row.value);
   for (const row of rows)
-    if (fromStock.has(row.to)) add(row.from, row.value * scale, fromStock.get(row.to));
+    if (fromStock.has(row.to)) add(row.from, row.value * factorScale, fromStock.get(row.to));
 
   // A single intermediate also works when both arrows point along a chain.
   for (const row of rows)
-    if (incoming.has(row.to)) add(row.from, row.value * incoming.get(row.to), scale);
+    if (incoming.has(row.to)) add(row.from, row.value * incoming.get(row.to), factorScale);
   for (const [middle, value] of fromStock)
-    for (const row of outgoing.get(middle) ?? []) add(row.to, scale ** 3n, row.value * value);
+    for (const row of outgoing.get(middle) ?? []) add(row.to, factorScale ** 3n, row.value * value);
   return result;
 }
 

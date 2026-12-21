@@ -46,7 +46,7 @@ test('فئات وحدات القياس ومراجع الوحدات', { timeout: 
       'Speed', 'Magnetic Induction', 'Agriculture',
     ]);
     assert(unitCategories.every((c) => c.builtIn && c.modified === ''));
-    for (const unit of units) assert.equal(byCode(unitCategories, unit.categoryCode).name, unit.category);
+    for (const unit of units) assert.equal(byCode(unitCategories, unit.categoryCode)?.name ?? '', unit.category);
     assert.equal((await category('count')).name, 'العدد');
     assert.equal((await category('time')).name, 'الزمن');
     assert.equal((await category('magneticInduction')).name, 'كثافة الفيض المغناطيسي');
