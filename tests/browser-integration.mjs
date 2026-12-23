@@ -49,8 +49,8 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     const errors = [];
     const endpoints = new Set();
     const loginRequests = [];
-    async function open(route, storageState) {
-      const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, storageState });
+    async function open(route, storageState, options = {}) {
+      const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, storageState, ...options });
       page.setDefaultTimeout(18000);
       page.on('pageerror', (error) => errors.push(error.message));
       page.on('request', (request) => {
@@ -142,6 +142,20 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
       assert.equal(await hasLink('accounts'), role === 'owner' || role === 'accountant');
       assert.equal(await hasLink('subscription'), role === 'owner');
     }
+    const phone = await open('/login', undefined, {
+      viewport: { width: 320, height: 480 }, isMobile: true, hasTouch: true,
+    });
+    await expectLogin(phone);
+    const option = phone.getByRole('checkbox', { name: 'الاحتفاظ بتسجيل الدخول', exact: true });
+    const label = phone.locator('.login-remember');
+    const bounds = await label.boundingBox();
+    assert(bounds && bounds.y >= 0 && bounds.y + bounds.height <= 480 && bounds.height >= 44);
+    assert.equal(await phone.locator('#login-duration').count(), 0);
+    await label.locator('span').tap();
+    assert(await option.isChecked());
+    await option.tap();
+    assert(!(await option.isChecked()));
+    await phone.close();
     const owner = await open('/');
     await expectLogin(owner);
     const remember = owner.locator(loginSelector + ' [name=rememberMe]');

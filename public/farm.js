@@ -36,9 +36,10 @@ import { matchesSearch } from './search-text.js';
   const locale = () => ({ ar: 'ar-SA-u-ca-gregory-nu-latn', en: 'en-GB', hi: 'hi-IN' })[language];
   async function loadMessages(target) {
     if (target === 'ar' || messages) return;
+    const version = new URL(import.meta.url).search;
     const files = await Promise.all(
       ['main', 'reports', 'forms', 'units', 'accounting'].map(async (name) => {
-        const r = await fetch('/i18n/' + name + '.json');
+        const r = await fetch('/i18n/' + name + '.json' + (name === 'main' ? version : ''));
         if (!r.ok) throw Error('Dictionary unavailable');
         return r.json();
       }),
@@ -957,11 +958,7 @@ import { matchesSearch } from './search-text.js';
     const reset = step === 'reset-password';
     const recovering = reset || step === 'forgot-password';
     const [title, description, submit] = {
-      login: [
-        tr('تسجيل الدخول'),
-        tr('أدخل بريدك الإلكتروني أو اسم المستخدم وكلمة المرور.'),
-        tr('دخول إلى النظام'),
-      ],
+      login: [tr('تسجيل الدخول'), '', tr('دخول إلى النظام')],
       register: [
         tr('إنشاء مزرعة جديدة'),
         tr('ثلاثة أشهر مجانًا دون الحاجة إلى وسيلة دفع.'),
@@ -987,18 +984,18 @@ import { matchesSearch } from './search-text.js';
       </section>
       <section class="login-form">
         <div class="login-card">
-          <div class="login-tools">${languagePicker()}</div>
-          <h2>${title}</h2>
-          ${register ? `<div class="trial-offer callout"><strong>${description}</strong><p>${trialPolicy()}</p></div>` : `<p>${description}</p>`}
+          <div class="login-heading"><h2>${title}</h2>${languagePicker()}</div>
+          ${register ? `<div class="trial-offer callout"><strong>${description}</strong><p>${trialPolicy()}</p></div>` : description ? `<p>${description}</p>` : ''}
           <form id="${recovering ? step : 'login'}-form" data-step="${step}" data-register="${register ? 'yes' : 'no'}">
             ${recovering ? recoveryFields(reset) : loginFields(register)}
             ${step === 'login' ? `
-              ${btn(tr('نسيت كلمة المرور؟'), 'forgot-password', '', 'small ghost auth-link')}
-              <label class="checkbox-row login-remember">
-                <input type="checkbox" name="rememberMe" autocomplete="off" aria-describedby="login-duration">
-                <span>${tr('إبقائي مسجّلًا على هذا الجهاز لمدة 30 يومًا')}</span>
-              </label>
-              <p id="login-duration">${tr('اترك الخيار دون تحديد لدخول مؤقت حتى 12 ساعة.')}</p>
+              <div class="login-options">
+                <label class="checkbox-row login-remember">
+                  <input type="checkbox" name="rememberMe" autocomplete="off">
+                  <span>${tr('الاحتفاظ بتسجيل الدخول')}</span>
+                </label>
+                ${btn(tr('نسيت كلمة المرور؟'), 'forgot-password', '', 'small ghost')}
+              </div>
             ` : ''}
             <div class="form-error" role="alert"></div>
             <button type="submit" class="btn primary">${submit} ${I('arrow')}</button>

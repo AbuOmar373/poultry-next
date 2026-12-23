@@ -343,10 +343,19 @@ html[dir=rtl] .translation-search .searchbox:placeholder-shown { direction:rtl; 
 .login-card .field[hidden] { display: none; }
 .login-card .auth-link { display: flex; margin-block-start: -10px; margin-inline-start: auto; padding-inline: 0; }
 .login-card .auth-link:hover, .login-card .auth-link:focus-visible { text-decoration: underline; }
-.login-card .login-remember { align-items: center; cursor: pointer; padding-block: 6px; font-weight: 600; }
-.login-remember input { margin: 0; cursor: pointer; }
-.login-remember span, #login-duration { text-wrap: balance; }
-#login-duration { margin: 0; padding-inline-start: 27px; font-size: 12px; color: var(--muted); }
+.login-heading, .login-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: 10px;
+}
+.login-heading { row-gap: 8px; margin-bottom: 14px; }
+.login-heading h2 { margin: 0; }
+.login-options { margin-top: -6px; }
+.login-options .btn { margin-inline-start: auto; padding-inline: 0; min-height: 44px; }
+.login-remember { align-items: center; min-height: 44px; cursor: pointer; font-weight: 600; }
+.login-remember input { width: 20px; height: 20px; margin: 0; cursor: pointer; }
 .login-card [data-action="resend-code"] { display: flex; margin: 6px auto 0; }
 .login-card [data-action="resend-code"]:disabled { color: var(--muted); opacity: 1; }
 #reset-password-form input[name="code"] {
@@ -398,6 +407,14 @@ html[dir=rtl] .translation-search .searchbox:placeholder-shown { direction:rtl; 
   .login-art h1 { margin: 0; font-size: 23px; }
   .login-art h1 span { font-size: 14px; margin-top: 4px; }
   .login-art p { display: none; }
+  .login-heading h2 { font-size: clamp(18px, 5.5vw, 20px); }
+  .login-heading select { font-size: 14px; }
+  .login-card { padding: 16px 14px; }
+  .login-options { column-gap: 8px; }
+}
+@media (max-width: 720px) and (max-height: 600px) {
+  .login-art { padding-block: 10px; }
+  .login-form { padding-block: 10px; }
 }
 @media (max-width: 430px) {
   .login-owner { grid-template-columns: 1fr; }

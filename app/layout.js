@@ -1,5 +1,6 @@
 import React from 'react';
 import { pageLanguage } from './language';
+import { farmStyles } from './farm-assets';
 
 export async function generateMetadata() {
   const { title, description } = await pageLanguage();
@@ -11,7 +12,7 @@ export default async function RootLayout({ children }) {
   return (
     <html lang={lang} dir={dir}>
       <head>
-        <link rel="stylesheet" href="/farm.css" />
+        <link rel="stylesheet" href={farmStyles} />
         <link rel="stylesheet" href="/accounting.css" />
         <link rel="stylesheet" href="/accounting-lines.css" />
         <link rel="stylesheet" href="/item-units.css" />

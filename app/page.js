@@ -1,6 +1,7 @@
 import React from 'react';
 import Script from 'next/script';
 import { pageLanguage } from './language';
+import { farmScript } from './farm-assets';
 
 export default async function Home() {
   const { loading, noscript } = await pageLanguage();
@@ -10,7 +11,7 @@ export default async function Home() {
         <main className="loading">{loading}</main>
       </div>
       <noscript>{noscript}</noscript>
-      <Script src="/farm.js" type="module" strategy="afterInteractive" />
+      <Script src={farmScript} type="module" strategy="afterInteractive" />
     </>
   );
 }
