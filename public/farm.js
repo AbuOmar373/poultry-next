@@ -97,7 +97,9 @@ import { matchesSearch } from './search-text.js';
         loginScreen(login.dataset.step, '', Number(login.dataset.resendAt));
         const next = document.getElementById(login.id);
         for (const input of login.querySelectorAll('input')) {
-          next.elements.namedItem(input.name).value = input.value;
+          const field = next.elements.namedItem(input.name);
+          if (input.type === 'checkbox') field.checked = input.checked;
+          else field.value = input.value;
         }
         if (login.elements.accountType) showAccountChoice(next, login.elements.accountType.value);
         if (login.expiredSubscription) expiredOffer(next, login.expiredSubscription, selectedPlan);
@@ -858,8 +860,9 @@ import { matchesSearch } from './search-text.js';
     const raw = Object.fromEntries(new FormData(form));
     if (form.dataset.step === 'register') return { ...raw, tenant: raw.tenant.trim().toLowerCase() };
     const username = raw.username.trim();
-    if (username.includes('@')) return { email: username, password: raw.password };
-    const credentials = { username, password: raw.password };
+    const credentials = { password: raw.password, rememberMe: form.elements.rememberMe.checked };
+    if (username.includes('@')) return { email: username, ...credentials };
+    credentials.username = username;
     if (raw.accountType) credentials.accountType = raw.accountType;
     return credentials;
   }
@@ -989,7 +992,14 @@ import { matchesSearch } from './search-text.js';
           ${register ? `<div class="trial-offer callout"><strong>${description}</strong><p>${trialPolicy()}</p></div>` : `<p>${description}</p>`}
           <form id="${recovering ? step : 'login'}-form" data-step="${step}" data-register="${register ? 'yes' : 'no'}">
             ${recovering ? recoveryFields(reset) : loginFields(register)}
-            ${step === 'login' ? btn(tr('نسيت كلمة المرور؟'), 'forgot-password', '', 'small ghost auth-link') : ''}
+            ${step === 'login' ? `
+              ${btn(tr('نسيت كلمة المرور؟'), 'forgot-password', '', 'small ghost auth-link')}
+              <label class="checkbox-row login-remember">
+                <input type="checkbox" name="rememberMe" autocomplete="off" aria-describedby="login-duration">
+                <span>${tr('إبقائي مسجّلًا على هذا الجهاز لمدة 30 يومًا')}</span>
+              </label>
+              <p id="login-duration">${tr('اترك الخيار دون تحديد لدخول مؤقت حتى 12 ساعة.')}</p>
+            ` : ''}
             <div class="form-error" role="alert"></div>
             <button type="submit" class="btn primary">${submit} ${I('arrow')}</button>
             ${reset ? btn(tr('إعادة إرسال الرمز'), 'resend-code', '', 'ghost') : ''}

@@ -49,8 +49,8 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     const errors = [];
     const endpoints = new Set();
     const loginRequests = [];
-    async function open(route) {
-      const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
+    async function open(route, storageState) {
+      const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, storageState });
       page.setDefaultTimeout(18000);
       page.on('pageerror', (error) => errors.push(error.message));
       page.on('request', (request) => {
@@ -78,14 +78,16 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
       await form.waitFor();
       assert.deepEqual(
         await form.locator('[name]').evaluateAll((fields) => fields.map((field) => field.name).sort()),
-        ['password', 'username'],
+        ['password', 'rememberMe', 'username'],
       );
+      assert.equal(await form.locator('input[type=checkbox][name=rememberMe]').isChecked(), false);
       assert.equal(await page.locator('#admin-login, #admin-setup, .admin-login-link, a[href="/admin"]').count(), 0);
     }
     async function fillFields(form, fields) {
       for (const [name, value] of Object.entries(fields)) {
         const field = form.locator('[name="' + name + '"]');
-        if (await field.evaluate((el) => el.tagName === 'SELECT')) await field.selectOption(value);
+        if (typeof value === 'boolean') await field.setChecked(value);
+        else if (await field.evaluate((el) => el.tagName === 'SELECT')) await field.selectOption(value);
         else await field.fill(value);
       }
     }
@@ -113,7 +115,8 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
       assert(response.ok(), endpoint + ' ' + response.status());
       if (endpoint === 'login') {
         const identifier = fields.username.includes('@') ? 'email' : 'username';
-        const credentials = response.request().postDataJSON();
+        const { rememberMe = false, ...credentials } = response.request().postDataJSON();
+        assert.equal(rememberMe, fields.rememberMe ?? false);
         assert.deepEqual(Object.keys(credentials).sort(), [identifier, 'password'].sort());
         assert.equal(credentials[identifier], fields.username);
       }
@@ -123,6 +126,7 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     const tenant = 'nest-browser';
     const password = 'Test-Only-Secret123';
     const email = 'owner@example.test';
+    const sessionCookie = async (page, name) => (await page.context().cookies()).find((cookie) => cookie.name === name);
     async function expectFarm(page, role) {
       await page.waitForURL(origin + '/');
       await page.locator('.sidebar [data-value=dashboard][aria-current=page]').waitFor();
@@ -140,7 +144,15 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     }
     const owner = await open('/');
     await expectLogin(owner);
+    const remember = owner.locator(loginSelector + ' [name=rememberMe]');
+    await remember.check();
+    for (const locale of ['en', 'hi', 'ar']) {
+      await owner.locator('#language').selectOption(locale);
+      await owner.locator('html[lang=' + locale + '] .login-remember').waitFor();
+      assert(await remember.isChecked());
+    }
     await owner.locator('[data-action=register]').click();
+    assert.equal(await owner.locator('#login-form [name=rememberMe]').count(), 0);
     await submit(
       owner,
       '#login-form[data-step=register]',
@@ -178,6 +190,7 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     await submit(worker, loginSelector, { username: 'worker', password }, 'login');
     await worker.locator('html[lang=en][dir=ltr] .workspace').waitFor();
     await expectFarm(worker, 'worker');
+    assert.equal((await sessionCookie(worker, 'farm_session'))?.expires, -1);
     t.diagnostic('سُجّلت مزرعة، وأُنشئ موظف وطبّق النظام تفضيل اللغة عند الدخول.');
 
     await owner.locator(preference).selectOption('hi');
@@ -255,9 +268,38 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     await expectLogin(setup);
     await setup.close();
 
+    for (const [username, name, tools] of [
+      [email, 'farm_session', '.top-actions'],
+      ['platform', 'bayyad_admin', '.adm-tools'],
+    ]) {
+      const first = await open('/login');
+      await submit(first, loginSelector, { username, password, rememberMe: true }, 'login');
+      await first.locator(tools + ' [data-action=logout]').waitFor();
+      const cookie = await sessionCookie(first, name);
+      assert(cookie?.httpOnly);
+      assert(Math.abs(cookie.expires - Date.now() / 1000 - 30 * 86400) < 60);
+      await first.close();
+
+      // Reopen with just the persistent cookie, without credentials or local storage.
+      const reopened = await open('/login', { cookies: [cookie], origins: [] });
+      if (name === 'farm_session') await expectFarm(reopened, 'owner');
+      else {
+        await reopened.waitForURL(origin + '/admin');
+        assert.equal(await reopened.locator('.adm-user').textContent(), username);
+      }
+      await reopened.locator(tools + ' [data-action=logout]').click();
+      await expectLogin(reopened);
+      assert(!(await sessionCookie(reopened, name)), name + ' should be removed on logout');
+      await reopened.reload({ waitUntil: 'domcontentloaded' });
+      await expectLogin(reopened);
+      await reopened.close();
+    }
+
     const admin = await open('/admin/plans');
     await submit(admin, loginSelector, { username: 'platform', password }, 'login', '/admin/plans');
     await admin.locator('#admin-plans').waitFor();
+    assert.equal((await sessionCookie(admin, 'bayyad_admin'))?.expires, -1);
+    t.diagnostic('كان الدخول مؤقتًا افتراضيًا، واستُعيدت جلسة الثلاثين يومًا للمالك والمدير حتى تسجيل الخروج.');
     checkRoute(admin, '/admin/plans');
     assert.equal(await admin.locator('.adm-user').textContent(), 'platform');
     const farmRow = admin.locator('tr[data-tenant="' + tenant + '"]');
@@ -347,7 +389,7 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     const stockTab = owner.locator('[data-action=report-tab][data-value=stock].active');
     await stockTab.waitFor();
     checkRoute(owner, '/reports', { tab: 'stock' });
-    assert.deepEqual(loginRequests, Array(5).fill('/api/login'));
+    assert.deepEqual(loginRequests, Array(7).fill('/api/login'));
     await owner.locator('[data-action=report-tab][data-value=journal]').click();
     await owner.locator('#ledgerAccount').waitFor();
     checkRoute(owner, '/reports', { tab: 'journal' });

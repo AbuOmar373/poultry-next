@@ -343,6 +343,10 @@ html[dir=rtl] .translation-search .searchbox:placeholder-shown { direction:rtl; 
 .login-card .field[hidden] { display: none; }
 .login-card .auth-link { display: flex; margin-block-start: -10px; margin-inline-start: auto; padding-inline: 0; }
 .login-card .auth-link:hover, .login-card .auth-link:focus-visible { text-decoration: underline; }
+.login-card .login-remember { align-items: center; cursor: pointer; padding-block: 6px; font-weight: 600; }
+.login-remember input { margin: 0; cursor: pointer; }
+.login-remember span, #login-duration { text-wrap: balance; }
+#login-duration { margin: 0; padding-inline-start: 27px; font-size: 12px; color: var(--muted); }
 .login-card [data-action="resend-code"] { display: flex; margin: 6px auto 0; }
 .login-card [data-action="resend-code"]:disabled { color: var(--muted); opacity: 1; }
 #reset-password-form input[name="code"] {
