@@ -4,7 +4,7 @@ import { DataSource } from 'typeorm';
 import type { Request, Response } from 'express';
 import { pipeline } from 'node:stream/promises';
 import { executeOperation, type Operation } from '../../lib/server.mjs';
-import { ensureStore } from '../../lib/store.mjs';
+import { ensureStore, runBankSchedules, runRateSchedules } from '../../lib/store.mjs';
 import { translator } from '../../lib/server-locales.mjs';
 
 type Delivery = () => Promise<void>;
@@ -13,17 +13,40 @@ const limit = 1024 * 1024;
 @Injectable()
 export class ApiService implements OnModuleInit, BeforeApplicationShutdown {
   private readonly jobs = new Set<Promise<void>>();
+  private scheduleTimer?: NodeJS.Timeout;
+  private readonly schedules = new Set<Promise<void>>();
   private readonly streams = new Set<AbortController>();
 
   constructor(@InjectDataSource() private readonly database: DataSource) {}
 
   async onModuleInit() {
     await ensureStore(this.database);
+    const task = (run: (db: DataSource) => Promise<void>, message: string) => {
+      let running = false;
+      return () => {
+        if (running) return;
+        running = true;
+        const job = run(this.database)
+          .catch(() => console.error(message))
+          .finally(() => {
+            this.schedules.delete(job);
+            running = false;
+          });
+        this.schedules.add(job);
+      };
+    };
+    const rates = task(runRateSchedules, 'تعذّر تشغيل جدولة أسعار الصرف.');
+    const bank = task(runBankSchedules, 'تعذّر تشغيل جدولة المزامنة البنكية.');
+    const tick = () => { rates(); bank(); };
+    this.scheduleTimer = setInterval(tick, 15 * 60_000);
+    this.scheduleTimer.unref();
+    tick();
   }
 
   async beforeApplicationShutdown() {
+    clearInterval(this.scheduleTimer);
     for (const stream of this.streams) stream.abort();
-    await Promise.allSettled([...this.jobs]);
+    await Promise.allSettled([...this.jobs, ...this.schedules]);
   }
 
   farm(req: Request, res: Response, action: Operation) {

@@ -1,3 +1,5 @@
+import { accountingViews } from './accounting-menu.js';
+
 // The Next.js page, preview server and browser accept the same set of paths.
 const pages = new Set([
   'dashboard', 'assets', 'flocks', 'inventory', 'daily', 'sales', 'accounts',
@@ -12,6 +14,8 @@ const fields = {
   'unit-categories': ['code', 'new'],
   'unit-conversions': ['code', 'new', 'unit', 'category', 'from', 'to'],
   reports: ['tab', 'flock', 'account'],
+  accounts: ['account', 'from', 'party', 'status', 'side', 'period', 'fxAccount', 'center', 'book', 'template',
+    'day', 'voucher', 'kind', 'variance', 'groupBy', 'asset', 'barn'],
   settings: ['view'],
 };
 
@@ -19,6 +23,7 @@ export function farmPage(path) {
   if (path === '/') return 'dashboard';
   if (!path.startsWith('/')) return null;
   const name = path.slice(1).replace(/\/$/, '');
+  if (name.startsWith('accounts/') && accountingViews.has(name.slice(9))) return 'accounts';
   return pages.has(name) ? name : null;
 }
 
@@ -35,6 +40,7 @@ export function farmRoute(candidate) {
   const page = farmPage(path);
   if (!page) return null;
   const input = new URLSearchParams(search);
+  const section = page === 'accounts' ? path.split('/')[2] : '';
   const params = new URLSearchParams();
   for (const name of fields[page] ?? []) {
     const value = input.get(name);
@@ -42,12 +48,23 @@ export function farmRoute(candidate) {
     if (name === 'tab' && !reports.has(value)) continue;
     if (name === 'view' && value !== 'translations') continue;
     if (name === 'new' && value !== '1') continue;
+    if (page === 'accounts') {
+      if (!section) continue;
+      if (name === 'from' && !/^20\d\d-(0[1-9]|1[0-2])$/.test(value)) continue;
+      if (name === 'account' && !/^(?:\d{1,12}|[A-Z]{2}\d{1,3})$/.test(value)) continue;
+      if (name === 'side' && !['ar','ap'].includes(value)) continue;
+      if (name === 'day' && !/^20\d\d-\d\d-\d\d$/.test(value)) continue;
+      if (name === 'variance' && value !== 'yes') continue;
+      if (name === 'groupBy' && value !== 'account') continue;
+      if (name === 'period' && !['month','all'].includes(value)) continue;
+      if (name === 'status' && !['paid','partial','unpaid','free','returned','overdue','cleared','pending','manual'].includes(value)) continue;
+    }
     params.set(name, value);
   }
   if (input.get('mode') === 'demo') params.set('mode', 'demo');
   if (/^20\d\d-(0[1-9]|1[0-2])$/.test(input.get('month'))) params.set('month', input.get('month'));
   const fragment = page === 'items' && hash && /^[a-z-]+$/.test(hash) ? '#' + hash : '';
-  const url = pagePath(page) + (params.size ? '?' + params : '') + fragment;
+  const url = pagePath(page) + (section ? '/' + section : '') + (params.size ? '?' + params : '') + fragment;
   return { page, url, params };
 }
 

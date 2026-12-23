@@ -37,9 +37,89 @@ export class FarmController {
     return this.api.farm(req, res, farmActions['POST master']);
   }
 
+  @Get('accounting/tax-document')
+  taxDocument(@Req() req: Request, @Res() res: Response) {
+    return this.api.farm(req, res, farmActions['GET accounting/tax-document']);
+  }
+
+  @Post('accounting/tax-draft')
+  prepareTaxDocument(@Req() req: Request, @Res() res: Response) {
+    return this.api.farm(req, res, farmActions['POST accounting/tax-draft']);
+  }
+
+  @Post('accounting/tax-discard')
+  discardTaxDraft(@Req() req: Request, @Res() res: Response) {
+    return this.api.farm(req, res, farmActions['POST accounting/tax-discard']);
+  }
+
+  @Post('accounting/tax-sign')
+  signTaxDocument(@Req() req: Request, @Res() res: Response) {
+    return this.api.farm(req, res, farmActions['POST accounting/tax-sign']);
+  }
+
+  @Post('accounting/tax-send')
+  sendTaxDocument(@Req() req: Request, @Res() res: Response) {
+    return this.api.farm(req, res, farmActions['POST accounting/tax-send']);
+  }
+
+  @Post('accounting/rate-sync')
+  syncRates(@Req() req: Request, @Res() res: Response) {
+    return this.api.farm(req, res, farmActions['POST accounting/rate-sync']);
+  }
+
+  @Post('accounting/rate-settings')
+  rateSettings(@Req() req: Request, @Res() res: Response) {
+    return this.api.farm(req, res, farmActions['POST accounting/rate-settings']);
+  }
+
+  @Post('accounting/bank-auto')
+  autoMatchBank(@Req() req: Request, @Res() res: Response) {
+    return this.api.farm(req, res, farmActions['POST accounting/bank-auto']);
+  }
+
+  @Post('accounting/bank-schedule')
+  scheduleBank(@Req() req: Request, @Res() res: Response) {
+    return this.api.farm(req, res, farmActions['POST accounting/bank-schedule']);
+  }
+
+  @Post('accounting/bank-sync')
+  syncBank(@Req() req: Request, @Res() res: Response) {
+    return this.api.farm(req, res, farmActions['POST accounting/bank-sync']);
+  }
+
+  @Post('accounting/bank-match')
+  matchBank(@Req() req: Request, @Res() res: Response) {
+    return this.api.farm(req, res, farmActions['POST accounting/bank-match']);
+  }
+
+  @Post('accounting/import')
+  importAccounting(@Req() req: Request, @Res() res: Response) {
+    return this.api.farm(req, res, farmActions['POST accounting/import']);
+  }
+
+  @Post('accounting/budget')
+  saveBudget(@Req() req: Request, @Res() res: Response) {
+    return this.api.farm(req, res, farmActions['POST accounting/budget']);
+  }
+
+  @Post('accounting/reconcile')
+  reconcilePayments(@Req() req: Request, @Res() res: Response) {
+    return this.api.farm(req, res, farmActions['POST accounting/reconcile']);
+  }
+
+  @Post('accounting/clearances')
+  saveClearances(@Req() req: Request, @Res() res: Response) {
+    return this.api.farm(req, res, farmActions['POST accounting/clearances']);
+  }
+
   @Post('settings')
   postSettings(@Req() req: Request, @Res() res: Response) {
     return this.api.farm(req, res, farmActions['POST settings']);
+  }
+
+  @Post('accounting/settings')
+  saveAccountingSettings(@Req() req: Request, @Res() res: Response) {
+    return this.api.farm(req, res, farmActions['POST accounting/settings']);
   }
 
   @Post('void')

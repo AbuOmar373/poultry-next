@@ -8,7 +8,7 @@ const read = (file) => readFileSync(new URL('../public/' + file, import.meta.url
 test('Every UI message has English and Hindi text with matching placeholders', () => {
   const keys = new Set();
   const params = (text) => (text.match(/\{\w+\}/g) ?? []).sort();
-  for (const name of ['main', 'reports', 'forms', 'units']) {
+  for (const name of ['main', 'reports', 'forms', 'units', 'accounting']) {
     for (const [source, translations] of Object.entries(JSON.parse(read('i18n/' + name + '.json')))) {
       assert.ok(!keys.has(source), 'Duplicate message: ' + source);
       keys.add(source);
@@ -22,9 +22,16 @@ test('Every UI message has English and Hindi text with matching placeholders', (
   }
   // Each call uses a literal Arabic key. Dynamic values are passed as parameters.
   const calls = [
+    'accounting-statement.js',
+    'accounting-extensions.js', 'accounting-fx.js', 'accounting-accruals.js', 'accounting-shares.js',
+    'accounting-banking.js', 'accounting-collections.js', 'accounting-setup.js', 'accounting-performance.js',
+    'accounting-consolidation.js', 'accounting-import.js', 'accounting-audit.js', 'accounting-credit.js',
+    'accounting-feed.js', 'accounting-tax.js', 'invoice-currency.js',
+    'accounting-lines.js', 'invoice-lines.js',
+    'accounting.js', 'accounting-menu.js', 'accounting-reports.js', 'accounting-parties.js', 'accounting-forms.js', 'accounting-books.js', 'accounting-invoice.js', 'accounting-analytics.js',
     'farm.js', 'items.js', 'item-import.js', 'item-groups.js', 'stock-units.js',
     'units.js', 'unit-import.js', 'unit-categories.js', 'unit-directory.js',
-    'unit-conversions.js', 'unit-calculator.js', 'conversion-factors.js', 'linked-masters.js',
+    'unit-conversions.js', 'unit-calculator.js', 'conversion-factors.js', 'linked-masters.js', 'record-target.js',
   ].flatMap((file) =>
     [...read(file).matchAll(/\btr\(\s*['"]([^'"]+)['"]/gu)],
   );

@@ -9,10 +9,12 @@ import test from 'node:test';
 import { chromium } from 'playwright-core';
 import { chromiumPath } from '../lib/renewal-export.mjs';
 import { isolate } from './fixtures/isolate.mjs';
+import { checkAccounting } from './accounting-browser.mjs';
+import './accounting-connections-browser.mjs';
 
 // Run the built Next.js pages on the real NestJS HTTP server. Never point a
 // browser that creates accounts at the running installation or its database.
-test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف ومدير النظام', { timeout: 180000 }, async (t) => {
+test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف ومدير النظام', { timeout: 300000 }, async (t) => {
   const transact = await isolate(t);
   const dir = await mkdtemp(join(tmpdir(), 'bayyad-web-'));
   const env = {
@@ -24,6 +26,8 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     NEXT_TELEMETRY_DISABLED: '1',
   };
   delete env.FARM_TEST_POSTGRES;
+  delete env.FARM_BANK_CONNECTIONS;
+  delete env.FARM_ZATCA_UNITS;
   let server, browser;
   try {
     execFileSync(process.execPath, [resolve('scripts/admin-setup.mjs')], { cwd: dir, env, timeout: 30000 });
@@ -84,6 +88,17 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
         if (await field.evaluate((el) => el.tagName === 'SELECT')) await field.selectOption(value);
         else await field.fill(value);
       }
+    }
+    async function hoverPreview(field) {
+      const page = field.page();
+      await field.blur();
+      await page.mouse.move(1, 1);
+      await field.hover();
+      const card = page.locator('#record-preview');
+      await card.waitFor({ timeout: 6000 });
+      assert(await card.locator('[data-preview-fields]').isVisible());
+      assert(await field.evaluate((el) => document.activeElement !== el));
+      return card;
     }
     async function submit(page, selector, fields, endpoint, next) {
       const form = page.locator(selector);
@@ -147,6 +162,8 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     await submit(owner, '#event-form', { ref, amount: '1250' }, 'event');
     // The editor closes before the refreshed cash ledger is rendered.
     await owner.locator('.workspace tbody tr').filter({ hasText: ref }).first().waitFor();
+    await checkAccounting(owner, origin);
+    t.diagnostic('تم التحقق من الدفاتر والموازنة والتسويات والمرتجعات وصفحات المحاسبة على الجوال.');
     await nav(owner, 'settings');
     await owner.locator('[data-action=add-user]').click();
     await submit(
@@ -196,8 +213,18 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
       }
       await nav(staff, 'inventory');
       await staff.locator('.workspace [data-action=event][data-value=purchase]').click();
-      await staff.locator('#event-form [name=item]').selectOption('F01');
+      const staffItem = staff.locator('#event-form [name=item]');
+      await staffItem.selectOption('F01');
       assert.equal(await staff.locator('[data-record-link="f-item"]').isVisible(), role === 'accountant');
+      const itemCard = await hoverPreview(staffItem);
+      assert.match(await itemCard.locator('[data-preview-code]').innerText(), /F01/);
+      const title = (await itemCard.locator('[data-preview-title]').innerText()).trim();
+      assert(title && (await staffItem.locator('option:checked').innerText()).includes(title));
+      assert.equal(await itemCard.locator('[data-preview-open]').isVisible(), role === 'accountant');
+      await itemCard.hover();
+      await staff.mouse.move(1, 1);
+      await itemCard.waitFor({ state: 'hidden', timeout: 3000 });
+      assert.equal(await staffItem.inputValue(), 'F01');
       const clearItem = staff.locator('[data-record-clear="f-item"]');
       assert.match(await clearItem.getAttribute('aria-label'), /Clear selection/);
       await clearItem.click();
@@ -207,7 +234,11 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
       await staff.locator('#event-form [name=item]').click();
       await staff.locator('#choice-search').fill('Not yet in the catalog');
       assert.equal(await staff.locator('#choice-popup [data-choice-create]').isVisible(), role === 'accountant');
+      await staff.locator('#choice-popup [data-choice-advanced]').click();
+      assert.equal(await staff.locator('#choice-advanced-query').inputValue(), 'Not yet in the catalog');
+      assert.equal(await staff.locator('#choice-advanced [data-advanced-create]').isVisible(), role === 'accountant');
       await staff.keyboard.press('Escape');
+      assert.equal(await staff.locator('#event-form [name=item]').inputValue(), '');
       await staff.locator('#dialog .dialog-head [data-action=close-dialog]').click();
       await staff.locator('.top-actions [data-action=logout]').click();
       await expectLogin(staff);
@@ -246,8 +277,17 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     assert(await admin.locator('#adm-plan').evaluate((el) => el.validity.valueMissing));
     assert(await admin.locator('#adm-end').isDisabled());
     assert.equal(await admin.locator('#adm-end').inputValue(), '');
-    await admin.locator('#adm-plan').selectOption('monthly');
+    await admin.locator('#adm-plan').click();
+    await admin.locator('#choice-popup [data-choice-advanced]').click();
+    await admin.locator('#choice-advanced [data-advanced-result=monthly]').click();
+    assert.equal(await admin.locator('#adm-plan').inputValue(), 'monthly');
     assert(await admin.locator('#adm-end').isEnabled());
+    const planCard = await hoverPreview(admin.locator('#adm-plan'));
+    assert.equal((await planCard.locator('[data-preview-title]').innerText()).trim(),
+      await admin.locator('#adm-plan option:checked').textContent());
+    await admin.keyboard.press('Escape');
+    await planCard.waitFor({ state: 'hidden' });
+    assert(await admin.locator('#tenant-form').isVisible());
     assert.equal(await admin.locator('#adm-farmName').inputValue(), 'مسودة المزرعة');
     await admin.keyboard.press('Escape');
     await admin.locator('#tenant-form').waitFor({ state: 'hidden' });
@@ -449,6 +489,10 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     const choiceSearch = owner.locator('#choice-search');
     const choices = owner.locator('#choice-results [role=option]');
     const createChoice = choicePopup.locator('button[data-choice-create]');
+    const advancedButton = choicePopup.locator('[data-choice-advanced]');
+    const advanced = owner.locator('#choice-advanced');
+    const advancedQuery = advanced.locator('#choice-advanced-query');
+    const advancedResults = advanced.locator('[data-advanced-result]');
     async function createFromChoice(control, name, formId) {
       await control.click();
       await choiceSearch.fill(name);
@@ -471,6 +515,18 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     await choices.first().waitFor();
     await quickUom.press('Enter');
     assert.equal(await quickUom.inputValue(), 'جرام');
+    const unitCard = await hoverPreview(quickUom);
+    assert.match(await unitCard.locator('[data-preview-title]').innerText(), /جرام/);
+    assert.match(await unitCard.locator('[data-preview-code]').innerText(), /gram/);
+    await quickUom.click();
+    await choicePopup.waitFor();
+    assert(await unitCard.isHidden());
+    await quickUom.fill('KGM');
+    await advancedButton.click();
+    assert.equal(await advancedQuery.inputValue(), 'KGM');
+    await advancedQuery.press('Escape');
+    assert.equal(await quickUom.inputValue(), 'جرام');
+    assert(await quickUom.evaluate((el) => document.activeElement === el));
     await submit(owner, '#master-form', carton, 'master');
     await itemName(carton.name).click();
     const editor = owner.locator('#item-form');
@@ -487,6 +543,7 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     await status.click();
     await choicePopup.waitFor();
     assert.equal(await createChoice.isVisible(), false);
+    assert.equal(await advancedButton.isVisible(), false);
     await choiceSearch.press('Escape');
     await status.selectOption('1');
     await itemName(renamed).waitFor();
@@ -712,10 +769,46 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     assert(await unitCalculator.locator('#calculator-swap').isDisabled());
     await calcTo.selectOption('gram');
     assert.match(await calcResult.innerText(), /1250\s*جرام/);
+    await calcFrom.press('Alt+p');
+    await unitCard.waitFor();
+    assert.match(await unitCard.locator('[data-preview-code]').innerText(), /kg/);
+    assert.match(await unitCard.locator('[data-preview-fields]').innerText(), /KGM/);
     await clearChoice('calculator-from').click();
+    assert(await unitCard.isHidden());
     assert.equal(await calcFrom.inputValue(), '');
     assert(await calcTo.isDisabled());
     assert.equal(await calcResult.innerText(), '—');
+    await calcFrom.click();
+    await choiceSearch.press('Alt+Enter');
+    await advanced.waitFor();
+    assert.equal(await advancedResults.count(), 10);
+    await advanced.locator('[data-advanced-more]').click();
+    assert.equal(await advancedResults.count(), 20);
+    await advanced.locator('[data-advanced-filters]').click();
+    const codeFilter = advanced.locator('[data-advanced-field=code]');
+    await codeFilter.fill('liter');
+    await advanced.locator('[data-advanced-field=commonCode]').fill('KGM');
+    assert.equal(await advancedResults.count(), 0);
+    await advanced.locator('[type=reset]').click();
+    assert.equal(await codeFilter.inputValue(), '');
+    assert.equal(await advancedResults.count(), 10);
+    await advanced.locator('[data-advanced-field=commonCode]').fill('KGM');
+    await codeFilter.fill('kg');
+    await advanced.locator('[data-advanced-search]').click();
+    assert.equal(await advancedResults.count(), 1);
+    await advanced.locator('[data-advanced-result=kg]').click();
+    assert(await calcFrom.evaluate((el) => document.activeElement === el && el.value === 'kg'));
+    await calcTo.selectOption('pound');
+    await calcTo.click();
+    await advancedButton.click();
+    await advancedQuery.fill('liter');
+    assert.equal(await advanced.locator('[data-advanced-result=liter]').count(), 0);
+    await advancedQuery.fill('جِـرَام');
+    await advanced.locator('select').selectOption('exact');
+    await advanced.locator('[data-advanced-result=gram]').click();
+    assert.equal(await calcTo.inputValue(), 'gram');
+    assert.match(await calcResult.innerText(), /1250\s*جرام/);
+    t.diagnostic('جمع البحث المتقدم بين رمز الوحدة ورمزها المشترك، وحصر النتائج في الوحدات المسموح بتحويلها.');
     await closeUnitCalculator();
     t.diagnostic('اختير الكيلوجرام برمزه المشترك من لوحة المفاتيح والجرام باسمه المشكول من نتائج البحث.');
     await owner.locator('#unit-category').selectOption('mass');
@@ -872,9 +965,9 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     await categoryEditor.locator('[data-action=category-new-unit]').click();
     assert.equal(await unitEditor.locator('[name=category]').inputValue(), renamedCategory);
     const recordArrow = (id, page = owner) => page.locator('[data-record-link="' + id + '"]');
-    async function followRecord(id) {
+    async function followRecord(id, opener = recordArrow(id)) {
       const [record] = await Promise.all([
-        owner.context().waitForEvent('page', { timeout: 12000 }), recordArrow(id).click(),
+        owner.context().waitForEvent('page', { timeout: 12000 }), opener.click(),
       ]);
       record.setDefaultTimeout(12000);
       record.on('pageerror', (error) => errors.push(error.message));
@@ -1379,7 +1472,9 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     for (const [field, value] of Object.entries(draftPurchase))
       assert.equal(await stockForm.locator('[name="' + field + '"]').inputValue(), value);
     await stockForm.locator('[name=price]').fill('45');
-    const linkedEditor = await followRecord('f-item');
+    const purchaseCard = await hoverPreview(stockForm.locator('[name=item]'));
+    const linkedEditor = await followRecord('f-item', purchaseCard.locator('[data-preview-open]'));
+    assert(await purchaseCard.isHidden());
     assert.equal(await linkedEditor.locator('#item-form [name=code]').inputValue(), itemLink.code);
     assert.equal(await recordArrow('f-group', linkedEditor).getAttribute('href'),
       '/item-groups?code=' + encodeURIComponent(subgroup.code));
@@ -1446,7 +1541,11 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     assert.equal(await editor.locator('[name=salesUom]').inputValue(), 'جرام');
     await itemTab('purchasing');
     const purchaseUnit = editor.locator('[name=purchaseUom]');
-    await createFromChoice(purchaseUnit, 'كيس خاص', '#unit-inline-form');
+    await purchaseUnit.click();
+    await choiceSearch.fill('كيس خاص');
+    await advancedButton.click();
+    await advanced.locator('[data-advanced-create]').click();
+    assert.equal(await owner.locator('#unit-inline-form [name=name]').inputValue(), 'كيس خاص');
     await submit(owner, '#unit-inline-form', {}, 'master');
     await editor.locator('[name=factor]').waitFor();
     assert.equal(await purchaseUnit.inputValue(), 'كيس خاص');

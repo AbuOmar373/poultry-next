@@ -1,3 +1,9 @@
+import { accountingPage, accountingSearch, accountingURL } from './accounting.js';
+import { accountingDialog, accountingInput, accountingPayload, extraAccountingFields, invoiceAmount, settlementInput, suggestDueDate } from './accounting-forms.js';
+import { openStatement } from './accounting-statement.js';
+import { invoicePrint } from './accounting-invoice.js';
+import { extensionTypes, extensionFor } from './accounting-extensions.js';
+import { templateInput } from './accounting-setup.js';
 import { createItemDesk } from './items.js';
 import { createItemGroups, itemGroupCode } from './item-groups.js';
 import { farmPage, farmRoute, pagePath, workspaceURL, syncWorkspaceLinks, loginStep } from './farm-routes.js';
@@ -10,9 +16,9 @@ import { createConversionDesk } from './unit-conversions.js';
 import { createUnitCalculator } from './unit-calculator.js';
 import { installChoiceSearch } from './choice-search.js';
 import { installRecordLinks } from './record-links.js';
-import { recordTarget } from './record-target.js';
+import { farmRecordPreview, recordTarget } from './record-target.js';
 import { createLinkedMasters, linkedMasterKind } from './linked-masters.js';
-import { jumpOptions, optionDetails } from './search-options.js';
+import { jumpOptions, optionDetails, recordSearch } from './search-options.js';
 import { matchesSearch } from './search-text.js';
 
 (() => {
@@ -31,7 +37,7 @@ import { matchesSearch } from './search-text.js';
   async function loadMessages(target) {
     if (target === 'ar' || messages) return;
     const files = await Promise.all(
-      ['main', 'reports', 'forms', 'units'].map(async (name) => {
+      ['main', 'reports', 'forms', 'units', 'accounting'].map(async (name) => {
         const r = await fetch('/i18n/' + name + '.json');
         if (!r.ok) throw Error('Dictionary unavailable');
         return r.json();
@@ -244,6 +250,7 @@ import { matchesSearch } from './search-text.js';
     flockFilter = '';
     search = '';
     ledgerAccount = '';
+    accountingPath = '/accounts';
     document.querySelector('.toast')?.remove();
     writeURL('/login');
     loginScreen();
@@ -264,6 +271,8 @@ import { matchesSearch } from './search-text.js';
     const editor = dialog?.querySelector('#translation-form');
     const editingAsset = dialog?.querySelector('#event-form[data-type="asset_edit"]');
     const restoreUnits = stockUnits.capture(dialog?.querySelector('#event-form'));
+    const lineEditor = dialog?.querySelector('form[id^="acc-lines-"]');
+    const restoreLines = lineEditor && extensionFor(lineEditor.id)?.capture?.(lineEditor);
     const previousPlan = dialog?.querySelector('#renewal-form input[name=plan]:checked');
     const active = document.activeElement;
     const selection =
@@ -370,7 +379,12 @@ import { matchesSearch } from './search-text.js';
           form.querySelector('.form-error').textContent = tr('تغيّرت بيانات الأصل. انسخ مسودتك ثم أعد فتح الأصل لمراجعة التعديل.');
         }
         updateAssetForm(form);
+        const first = root.querySelector('dialog[open] form[id^="acc-"] [name]');
+        if (first) accountingInput(first, accountingContext());
+        if (first?.form.id.startsWith('acc-collections-')) first.form.dispatchEvent(new Event('draft-restored'));
         restoreUnits?.(form);
+        restoreLines?.();
+        settlementInput(form, accountingContext());
         dailyPreview();
         document.getElementById('dialog').scrollTop = dialogScroll;
       }
@@ -478,6 +492,11 @@ import { matchesSearch } from './search-text.js';
       .querySelector('meta[name="description"]')
       ?.setAttribute('content', tr('إدارة مزارع الدجاج البياض ومتابعة الإنتاج والتكاليف'));
     TYPE = {
+      ...extensionTypes(tr),
+      journal: tr('قيد يومية'),
+      reverse_journal: tr('عكس قيد يومية'),
+      clearance: tr('مطابقة بنكية'),
+      return_item: tr('مرتجع صنف'),
       capital: tr('تمويل المالك'),
       draw: tr('مسحوبات المالك'),
       asset: tr('شراء أصل / إنشاء'),
@@ -549,6 +568,7 @@ import { matchesSearch } from './search-text.js';
     mode = 'live',
     month = today().slice(0, 7),
     page = 'dashboard',
+    accountingPath = '/accounts',
     reportTab = 'cost',
     flockFilter = '',
     ledgerAccount = '',
@@ -743,10 +763,12 @@ import { matchesSearch } from './search-text.js';
   }
   function navURL(destination, code) {
     if (destination === 'reports') return reportURL();
+    if (destination === 'accounts') return withPeriod(accountingURL(code));
     const query = code ? '?code=' + encodeURIComponent(code) : destination === 'items' ? '?disabled=0' : '';
     return withPeriod(pagePath(destination) + query);
   }
   function currentURL() {
+    if (page === 'accounts') return withPeriod(accountingPath);
     if (masterDesks[page]) return withPeriod(masterDesks[page].currentURL());
     if (translationView) return withPeriod('/settings?view=translations');
     return navURL(page);
@@ -759,6 +781,7 @@ import { matchesSearch } from './search-text.js';
   function selectRoute(route) {
     if (!route || !navItems().some(([id]) => id === route.page)) route = farmRoute('/');
     page = route.page;
+    accountingPath = page === 'accounts' ? route.url : '/accounts';
     mode = route.params.get('mode') || 'live';
     month = route.params.get('month') || initialMonth();
     if (mode === 'live' && month > today().slice(0, 7)) month = initialMonth();
@@ -1072,7 +1095,7 @@ import { matchesSearch } from './search-text.js';
     if (mobileNav.clientWidth) mobileNav.scrollLeft = current.offsetLeft - mobileNav.offsetLeft -
       (mobileNav.clientWidth - current.offsetWidth) / 2;
     const title = nav.find(([id]) => id === page)[1];
-    const section = root.querySelector('.workspace .tabs [data-action="report-tab"].active, .workspace .item-crumbs h1, .workspace .translations h1');
+    const section = root.querySelector('.workspace .tabs [data-action="report-tab"].active, .workspace .item-crumbs h1, .workspace .translations h1, .workspace .acc-detail h1');
     const detail = translationView ? tr('إدارة ترجمات المدخلات') : section?.textContent.trim();
     document.title = [detail, title, tr('بيّاض')].filter(Boolean).join(' | ');
     // Submission and decisions update the subscription version. Reading a
@@ -1653,12 +1676,13 @@ import { matchesSearch } from './search-text.js';
                 refText(e.date),
                 refText(e.ref),
                 E(e.party || '—'),
-                e.item ? E(locName(e.location)) : refText(e.flock),
-                E(e.item ? itemName(e.item) : e.type === 'dispose' ? tr('استبعاد قطيع') : e.product === 'eggs' ? tr('بيض') : tr('سماد')),
+                inv?.lines ? '—' : e.item ? E(locName(e.location)) : refText(e.flock),
+                inv?.lines ? btn(tr('بنود الفاتورة') + ' · ' + F(inv.lines.length),'detail',e.ref,'small ghost') :
+                  E(e.item ? itemName(e.item) : e.type === 'dispose' ? tr('استبعاد قطيع') : e.product === 'eggs' ? tr('بيض') : tr('سماد')),
                 e.item ? stockUnits.entered(e) + (e.uom ? `<br><small>${stockUnits.base(e)}</small>` : '')
                   : e.product === 'eggs' ? `${N(e.qty)} ${E(e.eggUom)} × ${N(e.pack)} ${tr('بيضة')}`
                   : e.product === 'manure' ? N(e.qty) : '—',
-                e.price == null ? '—' : N(e.price, 4),
+                e.price == null ? '—' : N(e.price, 4) + (inv?.foreign ? ' ' + E(inv.foreign.currency) : ''),
                 M(inv?.total ?? 0),
                 M(inv?.balance ?? 0),
                 inv?.balance > 0 ? btn(tr('قبض'), 'settle', e.ref, 'small', 'wallet') : '—',
@@ -1698,72 +1722,32 @@ import { matchesSearch } from './search-text.js';
       },
     );
   }
+  function accountingContext() {
+    const opened = state;
+    return { state, month, tr, E, I, M, F, TYPE, btn, eventBtn, pill, panel, header, table, metrics, list,
+      empty, refText, periodRows, csv, monthName, today, currentStatus, withPeriod, closeReport, stockUnits,
+      field, dialog, formHTML, tf, nf, sf, df, defaultDate, newRef, noteField, download, api, isOwner:owner(),
+      isCurrent:()=>state === opened && page==='accounts' && finance(),
+      redraw: draw, tenant: user.tenant, sessionKey: user, openAccounting };
+  }
   function accounts() {
-    const r = state.report;
-    const cash = periodRows(state.journal).flatMap((j) =>
-      j.lines
-        .filter((l) => l.account === '111')
-        .map((l) => [refText(j.date), refText(j.ref), E(j.desc), M(l.debit), M(l.credit)]),
-    );
-    const ex = selectedEvents(['expense']);
-    return (
-      header(
-        tr('المحاسبة والنقدية'),
-        tr('الاستحقاق مستقل عن الدفع؛ القيود تُنشأ تلقائيًا'),
-        eventBtn('expense', tr('مصروف مستحق'), 'primary') +
-          eventBtn('capital', tr('تمويل المالك')) +
-          eventBtn('draw', tr('مسحوبات')) +
-          eventBtn('receive', tr('قبض')) +
-          eventBtn('pay', tr('سداد')) +
-          eventBtn('open_cash', tr('نقدية افتتاحية')) +
-          eventBtn('open_due', tr('ذمة افتتاحية')),
-      ) +
-      metrics([
-        [tr('رصيد النقدية'), F(r.cash / 100, 2), tr('ريال'), 'wallet'],
-        [tr('تغير نقدية الشهر'), F(r.cashChange / 100, 2), tr('ريال'), 'chart', resultClass(r.cashChange)],
-        [tr('العملاء'), F(r.receivables / 100, 2), tr('ريال'), 'sale'],
-        [tr('الموردون والأجور'), F(r.payables / 100, 2), tr('ريال'), 'receipt'],
-      ]) +
-      panel(tr('الأرصدة المستحقة للموردين والأجور'), tr('السداد لا ينشئ مصروفًا جديدًا'), dues('ap')) +
-      panel(
-        tr('المصروفات المستحقة'),
-        tr('تحمل التكلفة حسب تاريخ العملية والقطيع المستفيد'),
-        table(
-          [
-            tr('التاريخ'),
-            tr('المرجع'),
-            tr('البند'),
-            tr('المستحق'),
-            tr('القطيع'),
-            tr('المبلغ'),
-            tr('المسدد'),
-            tr('المتبقي'),
-          ],
-          ex
-            .slice()
-            .reverse()
-            .map((e) => {
-              const inv = state.invoices.find((x) => x.ref === e.ref);
-              return [
-                refText(e.date),
-                refText(e.ref),
-                E(e.category),
-                E(e.party),
-                E(e.flock || tr('مشترك')),
-                M(inv?.total ?? 0),
-                M(inv?.paid ?? 0),
-                M(inv?.balance ?? 0),
-              ];
-            }),
-        ),
-      ) +
-      panel(
-        tr('حركة البنك والصندوق'),
-        tr('القبض والدفع في الشهر المختار'),
-        table([tr('التاريخ'), tr('المرجع'), tr('البيان'), tr('قبض'), tr('دفع')], cash.slice().reverse()),
-        btn(tr('تصدير النقدية'), 'export', 'cash', 'small', 'download'),
-      )
-    );
+    return accountingPage(accountingContext(), accountingPath);
+  }
+  function openAccounting(path, scroll = true) {
+    const route = farmRoute(path);
+    if (route?.page !== 'accounts') return;
+    accountingPath = route.url;
+    writeURL(currentURL(), true);
+    draw();
+    if (scroll) window.scrollTo(0, 0);
+  }
+  function showInvoice(ref) {
+    const d = document.getElementById('dialog');
+    d.reopen = () => showInvoice(ref);
+    const taxDocument = state.taxDocuments?.rows.find(row => row.ref === ref && row.status !== 'rejected');
+    const preview = taxDocument ? btn(tr('الفوترة الإلكترونية السعودية'), 'acc-tax-view', taxDocument.uuid) : '';
+    dialog(tr('طباعة الفاتورة'), ref, invoicePrint(accountingContext(), ref) +
+      '<div class="form-foot">' + preview + btn(tr('طباعة'), 'acc-print', '', 'primary') + '</div>');
   }
   function reports() {
     const tabs = [
@@ -1904,8 +1888,8 @@ import { matchesSearch } from './search-text.js';
                 [tr('مبيعات الأصناف'), M(r.itemSales)],
                 [tr('تكلفة مبيعات الأصناف'), M(-r.itemCogs)],
                 [tr('مجمل ربح الأصناف'), M(r.itemSales - r.itemCogs)],
-                [tr('إيرادات جرد مواد'), M(r.farmIncome - r.itemSales)],
-                [tr('خسائر مواد وإهلاك غير موزع'), M(r.itemCogs - r.farmExpense)],
+                [tr('إيرادات أخرى للمزرعة'), M(r.farmIncome - r.itemSales)],
+                [tr('مصروفات أخرى للمزرعة'), M(r.itemCogs - r.farmExpense)],
               ]
             : []),
         ]) +
@@ -2046,7 +2030,7 @@ import { matchesSearch } from './search-text.js';
   function balanceReport() {
     const assets = state.trial.filter((x) => x.group === 'asset' && (x.debit || x.credit));
     const others = state.trial.filter((x) => ['liability', 'equity'].includes(x.group) && (x.debit || x.credit));
-    return `<div class="grid2">${panel(tr('الأصول الإدارية'), tr('صافي القيم الدفترية'), list(assets.map((x) => [x.name, M(x.debit - x.credit)])) + `<div class="total-row"><span>${tr('إجمالي الأصول')}</span><strong>${SR(state.netAssets)}</strong></div>`)}${panel(tr('الالتزامات وحقوق المالك'), tr('مع النتيجة التراكمية'), list([...others.map((x) => [x.name, M(x.credit - x.debit)]), [tr('النتائج التراكمية'), M(state.earnings)]]) + `<div class="total-row"><span>${tr('إجمالي الالتزامات والحقوق')}</span><strong>${SR(state.liabilities + state.equity)}</strong></div>`)}</div><div class="callout">${tr('هذا مركز مالي إداري وليس تقريرًا نظاميًا وفق IAS 41. لم تضف ضريبة القيمة المضافة أو الزكاة أو الفوترة الإلكترونية.')}</div>`;
+    return `<div class="grid2">${panel(tr('الأصول الإدارية'), tr('صافي القيم الدفترية'), list(assets.map((x) => [x.name, M(x.debit - x.credit)])) + `<div class="total-row"><span>${tr('إجمالي الأصول')}</span><strong>${SR(state.netAssets)}</strong></div>`)}${panel(tr('الالتزامات وحقوق المالك'), tr('مع النتيجة التراكمية'), list([...others.map((x) => [x.name, M(x.credit - x.debit)]), [tr('النتائج التراكمية'), M(state.earnings)]]) + `<div class="total-row"><span>${tr('إجمالي الالتزامات والحقوق')}</span><strong>${SR(state.liabilities + state.equity)}</strong></div>`)}</div><div class="callout">${tr('هذا مركز مالي إداري ولا يشمل الزكاة أو الفوترة الإلكترونية أو إعداد الإقرارات الضريبية.')}</div>`;
   }
   function closeReport() {
     const closed = state.closedThrough;
@@ -2104,6 +2088,13 @@ import { matchesSearch } from './search-text.js';
             E(
               {
                 add: tr('إضافة'),
+                budget: tr('الموازنة'),
+                accountingSettings: tr('إعدادات المحاسبة'),
+                eInvoice: tr('الفوترة الإلكترونية السعودية'),
+                bankSync: tr('مزامنة الحركات البنكية'),
+                bankSchedule: tr('جدولة المزامنة البنكية'),
+                rateSchedule: tr('جدولة أسعار الصرف'),
+                rateSync: tr('جلب أسعار الصرف'),
                 void: tr('إلغاء'),
                 close: tr('إقفال'),
                 reopen: tr('إعادة فتح'),
@@ -3179,7 +3170,8 @@ import { matchesSearch } from './search-text.js';
           .filter((i) => i.side === (t === 'pay' ? 'ap' : 'ar') && i.balance > 0)
           .map((i) => [
             i.ref,
-            i.ref + ' · ' + i.party + ' ' + tr('· باقي') + ' ' + F(i.balance / 100, 2) + ' ' + tr('ريال'),
+            i.ref + ' · ' + i.party + ' ' + tr('· باقي') + ' ' +
+              (i.foreign ? invoiceAmount(i) + ' ' + i.foreign.currency : F(i.balance / 100, 2) + ' ' + tr('ريال')),
           ]);
         specific = [sf('invoice', tr('الفاتورة المستحقة'), opts, choose(opts)), amount()];
         help = tr('القبض أو السداد يخفض الذمة فقط، ويمكن أن يكون جزئيًا.');
@@ -3210,6 +3202,7 @@ import { matchesSearch } from './search-text.js';
     fields = [
       ...fields,
       ...specific,
+      ...extraAccountingFields(t, accountingContext()),
       noteField(['mortality', 'dispose', 'waste', 'adjust', 'egg_waste'].includes(t)),
     ].map((f) => (Object.hasOwn(preset, f.name) ? { ...f, value: preset[f.name] } : f));
     return { fields, help };
@@ -3369,6 +3362,8 @@ import { matchesSearch } from './search-text.js';
       updateAssetForm(form);
     }
     stockUnits.mount(form);
+    settlementInput(form, accountingContext());
+    suggestDueDate(form, state.accountingSettings);
     if (t === 'daily') dailyPreview();
   }
   function shareRow({ code, name }, i, weights = new Map(), custom = false) {
@@ -3600,6 +3595,32 @@ import { matchesSearch } from './search-text.js';
       type: tr('نوع الحركة'),
       date: tr('التاريخ'),
       ref: tr('المرجع'),
+      journalRef: tr('القيد الأصلي'),
+      transactionRef: tr('مرجع الحركة'),
+      cashAccount: tr('حساب نقدي'),
+      dueDate: tr('تاريخ الاستحقاق'),
+      taxRate: tr('ضريبة القيمة المضافة (%)'),
+      refundAmount: tr('المبلغ المسترد'), withholdingRate: tr('نسبة الاستقطاع'),
+      currency: tr('رمز العملة'), fxAccount: tr('حساب العملة'), fxName: tr('اسم الحساب'),
+      fxRate: tr('سعر الصرف'), rateRef: tr('مرجع سعر الصرف'), units: tr('المبلغ بالعملة الأجنبية'),
+      invoiceRateRef: tr('مرجع سعر الصرف'), settlementRateRef: tr('مرجع سعر الصرف'),
+      provider: tr('المصدر'), sourceDate: tr('تاريخ النشر'),
+      paymentRateRef: tr('مرجع سعر الصرف'),
+      paymentCurrency: tr('عملة السداد'), paymentGross: tr('إجمالي السداد'),
+      paymentTax: tr('الاستقطاع بعملة السداد'), paymentNet: tr('صافي السداد'),
+      transferRate: tr('سعر صرف حساب السداد'), transferValue: tr('المقابل بالريال'),
+      advanceGain: tr('فرق صرف الدفعة'), applied: tr('القيمة المسوّاة بالريال'),
+      invoiceGain: tr('فرق صرف الفاتورة'), walletGain: tr('فرق صرف الحساب'),
+      withholdingGain: tr('فرق صرف الاستقطاع'),
+      shareType: tr('نوع السهم'), fromHolder: tr('المساهم المحوّل'), toHolder: tr('المساهم المستلم'),
+      firstShare: tr('رقم أول سهم'), serviceStart: tr('بداية الخدمة'), serviceEnd: tr('نهاية الخدمة'),
+      planRef: tr('مرجع الخطة'), subscriptionRef: tr('مرجع الاشتراك'), cycle: tr('رقم الدورة'),
+      cycles: tr('عدد الدورات'), interval: tr('الفاصل بالأشهر'), bank: tr('البنك'),
+      fee: tr('رسوم التمويل'), cover: tr('غطاء الضمان'), externalRef: tr('المرجع الإلكتروني'),
+      center:tr('مركز تكلفة'), book:tr('دفتر مالي'), paymentMode:tr('طريقة دفع'),
+      termRef:tr('شرط سداد'), taxTemplate:tr('قالب ضريبة'), noticeType:tr('نوع مطالبة'),
+      journalTemplate:tr('قالب قيد'), paymentRef:tr('مرجع سند الصرف'), chequeNo:tr('رقم الشيك'),
+      chequeDate:tr('تاريخ الشيك'), payee:tr('المستفيد من الشيك'),
       note: tr('ملاحظة'),
       code: tr('الرمز'),
       asset: tr('رمز الأصل'),
@@ -3621,7 +3642,7 @@ import { matchesSearch } from './search-text.js';
       location: tr('الموقع'),
       flock: tr('القطيع'),
       party: tr('الطرف'),
-      invoice: tr('الفاتورة'),
+      invoice: tr('الفاتورة'), lineNo: tr('رقم البند'),
       pack: tr('حجم العبوة'),
       count: tr('العدد'),
       created: tr('وقت الحفظ'),
@@ -3648,11 +3669,46 @@ import { matchesSearch } from './search-text.js';
     const lines = state.journal
       .filter((j) => j.ref === ref)
       .flatMap((j) => j.lines.map((l) => [E(state.accounts[l.account][0]), M(l.debit), M(l.credit)]));
-    const details = e.type === 'asset_edit' && !e.barn && !e.allocationScope ? { ...e, allocationScope: null } : e;
+    const bill = state.invoices?.find(row => row.ref === ref);
+    const itemRows = bill?.lines ? table([tr('رقم البند'),tr('المنتج'),tr('الكمية'),tr('سعر الوحدة'),tr('الإجمالي')],
+      bill.lines.map(line => [E(line.lineNo),E(line.item ? itemName(line.item) : line.product === 'eggs' ? tr('بيض') : tr('سماد')),
+        E(line.qty),E(line.price + ' ' + (bill.foreign?.currency ?? 'SAR')),M(line.total)])) : '';
+    const foreign = state.fx?.settlements.find(row => row.ref === e.ref) ??
+      state.invoices?.find(row => row.ref === (e.invoice ?? e.ref))?.foreign;
+    const details = e.type === 'asset_edit' && !e.barn && !e.allocationScope ? { ...e, allocationScope: null } :
+      foreign ? { ...e, currency:foreign.currency, fxRate:foreign.fxRate } : { ...e };
+    const remittance = e.type === 'remit_tax' && state.collections?.remittances?.find(row => row.ref === ref);
+    const transfer = remittance || foreign;
+    const sarValue = n => F(n / 100, 2) + ' SAR';
+    const adjustment = state.collections?.allocations?.find(row=>row.ref===ref) ??
+      state.collections?.unlinks?.find(row=>row.ref===ref);
+    const advance = state.collections?.advances?.find(row=>row.ref===ref);
+    if (adjustment?.foreign || advance?.foreign) {
+      const original = adjustment?.foreign ?? advance.foreign;
+      details.currency = original.currency;
+      details.amount = F((original.amount ?? original.total) / 10 ** original.precision,original.precision) + ' ' + original.currency;
+      if (adjustment) Object.assign(details,{applied:sarValue(adjustment.applied),advanceGain:sarValue(adjustment.realized)});
+      if (e.fxAccount) {
+        const movement = state.fx.movements.find(row=>row.ref===ref);
+        Object.assign(details,{fxRate:adjustment?.paymentFxRate ?? advance?.foreign.fxRate,
+          transferValue:sarValue(movement.equivalent),walletGain:sarValue(movement.realized)});
+      }
+    } else if (transfer?.fxAccount) {
+      const denom = minor => F(minor / 10 ** transfer.paymentPrecision, transfer.paymentPrecision) + ' ' + transfer.paymentCurrency;
+      const movement = state.fx.movements.find(row => row.ref === ref);
+      Object.assign(details, {
+        paymentCurrency:transfer.paymentCurrency, transferRate:transfer.paymentFxRate + ' SAR',
+        ...(remittance ? { withholdingGain:sarValue(transfer.realized) } : {
+          paymentGross:denom(transfer.paymentAmount), paymentTax:denom(transfer.paymentTax),
+          paymentNet:denom(transfer.paymentNet), invoiceGain:sarValue(transfer.realized),
+        }),
+        transferValue:sarValue(transfer.value - (transfer.tax ?? 0)), walletGain:sarValue(movement.realized),
+      });
+    }
     dialog(
       tr('تفاصيل المستند'),
       tr('المعلومات الأصلية والقيود المباشرة.'),
-      `<div class="detail-list">${Object.entries(details)
+      `${itemRows}<div class="detail-list">${Object.entries(details)
         .filter(([k]) => labels[k])
         .map(([k, v]) => `<div><span>${E(labels[k])}</span><strong${k === 'formula' ? ' dir="ltr"' : ''}>${E(detailValue(e, k, v))}</strong></div>`)
         .join(
@@ -3744,8 +3800,9 @@ import { matchesSearch } from './search-text.js';
           which,
           [tr('التاريخ'), tr('الفاتورة'), tr('العميل'), tr('المنتج'), tr('القطيع أو المستودع'), tr('الكمية المدخلة'),
             tr('وحدة القياس'), tr('المعامل أو المعادلة'), tr('كمية المخزون'), tr('وحدة المخزون'), tr('سعر الوحدة'), tr('القيمة'), tr('الباقي'),
-            tr('النسبة الدقيقة')],
-          selectedEvents(['sale', 'dispose']).map((e) => {
+            tr('النسبة الدقيقة'),tr('رمز العملة'),tr('سعر الصرف')],
+          selectedEvents(['sale', 'dispose']).flatMap(e => e.lines ?
+            e.lines.map(line => ({...e,...line})) : [e]).map((e) => {
             const invoice = invoices.get(e.ref);
             const eggs = e.product === 'eggs';
             const stock = e.item && stockUnits.stockLabel(e.item);
@@ -3755,7 +3812,9 @@ import { matchesSearch } from './search-text.js';
               eggs ? e.eggUom || stockUnits.packName(e.pack) : e.uom || stock,
               eggs ? e.pack : e.formula ? formulaText(e.formula) : e.factor,
               eggs ? e.qty * e.pack : e.stockQty, eggs ? tr('بيضة') : stock,
-              e.price, (invoice?.total ?? 0) / 100, (invoice?.balance ?? 0) / 100, e.ratio,
+              e.price, (invoice?.lines?.[e.lineNo-1]?.total ?? invoice?.total ?? 0) / 100,
+              e.lineNo > 1 ? '' : (invoice?.balance ?? 0) / 100, e.ratio,
+              invoice?.foreign?.currency ?? 'SAR', invoice?.foreign?.fxRate ?? 1,
             ];
           }),
         );
@@ -3930,16 +3989,6 @@ import { matchesSearch } from './search-text.js';
             [tr('الالتزامات والحقوق'), (state.liabilities + state.equity) / 100],
           ],
         );
-      case 'cash':
-        return csv(
-          which,
-          [tr('التاريخ'), tr('المرجع'), tr('البيان'), tr('قبض'), tr('دفع')],
-          periodRows(state.journal).flatMap((j) =>
-            j.lines
-              .filter((l) => l.account === '111')
-              .map((l) => [j.date, j.ref, j.desc, l.debit / 100, l.credit / 100]),
-          ),
-        );
       case 'records': {
         const events = new Map(state.events.map((e) => [e.ref, e]));
         return csv(
@@ -4105,7 +4154,7 @@ import { matchesSearch } from './search-text.js';
     const { name, href } = record;
     if (!href) return { label: tr('فتح السجل {name}', { name }), open: () => openLinkedRecord(record) };
     return { label: tr('فتح {name} في تبويب جديد', { name }), href: withPeriod(href) };
-  });
+  }, (control) => farmRecordPreview(state, control, { tr, finance: finance() }));
   function linkedCreation(control) {
     if (loading || !finance() || control.disabled || control.readOnly) return;
     const { id, name, form } = control;
@@ -4144,8 +4193,9 @@ import { matchesSearch } from './search-text.js';
   }
   installChoiceSearch(root, {
     creation: linkedCreation,
+    recordSearch: (control) => recordSearch(state, control),
     details: (control, option) => optionDetails(state, control, option),
-    jumpRows: () => jumpOptions(state, navItems()),
+    jumpRows: () => [...jumpOptions(state, navItems()), ...(finance() ? accountingSearch(tr) : [])],
     icon: I,
     navigate: (row) => navigate(row.page, row.code).catch((err) => toast(err.message, true)),
   });
@@ -4159,6 +4209,7 @@ import { matchesSearch } from './search-text.js';
       masterDesks[destination]?.reset();
       writeURL(navURL(destination, code), true);
       translationView = null;
+      if (destination === 'accounts') accountingPath = accountingURL(code);
       page = destination;
       search = '';
       draw();
@@ -4180,6 +4231,24 @@ import { matchesSearch } from './search-text.js';
     }
     if (loading && (a !== 'close-dialog' || b.closest('dialog')?.querySelector('.item-quick'))) return;
     try {
+      if (a.startsWith('acc-') && finance() && page === 'accounts') {
+        const extension = extensionFor(a);
+        if (extension?.open) {
+          const d = document.getElementById('dialog');
+          d.reopen = () => extension.open(accountingContext(), a, v);
+          return await d.reopen();
+        }
+        if (a === 'acc-link') return openAccounting(b.pathname + b.search);
+        if (a === 'acc-export') return accountingPage(accountingContext(), accountingPath, true);
+        if (a === 'acc-print') return window.print();
+        if (a === 'acc-invoice') return showInvoice(v);
+        if (a === 'acc-statement') {
+          const d = document.getElementById('dialog');
+          d.reopen = () => openStatement(accountingContext(), v);
+          return d.reopen();
+        }
+        return accountingDialog(accountingContext, a, a === 'acc-remove' ? b : v);
+      }
       if (a === 'record-text' && finance()) {
         const target = b.closest('.record-overlay');
         if (target) editTextDialog(JSON.stringify(['event', v]), target);
@@ -4358,7 +4427,7 @@ import { matchesSearch } from './search-text.js';
           const t = i.side === 'ar' ? 'receive' : 'pay';
           openDialog('event', t, {
             invoice: i.ref,
-            amount: (i.balance / 100).toFixed(2),
+            amount: invoiceAmount(i),
             date: defaultDate(t) < i.date ? i.date : defaultDate(t),
           });
         }
@@ -4456,6 +4525,16 @@ import { matchesSearch } from './search-text.js';
         return;
       }
       if (el.id === 'language') return switchLanguage(el);
+      if (page === 'accounts' && finance() && !loading) {
+        if (el.hasAttribute('data-acc-jump')) return openAccounting(accountingURL(el.value));
+        if (el.dataset.accFilter) {
+          const [path, query] = accountingPath.split('?');
+          const params = new URLSearchParams(query);
+          params.set(el.dataset.accFilter, el.value);
+          return openAccounting(path + '?' + params, false);
+        }
+        if (el.form?.id.startsWith('acc-')) accountingInput(el, accountingContext());
+      }
       if (el.closest('.renewal-filters')) return loadRenewalLog();
       if (translationView && (el.id === 'translation-kind' || el.id === 'translation-origin')) {
         translationView[el.id === 'translation-kind' ? 'kind' : 'origin'] = el.value;
@@ -4523,12 +4602,13 @@ import { matchesSearch } from './search-text.js';
         const i = state.invoices?.find((x) => x.ref === el.value);
         const { amount, date } = el.form.elements;
         if (i) {
-          amount.value = amount.dataset.suggested = (i.balance / 100).toFixed(2);
+          amount.value = amount.dataset.suggested = invoiceAmount(i);
           if (date.value < i.date) date.value = i.date;
         } else {
           if (amount.value === amount.dataset.suggested) amount.value = '';
           delete amount.dataset.suggested;
         }
+        settlementInput(el.form, accountingContext(), el.name);
       }
     } catch (err) {
       toast(err.message, true);
@@ -4610,6 +4690,26 @@ import { matchesSearch } from './search-text.js';
         document.getElementById('dialog')?.close();
         draw();
         saved(tr('أُرسل طلب التجديد إلى مدير النظام.'));
+        return;
+      }
+      if (f.id.startsWith('acc-') && finance() && page === 'accounts') {
+        const [path, body] = (extensionFor(f.id)?.payload ?? accountingPayload)(f, raw);
+        if (path === 'accounting/budget') body.month = month;
+        const result = await save(path, body);
+        f.closest('dialog').close();
+        if (raw.date && raw.date.slice(0, 7) > month) month = raw.date.slice(0, 7);
+        await refresh();
+        if (path === 'accounting/tax-send' && !['reported','cleared'].includes(result.status))
+          toast(result.status==='rejected' ? tr('مرفوض') : result.status==='review' ?
+            tr('مستند مكرر لدى الهيئة. راجع حالة الإرسال.') : tr('الاستلام غير مؤكد'),true);
+        else if (path === 'accounting/tax-send') saved(result.status==='cleared' ? tr('معتمد') : tr('تم الإبلاغ'));
+        else if (path === 'accounting/tax-sign') saved(tr('موقّع بانتظار الإرسال'));
+        else if (path === 'accounting/rate-sync') saved(tr('أسعار الصرف') + ' · ' + result.count +
+          (result.missing.length ? ' · '+tr('غير متاح')+' '+result.missing.join('، ') : ''));
+        else if (path === 'accounting/bank-auto' || (path === 'accounting/bank-sync' && result.matched != null))
+          saved(tr('الحركات المطابقة')+' · '+result.matched+' · '+tr('قيد المطابقة')+' · '+result.remaining);
+        else if (path === 'accounting/bank-sync') saved(tr('الحركات') + ' · ' + result.count);
+        else saved(tr('تم الحفظ بنجاح'));
         return;
       }
       if (f.id === 'event-form' || f.id === 'linked-asset-form') {
@@ -4801,7 +4901,7 @@ import { matchesSearch } from './search-text.js';
       return;
     }
     const account = user;
-    const previous = { page, mode, month, reportTab, flockFilter, ledgerAccount, translationView, search };
+    const previous = { page, mode, month, reportTab, flockFilter, ledgerAccount, translationView, search, accountingPath };
     loading = true;
     try {
       selectRoute(farmRoute(address()));
@@ -4817,7 +4917,7 @@ import { matchesSearch } from './search-text.js';
         previous.translationView.restore?.();
     } catch (error) {
       if (account !== user) return;
-      ({ page, mode, month, reportTab, flockFilter, ledgerAccount, translationView, search } = previous);
+      ({ page, mode, month, reportTab, flockFilter, ledgerAccount, translationView, search, accountingPath } = previous);
       writeURL(previousURL, true);
       toast(error.message, true);
     } finally {
@@ -4858,12 +4958,41 @@ import { matchesSearch } from './search-text.js';
   );
   root.addEventListener('input', (e) => {
     e.target.setCustomValidity?.('');
+    if (e.target.id === 'acc-search') {
+      let count = 0;
+      for (const section of root.querySelectorAll('.acc-group')) {
+        const name = section.querySelector('h2').textContent;
+        const before = count;
+        for (const link of section.querySelectorAll('a')) {
+          link.hidden = !matchesSearch(e.target.value, name, link.textContent, link.pathname);
+          if (!link.hidden) count++;
+        }
+        section.hidden = before === count;
+      }
+      root.querySelector('[data-acc-count]').textContent = count ? F(count,0) : tr('لا توجد حركات مطابقة');
+      return;
+    }
+    if (page === 'accounts' && (e.target.form?.id.startsWith('acc-') || e.target.id === 'f-statement'))
+      accountingInput(e.target, accountingContext());
+    if (e.target.form?.id === 'acc-collections-advance' && e.target.name === 'partyRef') {
+      const fields = e.target.form.elements;
+      const bill = state.invoices.find(row => row.ref === e.target.value);
+      fields.party.value = bill?.party ?? '';
+      fields.party.readOnly = !!bill;
+      if (bill) fields.direction.value = bill.side;
+    }
     itemDesk.input(e.target);
     groupDesk.input(e.target);
     unitDesk.input(e.target);
     categoryDesk.input(e.target);
     conversionDesk.input(e.target);
-    if (e.target.form?.id === 'event-form') stockUnits.input(e.target);
+    if (e.target.form?.id === 'event-form') {
+      templateInput(e.target, state);
+      stockUnits.input(e.target);
+      settlementInput(e.target.form, accountingContext(), e.target.name);
+      if (e.target.name === 'dueDate') e.target.dataset.edited = 'yes';
+      if (['date','termRef'].includes(e.target.name)) suggestDueDate(e.target.form, state.accountingSettings);
+    }
     if (e.target.form?.elements.allocationScope &&
         (e.target.closest('.asset-distribution') || ['allocationScope', 'category', 'amount'].includes(e.target.name))) {
       const form = e.target.form;

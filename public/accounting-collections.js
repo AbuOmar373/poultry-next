@@ -1,0 +1,529 @@
+import { invoiceCutoff } from './accounting-parties.js';
+import { setupFields } from './accounting-setup.js';
+import { selectQuote } from './accounting-forms.js';
+import { matchableAdvances, matchesAdvance, priceMatches, proposedMatches } from './accounting-matching.js';
+import { advanceAllocation, minorUnits, remittanceAllocation, toHalalas, walletTransfer } from './invoice-currency.js';
+
+export function menu(tr) {
+  return [tr('التحصيل والتسوية'), 'wallet', {
+    'payment-reconciliation': tr('الدفعات المقدمة والمطابقة'),
+    'process-payment-reconciliation': tr('المطابقة الجماعية للدفعات'),
+    'unreconcile-payment': tr('فك ارتباط السندات'),
+    'payment-request': tr('طلبات التحصيل'),
+    'payment-order': tr('أوامر الدفع'),
+    dunning: tr('مطالبات المتأخرات'),
+    'invoice-discounting': tr('تمويل الفواتير'),
+    'bank-guarantees': tr('الضمانات البنكية'),
+    'tax-withholding': tr('الاستقطاع وتوريده'),
+    'electronic-invoice-register': tr('سجل الفواتير الإلكترونية'),
+  }];
+}
+export function types(tr) {
+  return {
+    advance:tr('دفعة مقدمة'), allocate_advance:tr('مطابقة دفعة'), refund_advance:tr('رد دفعة مقدمة'),
+    unlink_payment:tr('فك ارتباط سند'), payment_request:tr('طلب تحصيل'), payment_order:tr('أمر دفع'),
+    dunning:tr('مطالبة متأخرة'), invoice_finance:tr('تمويل فاتورة'), finance_repay:tr('سداد تمويل'),
+    bank_guarantee:tr('ضمان بنكي'), guarantee_release:tr('تحرير ضمان'), remit_tax:tr('توريد الاستقطاع'),
+    electronic_record:tr('تسجيل مرجع إلكتروني'),
+  };
+}
+
+const notices = { 'payment-request':'payment_request', 'payment-order':'payment_order', dunning:'dunning' };
+const paymentCell = (ctx,row,value) => {
+  const text = value / 10 ** row.paymentPrecision;
+  return {text,html:'<bdi class="num">'+ctx.E(ctx.F(text,row.paymentPrecision))+' '+ctx.E(row.paymentCurrency)+'</bdi>'};
+};
+const denomination = (ctx,row,value) => paymentCell(ctx,{
+  paymentCurrency:row?.currency ?? 'SAR',paymentPrecision:row?.precision ?? 2,
+},value);
+const sar = title => title+' · SAR';
+const pricingLabels = tr => [tr('القيمة الدفترية'),tr('المبلغ المطبق'),tr('فرق محقق')];
+const pricingTitles = tr => pricingLabels(tr).map(sar);
+const pricing = (row,format) => [row.value,row.applied ?? row.value,row.realized ?? 0].map(format);
+function linkedPayments(state) {
+  const docs = new Map(state.invoices.map(doc=>[doc.ref,doc]));
+  const records = new Map(state.records.map(row=>[row.ref,row]));
+  const priced = new Map([...(state.fx?.settlements ?? []),...state.collections.allocations].map(row=>[row.ref,row]));
+  const locked = new Set([...state.collections.withheld.map(w=>w.ref),...state.banking.cheques.map(ch=>ch.paymentRef)]);
+  const detached = new Set(state.collections.detached);
+  return state.events.filter(e=>['receive','pay','allocate_advance'].includes(e.type)).map(e=>{
+    const bill = docs.get(e.invoice), s = priced.get(e.ref);
+    const value = s?.value ?? records.get(e.ref).value, applied = s?.applied ?? value;
+    const amount = s?.foreign?.amount ?? s?.amount ?? applied;
+    const blocked = locked.has(e.ref) || !!s?.tax || applied > bill.paid || (bill.foreign && amount > bill.foreign.paid);
+    return {e,bill,amount,value,applied,realized:s?.realized ?? 0,blocked,detached:detached.has(e.ref)};
+  });
+}
+function eligible(state, type, cutoff, source) {
+  const { electronic, loans, advances } = state.collections;
+  const advance = advances.find(r => r.ref === source);
+  const documents = new Map(state.events.map(e => [e.ref, e.type]));
+  return state.invoices.filter(bill => {
+    if (type === 'electronic_record') return ['sale','purchase'].includes(documents.get(bill.ref)) &&
+      !state.taxDocuments?.rows.some(row => row.ref === bill.ref) &&
+      !electronic.some(row => row.invoice === bill.ref);
+    if (!bill.balance) return false;
+    if (type === 'allocate_advance')
+      return advance && matchesAdvance(advance,bill);
+    if (type === 'payment_order') return bill.side === 'ap';
+    if (bill.side !== 'ar') return false;
+    if (type === 'invoice_finance') return !loans.some(r => r.balance && r.invoice === bill.ref);
+    return type !== 'dunning' || bill.dueDate < cutoff;
+  });
+}
+
+// Presentation cells carry a separate plain value for CSV, including links.
+export function render(ctx, exporting) {
+  const { state, tr, E, M, btn, table, panel, csv, view, link, TYPE } = ctx;
+  const { advances, allocations, loans, reminders, guarantees, withheld, detached, electronic } = state.collections;
+  const docs = new Map(state.invoices.map(doc => [doc.ref, doc]));
+  const cutoff = invoiceCutoff(ctx);
+  const money = value => ({ text:value / 100, html:M(value) });
+  const ref = text => text ? { text, html:btn(text,'detail',text,'small ghost') } : '—';
+  const issue = (type, source='', label=TYPE[type]) => btn(label, 'acc-collections-' + type, source, source ? 'small' : 'primary','plus');
+  const side = key => key === 'ar' ? tr('عميل') : tr('مورد');
+  const date = tr('التاريخ'), reference = tr('المرجع'), party = tr('الطرف'), invoice = tr('الفاتورة'),
+    amount = tr('المبلغ'), remaining = tr('الباقي'), due = tr('تاريخ الاستحقاق'), bank = tr('البنك');
+  const title = menu(tr)[2][view];
+  function report(heads, rows, actions='', sub='') {
+    if (exporting) return csv(view, heads, rows.map(row => row.slice(0, heads.length).map(cell => cell?.text ?? cell)));
+    const tools = rows.some(row => row.length > heads.length);
+    return panel(title,sub,table(tools ? [...heads,''] : heads, rows.map(row => {
+      const cells = row.slice(0,heads.length).map(cell => cell?.html ?? E(cell));
+      if (tools) cells.push('<div class="actions">' + (row[heads.length] || '') + '</div>');
+      return cells;
+    }), { hint:tr('اختر فترة أخرى') }), actions);
+  }
+  if (view === 'process-payment-reconciliation') {
+    const proposals = proposedMatches(state,true);
+    const mixed = proposals.some(r=>r.currency);
+    return report([party,tr('دفعة مقدمة'),invoice,due,...(mixed ? [tr('رمز العملة'),amount,...pricingTitles(tr)] : [amount])],
+      proposals.map(r => [r.party,ref(r.transactionRef),ref(r.invoice),r.dueDate,
+        ...(mixed ? [r.currency ?? 'SAR',denomination(ctx,r,r.amount),...pricing(r,money)] : [money(r.amount)])]),
+      (proposals.length && cutoff > state.closedThrough ? issue('batch','',tr('مراجعة المطابقات')) : '') +
+        link('payment-reconciliation',tr('الدفعات المقدمة والمطابقة'),{},'btn'),
+      tr('تُطابق أقدم الدفعات مع أقدم الفواتير استحقاقًا للطرف نفسه وبالعملة نفسها. اختر المطابقات قبل الحفظ.'));
+  }
+  if (view === 'payment-reconciliation') {
+    const mixed = advances.some(a=>a.foreign);
+    const titles = [amount,tr('المستخدم أو المردود'),remaining];
+    const heads = [date,reference,tr('النوع'),party,...(mixed ?
+      [tr('رمز العملة'),...titles,tr('سعر الصرف'),...titles.map(sar)] : titles)];
+    const available = matchableAdvances(state);
+    const rows = advances.map(a => {
+      const f = a.foreign ?? a;
+      const canMatch = available.has(a.ref);
+      return [a.date,ref(a.ref),side(a.side),a.party,
+        ...(mixed ? [f.currency ?? 'SAR',...[f.total,f.total-f.balance,f.balance].map(n=>denomination(ctx,a.foreign,n)),f.fxRate ?? '—'] : []),
+        money(a.total),money(a.total-a.balance),money(a.balance),
+        a.balance ? (canMatch ? issue('allocate_advance',a.ref) : '') + issue('refund_advance',a.ref) : ''];
+    });
+    const main = report(heads, rows,
+      issue('advance') + link('process-payment-reconciliation',tr('المطابقة الجماعية للدفعات'),{},'btn') +
+        link('unreconcile-payment',tr('فك ارتباط سند'),{},'btn'),
+      tr('تُطابق الدفعة على فاتورة أو أكثر للطرف نفسه، ويمكن رد الرصيد غير المستخدم.'));
+    if (exporting) return main;
+    const undone = new Set(detached);
+    return main + panel(tr('حركات المطابقة والرد'),'',table([date,reference,tr('دفعة مقدمة'),invoice,amount,
+      ...(mixed ? pricingTitles(tr) : []),''],
+      allocations.map(a => [E(a.date),ref(a.ref).html,ref(a.source).html,a.invoice ? ref(a.invoice).html : E(tr('رد دفعة مقدمة')),
+        ...(mixed ? [denomination(ctx,a.foreign,a.foreign?.amount ?? a.value).html,...pricing(a,M)] : [M(a.value)]),
+        undone.has(a.ref) ? E(tr('فُك الارتباط')) :
+          a.date > state.closedThrough ? btn(tr('إلغاء'),'void',a.ref,'small danger') : ''])));
+  }
+  if (view === 'unreconcile-payment') {
+    const links = linkedPayments(state);
+    const mixed = links.some(r=>r.bill.foreign || r.e.fxAccount);
+    const unlinks = new Map((state.collections.unlinks ?? []).map(row=>[row.source,row]));
+    const rows = links.map(r => {
+      const {e,bill,blocked} = r;
+      const undo = unlinks.get(e.ref);
+      return [e.date,ref(e.ref),TYPE[e.type],ref(bill.ref),bill.party,
+        ...(mixed ? [bill.foreign?.currency ?? 'SAR',denomination(ctx,bill.foreign,r.amount),...pricing(r,money)] : [money(r.value)]),
+        r.detached ? tr('فُك الارتباط') : blocked ? tr('غير متاح') : tr('مرتبط'),
+        ...(unlinks.size ? [ref(undo?.ref),ref(undo?.advance),money(undo?.realized ?? 0)] : []),
+        !blocked && !r.detached ? issue('unlink_payment',e.ref) : ''];
+    });
+    return report([date,reference,tr('النوع'),invoice,party,...(mixed ?
+      [tr('عملة الفاتورة'),tr('المبلغ بعملة الفاتورة'),...pricingTitles(tr)] : [amount]),tr('الحالة'),
+      ...(unlinks.size ? [tr('فك ارتباط سند'),tr('دفعة مقدمة'),sar(tr('عكس فرق صرف الفاتورة'))] : [])], rows,
+      link('payment-reconciliation',tr('الدفعات المقدمة والمطابقة'),{},'btn'),
+      tr('فك السند ينشئ دفعة مقدمة بعملة الفاتورة. فك المطابقة يعيد المبلغ إلى الدفعة الأصلية. تبقى حركة البنك ومطابقتها كما هي.'));
+  }
+  if (view === 'invoice-discounting') return report([date,reference,invoice,bank,due,amount,tr('رسوم التمويل'),remaining],
+    loans.map(l => [l.date,ref(l.ref),ref(l.invoice),l.bank,l.dueDate,money(l.value),money(l.fee),money(l.balance),
+      l.balance ? issue('finance_repay',l.ref) : '']), issue('invoice_finance'),
+    tr('يُثبت التمويل كقرض مستقل عن التحصيل من العميل، وتُخصم الرسوم عند الإيداع.'));
+  if (view === 'bank-guarantees') return report([date,reference,bank,party,due,amount,tr('غطاء الضمان'),tr('الحالة')],
+    guarantees.map(g => [g.date,ref(g.ref),g.bank,g.party,g.dueDate,money(g.value),money(g.cover),
+      g.released ? ref(g.released) : g.dueDate < cutoff ? tr('منتهي') : tr('قائم'),
+      g.released ? '' : issue('guarantee_release',g.ref)]), issue('bank_guarantee'),
+    tr('يُحجز الغطاء فقط من الحساب النقدي ويعود عند تحرير الضمان.'));
+  if (view === 'tax-withholding') {
+    const total = key => withheld.reduce((n,r) => n+r[key],0);
+    const mixed = withheld.some(w=>w.fxAccount);
+    const headers = [date,reference,invoice,party];
+    if (mixed) headers.push(tr('رمز العملة'),amount,tr('الاستقطاع'),tr('صافي المدفوع للمورد'),remaining,tr('سعر الصرف'));
+    const sar = label => mixed ? label+' · SAR' : label;
+    headers.push(sar(amount),tr('نسبة الاستقطاع'),sar(tr('الاستقطاع')),sar(remaining));
+    const body = report(headers,withheld.map(w => {
+      const row = [w.date,ref(w.ref),ref(w.invoice),docs.get(w.invoice).party];
+      if (mixed) row.push(w.paymentCurrency,...[w.paymentAmount,w.paymentTax,w.paymentNet,w.paymentBalance]
+        .map(n=>paymentCell(ctx,w,n)),w.paymentFxRate ?? '—');
+      return [...row,money(w.amount),w.rate+'%',money(w.tax),money(w.balance),
+        (w.balance ? issue('remit_tax',w.ref) : '') + btn(tr('شهادة استقطاع'),'acc-collections-certificate',w.ref,'small')];
+    }),ctx.eventBtn('pay',tr('سداد'),'primary') +
+      link('supplier-withholding-summary',tr('ملخص استقطاع الموردين الشهري'),{},'btn'),
+      tr('أدخل النسبة عند سداد المورد. يُقفل المبلغ المستقطع بسند توريد مستقل.'));
+    if (exporting) return body;
+    const remittances = state.collections.remittances ?? [];
+    const vouchers = remittances.length ? panel(tr('سندات توريد الاستقطاع'),tr('المقابل بالريال'),
+      table([date,reference,tr('مرجع الحركة'),amount,tr('سعر الصرف'),tr('المقابل بالريال'),
+        tr('القيمة الدفترية'),tr('فرق صرف الاستقطاع'),''],remittances.map(r =>
+        [E(r.date),ref(r.ref).html,ref(r.transactionRef).html,paymentCell(ctx,r,r.paymentAmount).html,
+          E(r.paymentFxRate ?? '—'),M(r.value),M(r.applied),M(r.realized),
+          r.date > state.closedThrough ? btn(tr('إلغاء'),'void',r.ref,'small danger') : '']))) : '';
+    return ctx.metrics([[tr('الاستقطاع'),ctx.F(total('tax')/100,2),tr('ريال'),'wallet'],
+      [tr('تم التوريد'),ctx.F((total('tax')-total('balance'))/100,2),tr('ريال'),'cash'],
+      [remaining,ctx.F(total('balance')/100,2),tr('ريال'),'chart']]) + body + vouchers;
+  }
+  if (view === 'electronic-invoice-register') return report([date,reference,invoice,party,tr('المرجع الإلكتروني'),amount],
+    electronic.map(r => [r.date,ref(r.ref),ref(r.invoice),docs.get(r.invoice).party,r.externalRef,money(docs.get(r.invoice).total),
+      btn(tr('طباعة الفاتورة'),'acc-invoice',r.invoice,'small')]), issue('electronic_record') +
+        link('e-invoicing',tr('الفوترة الإلكترونية السعودية'),{},'btn'),
+    tr('اربط الفاتورة بمعرّفها الصادر من النظام الخارجي. لا تُرسل بيانات إلى جهة خارجية.'));
+  const type = notices[view];
+  const rows = reminders.filter(r => r.type === type).map(r => {
+    const bill = docs.get(r.invoice);
+    return [r.date,ref(r.ref),ref(r.invoice),bill.party,bill.dueDate,money(r.amount),money(bill.balance),
+      btn(tr('معاينة'),'acc-collections-preview',r.ref,'small') +
+      (bill.balance ? btn(bill.side === 'ar' ? tr('قبض') : tr('سداد'),'settle',bill.ref,'small') : '')];
+  });
+  return report([date,reference,invoice,party,due,tr('عند الإصدار'),remaining],rows,issue(type),
+    tr('يحفظ المستند للمراجعة والطباعة. يُسجّل القبض أو السداد من السند المرتبط بالفاتورة.'));
+}
+
+function certificate(ctx,w) {
+  const {tr,state,E,M,btn,list,table,dialog} = ctx;
+  const bill = state.invoices.find(i=>i.ref===w.invoice);
+  const title = tr('شهادة استقطاع');
+  const fields = [[tr('المورد'),E(bill.party)],[tr('الفاتورة'),E(w.invoice)],
+    [tr('المرجع'),E(w.ref)],[tr('التاريخ'),E(w.date)],[tr('نسبة الاستقطاع'),E(w.rate+'%')]];
+  const amounts = [['SAR',...[w.amount,w.tax,w.net,w.tax-w.balance,w.balance].map(M)]];
+  if (w.fxAccount) {
+    fields.push([tr('حساب العملة'),E(w.fxAccount)],[tr('سعر الصرف'),E(w.paymentFxRate+' · '+w.paymentRateRef)]);
+    amounts.unshift([E(w.paymentCurrency),...[w.paymentAmount,w.paymentTax,w.paymentNet,w.paymentTax-w.paymentBalance,
+      w.paymentBalance].map(n=>E(ctx.F(n / 10 ** w.paymentPrecision,w.paymentPrecision)))]);
+  }
+  const vouchers = state.collections.remittances.filter(r=>r.transactionRef===w.ref);
+  const entries = vouchers.map(r=>[E(r.date),E(r.ref),paymentCell(ctx,r,r.paymentAmount).html,M(r.applied),M(r.realized)]);
+  dialog(title,w.ref,`<article class="acc-invoice">
+    <div class="rowline"><b>${E(state.name)}</b>${E(tr('نسخة إدارية'))}</div>
+    ${state.mode==='demo' ? '<p class="callout warning">'+E(tr('وضع التدريب'))+'</p>' : ''}
+    <h2>${E(title)}</h2>${list(fields)}
+    ${table([tr('رمز العملة'),tr('المدفوعات الخاضعة'),tr('الاستقطاع'),tr('صافي المدفوع للمورد'),tr('تم التوريد'),tr('الباقي')],amounts)}
+    ${entries.length ? table([tr('التاريخ'),tr('مرجع الحركة'),tr('توريد الاستقطاع'),tr('القيمة الدفترية')+' · SAR',
+      tr('فرق صرف الاستقطاع')+' · SAR'],entries) : ''}
+    <p class="caption">${E(tr('الأرصدة حتى {date}',{date:invoiceCutoff(ctx)}))}</p></article>
+    <div class="form-foot">${btn(tr('طباعة'),'acc-print','','primary')}</div>`);
+}
+
+function bindRemittance(form,ctx,w,accounts,rates) {
+  const {tr,F} = ctx;
+  const hint = form.querySelector('[data-remit-preview]');
+  const wallets = new Map(accounts.map(a=>[a.ref,a]));
+  const quotes = new Map(rates.map(r=>[r.ref,r]));
+  const show = (control,visible) => {
+    control.disabled = control.closest('.field').hidden = !visible;
+    control.required = visible;
+  };
+  function dated(control,rows,date) {
+    for (const option of control.options) {
+      if (!option.value) continue;
+      const row = rows.get(option.value);
+      option.hidden = option.disabled = row.date > date.value && !option.selected;
+    }
+    const chosen = rows.get(control.value);
+    return chosen?.date <= date.value ? chosen : undefined;
+  }
+  function update() {
+    const {fxAccount,paymentRateRef,cashAccount,date,amount} = form.elements;
+    const wallet = !!fxAccount.value;
+    show(cashAccount,!wallet);
+    show(paymentRateRef,wallet);
+    const account = dated(fxAccount,wallets,date);
+    const rate = dated(paymentRateRef,quotes,date);
+    const currency = wallet ? w.paymentCurrency : 'SAR';
+    const precision = wallet ? w.paymentPrecision : 2;
+    const limit = wallet ? w.paymentBalance : w.balance;
+    amount.step = amount.min = String(10 ** -precision);
+    amount.max = (limit / 10 ** precision).toFixed(precision);
+    amount.closest('.field').querySelector('label').textContent = tr('المبلغ')+' · '+currency+' *';
+    if (amount.dataset.currency !== currency) {
+      amount.dataset.currency = currency;
+      amount.value = amount.max;
+    }
+    const invalid = tr('اختر حساب التوريد وسعر الصرف المطابق لعملة الاستقطاع.');
+    fxAccount.setCustomValidity(wallet && !account ? invalid : '');
+    paymentRateRef.setCustomValidity(wallet && !rate ? invalid : '');
+    const minor = minorUnits(amount.value,precision);
+    const allocation = remittanceAllocation(w,minor,wallet);
+    amount.setCustomValidity(amount.value && !allocation ?
+      tr('راجع دقة مبلغ التوريد والرصيد المتبقي بعملة الاستقطاع.') : '');
+    const parts = [tr('الباقي')+' '+F(w.paymentBalance / 10 ** w.paymentPrecision,w.paymentPrecision)+' '+w.paymentCurrency,
+      F(w.balance/100,2)+' SAR'];
+    const sar = n => F(n/100,2)+' SAR';
+    if (allocation) parts.push(tr('القيمة الدفترية')+' '+sar(allocation.applied));
+    if (account) {
+      const last = ctx.state.fx.movements.findLast(r=>r.fxAccount===account.ref && r.date<=date.value);
+      const before = last?.balance ?? 0;
+      parts.push(tr('رصيد العملة')+' '+F(before/1000,precision)+' '+currency);
+      if (rate && allocation) {
+        const converted = toHalalas(minor,precision,minorUnits(rate.fxRate,6));
+        const after = converted && walletTransfer({units:before,book:last?.book ?? 0,cost:last?.cost ?? 0},
+          -minor * 10 ** (3-precision),converted);
+        if (!after) amount.setCustomValidity(tr('راجع المبلغ ورصيد حساب العملة.'));
+        else parts.push(tr('المقابل بالريال')+' '+sar(converted),
+          tr('فرق صرف الاستقطاع')+' '+sar(allocation.applied - converted),
+          tr('فرق صرف الحساب')+' '+sar(after.realized),
+          tr('الرصيد بعد السند')+' '+F(after.units/1000,precision)+' '+currency);
+      }
+    }
+    hint.textContent = parts.join(' · ');
+  }
+  form.addEventListener('change',update);
+  form.addEventListener('input',update);
+  form.addEventListener('draft-restored',update);
+  update();
+}
+
+function describePrice({tr,F},price) {
+  const values = pricing(price,n=>F(n/100,2)+' SAR');
+  return pricingLabels(tr).map((title,i)=>title+' '+values[i]).join(' · ');
+}
+
+function bindAdvance(form,ctx,advance,accounts) {
+  const {state,tr,F} = ctx;
+  const hint = form.querySelector('[data-advance-preview]');
+  const {fxAccount,paymentRateRef,cashAccount,date,amount,invoice,direction} = form.elements;
+  const wallets = new Map(accounts.map(row=>[row.ref,row]));
+  const sarValue = n=>F(n/100,2)+' SAR';
+  const invalid = tr('راجع عملة الدفعة وحسابها وسعر الصرف.');
+  const invalidAmount = tr('راجع دقة المبلغ ورصيد الدفعة والفاتورة.');
+  const f = advance?.foreign;
+  function update(event) {
+    const name = event?.target?.name;
+    const wallet = wallets.get(fxAccount?.value);
+    const currency = f?.currency ?? wallet?.currency ?? 'SAR';
+    const precision = f?.precision ?? wallet?.precision ?? 2;
+    const factor = 10 ** precision;
+    const bill = invoice && state.invoices.find(row=>row.ref===invoice.value);
+    const parts = [];
+    amount.step = amount.min = String(1/factor);
+    amount.closest('.field').querySelector('label').textContent = tr('المبلغ')+' · '+currency+' *';
+    amount.setCustomValidity('');
+    if (f) {
+      const limit = Math.min(f.balance,bill?.foreign?.balance ?? f.balance);
+      amount.max = (limit/factor).toFixed(precision);
+      parts.push(tr('الباقي')+' '+F(f.balance/factor,precision)+' '+currency);
+    }
+    const minor = minorUnits(amount.value,precision);
+    const allocation = advance && advanceAllocation(advance,bill,minor);
+    if (amount.value && (!minor || (advance && !allocation))) amount.setCustomValidity(invalidAmount);
+    if (invoice) {
+      const valid = bill && matchesAdvance(advance,bill) && bill.date <= date.value && advance.date <= date.value;
+      invoice.setCustomValidity(invoice.value && !valid ? tr('راجع تاريخ الفاتورة والطرف والرصيد.') : '');
+      if (valid && allocation) parts.push(describePrice(ctx,allocation));
+    } else {
+      const incoming = advance ? advance.side==='ap' : direction.value==='ar';
+      const purpose = incoming ? 'sell' : 'buy';
+      const rates = new Map(state.fx.rates.filter(q=>q.date<=date.value &&
+        (q.purpose==='market' || q.purpose===purpose)).map(q=>[q.ref,q]));
+      const currencies = new Set([...rates.values()].map(q=>q.currency));
+      const allowed = a=>a && a.date<=date.value && currencies.has(a.currency) &&
+        (!f || (f.currency===a.currency && f.precision===a.precision));
+      for (const option of fxAccount.options) {
+        if (!option.value) continue;
+        option.hidden = option.disabled = option.value!==fxAccount.value && !allowed(wallets.get(option.value));
+      }
+      if (cashAccount) {
+        cashAccount.closest('.field').hidden = cashAccount.disabled = !!fxAccount.value;
+        cashAccount.required = !fxAccount.value;
+      }
+      const valid = allowed(wallet) && (!advance || advance.date<=date.value);
+      fxAccount.setCustomValidity((f || fxAccount.value) && !valid ? invalid : '');
+      const reset = !event || ['fxAccount','direction','partyRef'].includes(name);
+      const rate = selectQuote(paymentRateRef,rates,wallet?.currency,reset ? '' : undefined,tr);
+      hint.hidden = !f && !fxAccount.value;
+      if (advance && allocation) parts.push(tr('القيمة الدفترية')+' '+sarValue(allocation.value));
+      if (!hint.hidden && (!valid || !rate)) parts.push(invalid);
+      if (valid && rate) {
+        const last = state.fx.movements.findLast(m=>m.fxAccount===wallet.ref && m.date<=date.value);
+        const before = {units:last?.balance ?? 0,book:last?.book ?? 0,cost:last?.cost ?? 0};
+        parts.push(tr('رصيد العملة')+' '+F(before.units/1000,precision)+' '+currency);
+        if (minor && (!advance || allocation)) {
+          const converted = toHalalas(minor,precision,rate);
+          const after = converted && walletTransfer(before,(incoming ? 1 : -1)*minor*10**(3-precision),converted);
+          if (!after) {
+            const warning = tr('راجع المبلغ ورصيد حساب العملة.');
+            amount.setCustomValidity(warning);
+            parts.push(warning);
+          } else {
+            parts.push(tr('المقابل بالريال')+' '+sarValue(converted));
+            if (advance) parts.push(tr('فرق صرف الدفعة')+' '+sarValue(incoming ?
+              converted-allocation.value : allocation.value-converted));
+            parts.push(tr('فرق صرف الحساب')+' '+sarValue(after.realized),
+              tr('تغير الفرق غير المحقق')+' '+sarValue(after.revaluation),
+              tr('الرصيد بعد السند')+' '+F(after.units/1000,precision)+' '+currency);
+          }
+        }
+      }
+    }
+    hint.textContent = parts.join(' · ');
+  }
+  for (const event of ['input','change','draft-restored']) form.addEventListener(event,update);
+  update();
+}
+
+export function open(ctx, action, source) {
+  const { state, tr, E, M, TYPE, btn, df, sf, tf, nf, dialog, formHTML, defaultDate, newRef, noteField } = ctx;
+  const type = action.slice('acc-collections-'.length);
+  const original = state.events.find(e => e.ref === source);
+  const c = state.collections;
+  if (type === 'certificate') return certificate(ctx,c.withheld.find(row=>row.ref===source));
+  if (type === 'batch') {
+    const proposals = proposedMatches(state).slice(0,100);
+    const mixed = proposals.some(row=>row.currency);
+    const ref = newRef('MATCH');
+    const rows = proposals.map((r,i) => {
+      const value = JSON.stringify({ref:ref+'-'+(i+1), invoice:r.invoice, transactionRef:r.transactionRef, amount:r.amount,
+        ...(r.currency && {currency:r.currency,precision:r.precision})});
+      return [`<label><input type="checkbox" data-match value="${E(value)}"> ${E(r.party)}</label>`,
+        E(r.transactionRef),E(r.invoice),mixed ? denomination(ctx,r,r.amount).html : M(r.amount)];
+    });
+    const table = ctx.table([tr('الطرف'),tr('دفعة مقدمة'),tr('الفاتورة'),tr('المبلغ')],rows);
+    dialog(tr('مراجعة المطابقات'),state.name,formHTML(action,[
+      { ...df('date',tr('تاريخ الحركة'),invoiceCutoff(ctx)), readOnly:true },
+    ], `<p class="caption">${E(tr('اختر من حركة واحدة إلى 100 حركة للمطابقة.'))}</p>${table}`+
+      (mixed ? '<p class="callout" data-batch-preview hidden aria-live="polite"></p>' : '')));
+    const form = document.getElementById(action);
+    const submit = form.querySelector('button[type=submit]');
+    submit.disabled = true;
+    form.onchange = () => {
+      const entries = selectedMatches(form);
+      const totals = entries.length && priceMatches(state,entries);
+      submit.disabled = !totals;
+      if (!mixed) return;
+      const hint = form.querySelector('[data-batch-preview]');
+      hint.hidden = !entries.length;
+      hint.textContent = totals ? describePrice(ctx,totals) : tr('راجع دقة المبلغ ورصيد الدفعة والفاتورة.');
+    };
+    return;
+  }
+  if (type === 'preview') {
+    const r = c.reminders.find(row => row.ref === source);
+    const bill = state.invoices.find(i => i.ref === r.invoice);
+    const notice = state.setup.find(row => row.ref === original.noticeType);
+    const lines = [[tr('المرجع'), E(r.ref)], [tr('التاريخ'), E(r.date)], [tr('الطرف'),E(bill.party)],
+      [tr('الفاتورة'),E(bill.ref)],[tr('تاريخ الاستحقاق'),E(bill.dueDate)],
+      [tr('عند الإصدار'),M(r.amount)],[tr('الباقي'),M(bill.balance)]];
+    dialog(TYPE[r.type],state.name,`<article class="acc-invoice">
+      <div class="rowline"><b>${E(state.name)}</b>${E(state.mode === 'demo' ? tr('وضع التدريب') : tr('ريال'))}</div>
+      <h2>${E(TYPE[r.type])}</h2>${ctx.list(lines)}
+      ${notice ? `<h3>${E(notice.name)}</h3><p>${E(notice.note)}</p>` : ''}<p>${E(original.note)}</p></article>
+      <div class="form-foot">${btn(tr('طباعة'),'acc-print','','primary')}</div>`);
+    return;
+  }
+  let date = defaultDate(type);
+  if (original && original.date > date) date = original.date;
+  const fields = [df('date',tr('تاريخ الحركة'),date),tf('ref',tr('رقم المستند'),newRef(type))];
+  const advance = c.advances.find(row=>row.ref===source);
+  let extra = '';
+  if (source) fields.push({ ...tf('transactionRef',tr('مرجع الحركة'),source),readOnly:true });
+  if (type === 'advance') {
+    fields.push(sf('direction',tr('النوع'),[['ar',tr('قبض من عميل')],['ap',tr('دفع لمورد')]]));
+    const parties = new Map();
+    for (const bill of state.invoices) {
+      const key = bill.side + ':' + (bill.partyKey ?? bill.party);
+      if (!parties.has(key)) parties.set(key, [bill.ref, bill.party + ' · ' + bill.ref]);
+    }
+    if (parties.size) fields.push(sf('partyRef',tr('طرف من فاتورة سابقة'),[...parties.values()],'',false));
+    fields.push(tf('party',tr('الطرف'),'',!parties.size,parties.size ? tr('اختر طرفًا مسجلاً أو أدخل اسمًا جديدًا.') : ''));
+  }
+  if (type === 'bank_guarantee') fields.push(tf('party',tr('الطرف')));
+  if (['invoice_finance','allocate_advance','electronic_record',...Object.values(notices)].includes(type)) {
+    const invoices = eligible(state,type,invoiceCutoff(ctx),source);
+    if (!invoices.length) {
+      dialog(TYPE[type],state.name,ctx.empty(tr('لا توجد فاتورة مؤهلة'),tr('راجع تاريخ الفاتورة والطرف والرصيد.')));
+      return;
+    }
+    fields.push({ ...sf('invoice',tr('الفاتورة'), invoices.map(i => [i.ref,
+      i.ref+' · '+i.party+' · '+(type==='allocate_advance' && i.foreign
+        ? ctx.F(i.foreign.balance/10**i.foreign.precision,i.foreign.precision)+' '+i.foreign.currency
+        : ctx.F((type === 'electronic_record' ? i.total : i.balance)/100,2))]),
+      invoices.length === 1 ? invoices[0].ref : ''), full:true });
+  }
+  if (type === 'unlink_payment') {
+    fields.push({ ...tf('invoice',tr('الفاتورة'),original.invoice),readOnly:true });
+    const r = linkedPayments(state).find(row=>row.e.ref===source);
+    const message = original.type==='allocate_advance'
+      ? tr('يعود المبلغ إلى الدفعة المقدمة الأصلية دون إنشاء دفعة جديدة.')+' '+original.transactionRef
+      : tr('تُنشأ دفعة مقدمة بعملة الفاتورة، وتبقى حركة البنك ومطابقتها كما هي.');
+    extra = '<div class="callout">'+E(message)+'<br>'+denomination(ctx,r.bill.foreign,r.amount).html+
+      ' · '+E(tr('القيمة الدفترية'))+' '+M(r.value)+' SAR · '+E(tr('المبلغ المطبق'))+' '+M(r.applied)+
+      ' SAR · '+E(tr('عكس فرق صرف الفاتورة'))+' '+M(-r.realized || 0)+' SAR</div>';
+  }
+  if (type === 'electronic_record') fields.push(tf('externalRef',tr('المرجع الإلكتروني')));
+  if (['invoice_finance','bank_guarantee'].includes(type)) fields.push(tf('bank',tr('البنك')),df('dueDate',tr('تاريخ الاستحقاق')));
+  const withholding = type === 'remit_tax' && c.withheld.find(w=>w.ref===source);
+  const f = (type==='refund_advance' || type==='allocate_advance') && advance?.foreign;
+  const foreignAdvance = (type==='advance' && state.fx?.accounts.length) || !!f;
+  let wallets = [];
+  if (foreignAdvance) {
+    if (type!=='allocate_advance') {
+      wallets = state.fx.accounts.filter(a=>!f || (a.currency===f.currency && a.precision===f.precision));
+      const initial = f ? (wallets.find(a=>a.ref===advance.fxAccount) ?? wallets[0])?.ref : '';
+      const options = state.fx.rates.filter(r=>!f || r.currency===f.currency)
+        .map(r=>[r.ref,[r.currency,r.fxRate,r.date,r.ref].join(' · ')]).reverse();
+      fields.push({...sf('fxAccount',tr('حساب العملة'),wallets.map(a=>[a.ref,[a.currency,a.fxName,a.ref].join(' · ')]),
+        initial,!!f),...(!f && {emptyLabel:tr('تسوية بالريال')+' · SAR'})},
+        sf('paymentRateRef',tr('سعر صرف الدفعة'),options,'',!!f,tr('ريال لكل وحدة')));
+    }
+    extra = '<p class="callout" data-advance-preview aria-live="polite"></p>';
+  }
+  let accounts, rates;
+  if (withholding?.fxAccount) {
+    accounts = state.fx.accounts.filter(a=>a.currency===withholding.paymentCurrency && a.precision===withholding.paymentPrecision);
+    rates = state.fx.rates.filter(r=>r.currency===withholding.paymentCurrency && ['buy','market'].includes(r.purpose)).reverse();
+    fields.push({...sf('fxAccount',tr('حساب العملة'),accounts.map(a=>[a.ref,[a.currency,a.fxName,a.ref].join(' · ')]),'',false),
+      emptyLabel:tr('ريال')+' · SAR'},
+    sf('paymentRateRef',tr('سعر صرف التوريد'),rates.map(r=>[r.ref,[r.currency,r.fxRate,r.date,r.ref].join(' · ')])));
+    extra = '<p class="callout" data-remit-preview aria-live="polite"></p>';
+  }
+  if (['advance','allocate_advance','refund_advance','finance_repay','invoice_finance','bank_guarantee','remit_tax'].includes(type)) {
+    const limit = f?.balance ?? [...c.advances,...c.loans,...c.withheld].find(r => r.ref === source)?.balance;
+    const digits = f?.precision ?? 2, factor = 10 ** digits;
+    fields.push({ ...nf('amount',f ? tr('المبلغ')+' · '+f.currency : tr('المبلغ (ريال)'),
+      limit && type !== 'allocate_advance' ? (limit/factor).toFixed(digits) : '',String(1/factor),1/factor),
+      max:limit ? limit/factor : undefined });
+  }
+  if (type === 'bank_guarantee') fields.push(nf('cover',tr('غطاء الضمان'),'0'));
+  if (type === 'invoice_finance') fields.push(nf('fee',tr('رسوم التمويل'),'0'));
+  if (!f && ['advance','refund_advance','finance_repay','invoice_finance','bank_guarantee','guarantee_release','remit_tax'].includes(type))
+    fields.push(sf('cashAccount',tr('حساب نقدي'),state.chartOfAccounts.filter(a=>a.cash)
+      .map(a => [a.code,a.code+' · '+a.name]),state.accountingSettings.cashAccount));
+  fields.push(...setupFields(type,ctx),noteField(type === 'unlink_payment'));
+  dialog(TYPE[type],state.name,formHTML(action,fields,extra));
+  if (foreignAdvance) bindAdvance(document.getElementById(action),ctx,advance,wallets);
+  if (withholding?.fxAccount) bindRemittance(document.getElementById(action),ctx,withholding,accounts,rates);
+}
+function selectedMatches(form) {
+  return [...form.querySelectorAll('[data-match]:checked')].map(box => JSON.parse(box.value));
+}
+export function payload(form, raw) {
+  if (form.id === 'acc-collections-batch') {
+    const entries = selectedMatches(form);
+    return ['accounting/reconcile',{date:raw.date,entries}];
+  }
+  return ['event',{event:{...raw,type:form.id.slice('acc-collections-'.length)}}];
+}

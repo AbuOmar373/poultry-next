@@ -329,7 +329,7 @@ export function createUnitDesk({
       case 'unit-import': return importUnits();
       case 'unit-export': {
         const rows = directory.exportRows();
-        const { exportUnits } = await import('/unit-import.js');
+        const { exportUnits } = await import('./unit-import.js');
         return exportUnits({ csv, tr }, rows);
       }
     }

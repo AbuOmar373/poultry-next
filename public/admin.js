@@ -8,7 +8,6 @@ import { adminReturnURL } from './admin-routes.js';
   const root = document.getElementById('admin-app');
   if (!root || root.dataset.started) return;
   root.dataset.started = 'yes';
-  installChoiceSearch(root);
   const languages = { ar: 'العربية', en: 'English', hi: 'हिन्दी' };
   const copy = {
     brand: ['بيّاض', 'Bayyad', 'बय्याद'],
@@ -1497,17 +1496,24 @@ import { adminReturnURL } from './admin-routes.js';
       select.selectedIndex = 0;
     }
   }
-  function dateFields(form, source) {
-    const { start, end, plan } = form.elements;
+  // Both the editor and its preview must show the same subscription terms.
+  // The live catalog can differ from the saved package or renewal request.
+  function planSelection(form) {
+    const { start, plan } = form.elements;
     const item = form.choices?.find((entry) => entry.id === plan.value);
     const renewing = form.dataset.renew === 'yes';
+    const row = form.record;
+    const original = !renewing && row?.plan === plan.value && row.start === start.value;
+    return { item, renewing, original, shown: original ? row.package : item };
+  }
+  function dateFields(form, source) {
+    const { start, end, plan } = form.elements;
+    const { item, renewing, original, shown } = planSelection(form);
     const missing = plan.selectedOptions[0]?.disabled;
     const cleared = !plan.value && !missing;
     const dated = !cleared && plan.value !== 'unlimited';
     const selected = form.querySelector('.plan-selected');
     const row = form.record;
-    const original = !renewing && row?.plan === plan.value && row.start === start.value;
-    const shown = original ? row.package : item;
     selected.hidden = !shown && !missing;
     selected.innerHTML = missing ? t('planUnavailable') : shown ? planTerms(shown) : '';
     if (item) plan.selectedOptions[0].textContent = shown ? localizedPlan(shown).name : t(plan.value);
@@ -1585,6 +1591,52 @@ import { adminReturnURL } from './admin-routes.js';
       </div>
     </div>`;
   }
+  installChoiceSearch(root, {
+    recordSearch({ id }) {
+      if (!admin || !data) return;
+      if (id === 'tenant-plan' || id === 'adm-plan') {
+        // The editor can display a renewal snapshot instead of the live plan.
+        return {
+          fields: ['code', 'name'],
+          describe: ({ value, label }) => ({ code: value, name: label }),
+        };
+      }
+      if (id === 'renewal-tenant') {
+        const names = new Map(data.tenants.map(({ tenant, farmName }) => [tenant, farmName]));
+        return {
+          fields: ['code', 'name'],
+          describe: ({ value, label }) => ({ code: value, name: names.get(value) ?? label }),
+        };
+      }
+    },
+  });
+  function adminRecordPreview({ id, value, form, selectedOptions }) {
+    if (!admin || !data || !value || selectedOptions?.[0]?.disabled) return;
+    if (id === 'tenant-plan' || id === 'adm-plan') {
+      const item = id === 'adm-plan' ? planSelection(form).shown : data.plans?.find((entry) => entry.id === value);
+      if (!item) return;
+      const { name, features } = localizedPlan(item);
+      return {
+        type: t('plan'), title: name, code: item.id,
+        fields: [
+          [t('planDuration'), durationLabel(item)],
+          [t('planPrice'), priceLabel(item)],
+          [t('planFeatures'), features.slice(0, 2).join(' · ')],
+        ],
+      };
+    }
+    if (id === 'renewal-tenant') {
+      const row = data.tenants.find((entry) => entry.tenant === value);
+      if (!row) return;
+      const fields = [
+        [t('status'), t(row.active ? 'enabled' : 'suspended')],
+        [t('plan'), row.package ? localizedPlan(row.package).name : t(row.plan)],
+        [t('subscription'), t(row.subscriptionStatus)],
+      ];
+      if (row.end) fields.push([t('end'), date(row.end)]);
+      return { type: t('farm'), title: row.farmName, code: row.tenant, fields };
+    }
+  }
   installRecordLinks(root, ({ id, value }) => {
     if (!admin || !data || !value) return;
     if (id === 'tenant-plan' || id === 'adm-plan') {
@@ -1601,7 +1653,7 @@ import { adminReturnURL } from './admin-routes.js';
         open: () => run(() => modal('subscription', row)),
       };
     }
-  });
+  }, adminRecordPreview);
   function modal(action, row, restoring = false) {
     let dialog = byId('adm-dialog');
     if (action === 'edit-plan' && dialog.open) {

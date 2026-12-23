@@ -30,3 +30,27 @@ export function unitSearchFields(unit) {
   if (code === 'gram') fields.push('غرام');
   return fields.filter(Boolean);
 }
+
+// Index once per opening. The original order is the tiebreaker, so nearby
+// forms keep their ordering, blank choice, duplicate labels and optgroups.
+export function indexChoice(row) {
+  const fields = [row.label, row.option?.value, row.hint, row.group, ...(row.keywords || [])];
+  const terms = fields.filter(Boolean).map(normalizeSearch);
+  return { ...row, terms, text: terms.join(' ') };
+}
+
+export function filterChoices(rows, text, { jump, mode } = {}) {
+  const query = normalizeSearch(text);
+  if (!query) return jump ? rows.filter((row) => !row.code) : rows;
+  const words = query.split(' ');
+  const buckets = [[], [], [], []];
+  for (const row of rows) {
+    if (mode === 'exact' && !row.terms.includes(query)) continue;
+    if (mode === 'prefix' && !row.terms.some((term) => term.startsWith(query))) continue;
+    if (!words.every((word) => row.text.includes(word))) continue;
+    const rank = row.terms.includes(query) ? 0 : row.terms[0]?.startsWith(query) ? 1 :
+      row.terms.some((term) => term.startsWith(query)) ? 2 : 3;
+    buckets[rank].push(row);
+  }
+  return buckets.flat();
+}

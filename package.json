@@ -23,6 +23,7 @@
     "translation:setup": "python3 scripts/setup-translation.py",
     "translation:backfill": "node --env-file-if-exists=.env.local scripts/backfill.mjs",
     "backup": "node --env-file-if-exists=.env.local scripts/backup.mjs",
+    "accounting:check": "node --env-file-if-exists=.env.local scripts/accounting-check.mjs",
     "build:api": "tsc -p backend/tsconfig.json",
     "db:migrate": "node --env-file-if-exists=.env.local scripts/migrate.mjs",
     "start:api": "node --env-file-if-exists=.env.local backend/dist/main.js --api-only"
@@ -32,6 +33,7 @@
     "@nestjs/core": "^11.2.14",
     "@nestjs/platform-express": "^11.2.14",
     "@nestjs/typeorm": "^11.0.3",
+    "@xmldom/xmldom": "^0.9.12",
     "better-sqlite3": "^12.11.1",
     "exceljs": "4.4.0",
     "ipaddr.js": "^2.5.0",
@@ -39,6 +41,7 @@
     "nodemailer": "^10.6.7",
     "pg": "^8.23.1",
     "playwright-core": "1.62.1",
+    "qrcode": "^1.5.4",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "reflect-metadata": "~0.2.2",

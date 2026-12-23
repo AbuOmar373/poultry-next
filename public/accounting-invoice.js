@@ -1,0 +1,157 @@
+import { invoiceCutoff, invoiceLabels, invoiceSide, invoiceStatus } from './accounting-parties.js';
+
+export function lineItem({ state, TYPE, tr }, event) {
+  const item = state.items.find((row) => row.code === event.item);
+  if (item) return [item.code + ' · ' + item.name, event.uom || item.unit];
+  if (event.product === 'eggs') {
+    const pack = event.pack + ' ' + tr('بيضة');
+    return [tr('بيض') + ' · ' + event.flock, event.eggUom ? event.eggUom + ' · ' + pack : pack];
+  }
+  if (event.product === 'manure') return [tr('سماد') + ' · ' + event.flock, ''];
+  if (event.type === 'asset') return [event.code + ' · ' + event.name, ''];
+  const reference = event.asset || event.flock || event.code || event.item;
+  return [[TYPE[event.type], reference].filter(Boolean).join(' · '), event.uom];
+}
+
+export function invoiceMoney({ E, F, M }, foreign) {
+  return value => foreign ? '<bdi dir="ltr" class="num">' +
+    E(F(value / 10 ** foreign.precision, foreign.precision)) + ' ' + E(foreign.currency) + '</bdi>' : M(value);
+}
+
+function postedLines(ctx, invoice, event, amount) {
+  const { tr, E, F, state, table } = ctx;
+  const locations = new Map(state.locations.map(row => [row.code, row.name]));
+  const freight = invoice.lines.some(line => Number(line.freight));
+  const factor = 10 ** (invoice.foreign?.precision ?? 2);
+  const headers = [tr('البند'), tr('البيان'), tr('الكمية'), tr('الوحدة'), tr('سعر الوحدة'),
+    ...(freight ? [tr('النقل')] : []), tr('قبل الضريبة'), tr('الضريبة'), tr('الإجمالي')];
+  const rows = invoice.lines.map((line, index) => {
+    const [name, unit] = lineItem(ctx, { type: event.type, ...line });
+    const source = line.foreign ?? line;
+    const description = [name, locations.get(line.location)].filter(Boolean).join(' · ');
+    return [E(line.lineNo ?? index + 1), E(description), E(line.qty), E(unit || '—'), E(F(line.price,4)),
+      ...(freight ? [amount(line.foreign?.freight ?? Math.round(Number(line.freight || 0) * factor))] : []),
+      amount(source.net), E(line.taxRate || '0') + '% · ' + amount(source.tax), amount(source.total)];
+  });
+  return table(headers, rows);
+}
+
+// Invoice amounts stay in their original currency above this table. One
+// invoice can have multiple settlement accounts, each with its own precision.
+function walletPayments(ctx, invoice) {
+  const { state, tr, E, F, table, refText } = ctx;
+  const detached = new Set(state.collections?.detached);
+  const rows = (state.fx?.settlements ?? []).filter(s =>
+    s.invoice === invoice.ref && s.fxAccount && !detached.has(s.ref));
+  if (!rows.length) return '';
+  const accounts = new Map(state.fx.accounts.map(a => [a.ref, a.fxName]));
+  const sar = n => '<bdi dir="ltr">' + E(F(n / 100,2)) + ' SAR</bdi>';
+  const columns = [tr('المرجع'),tr('حساب العملة'),tr('إجمالي السداد'),tr('الاستقطاع'),tr('صافي السداد'),
+    ...(!invoice.foreign ? [tr('فرق صرف الفاتورة')] : []),tr('فرق صرف الحساب'),tr('تغير الفرق غير المحقق')];
+  return table(columns, rows.map(s => {
+    const value = invoiceMoney(ctx, {currency:s.paymentCurrency,precision:s.paymentPrecision});
+    const amount = (minor, halalas) => value(minor) + '<br><small>' + sar(halalas) + '</small>';
+    const account = E([s.fxAccount,accounts.get(s.fxAccount)].filter(Boolean).join(' · '));
+    const rate = E('1 ' + s.paymentCurrency + ' = ' + s.paymentFxRate + ' SAR');
+    return [refText(s.ref),account + '<br><bdi dir="ltr">' + rate + '</bdi>',
+      amount(s.paymentAmount,s.value), amount(s.paymentTax,s.tax), amount(s.paymentNet,s.value - s.tax),
+      ...(!invoice.foreign ? [sar(s.realized)] : []), sar(s.walletRealized), sar(s.walletRevaluation)];
+  }));
+}
+
+// The posted invoice carries the rounded tax and total. Never recompute those
+// from a display price or from today's stock conversion factor.
+export function invoicePrint(ctx, ref) {
+  const { state, tr, TYPE, E, F, M, refText, table, list, pill } = ctx;
+  const invoice = state.invoices.find((row) => row.ref === ref);
+  const event = state.events.find((row) => row.ref === ref);
+  if (!event || !invoice || invoiceSide(event.type) !== invoice.side) return '';
+
+  const sale = invoice.side === 'ar';
+  const cutoff = invoiceCutoff(ctx);
+  const status = invoiceStatus(invoice);
+  const dueDate = invoice.dueDate || event.date;
+  const labels = invoiceLabels(tr);
+  const statusText = [labels[status], invoice.balance > 0 && dueDate < cutoff && labels.overdue]
+    .filter(Boolean).join(' · ');
+  const [description, unit] = lineItem(ctx, event);
+  const location = state.locations.find((row) => row.code === event.location);
+  const quantity = event.qty || event.count || '1';
+  const price = event.price == null ? M(invoice.total) : E(F(event.price, 4));
+  const f = invoice.foreign;
+  const amounts = f ?? invoice;
+  const amount = invoiceMoney(ctx, f);
+  const net = amounts.net ?? amounts.total;
+  const freight = f?.freight ?? (event.freight ? Math.round(Number(event.freight) * 100) : 0);
+  const details = [
+    [sale ? tr('العميل') : tr('المورد'), invoice.party],
+    [tr('المرجع'), ref], [tr('التاريخ'), invoice.date], [tr('تاريخ الاستحقاق'), dueDate],
+  ];
+  if (location) details.push([tr('الموقع'), location.name]);
+  if (f) details.push([tr('سعر الصرف'), '1 ' + f.currency + ' = ' + f.fxRate + ' SAR'],[tr('مرجع سعر الصرف'),f.rateRef]);
+  const external = state.collections?.electronic?.find(row => row.invoice === ref);
+  if (external) details.push([tr('المرجع الإلكتروني'), external.externalRef]);
+  const rows = [[E(description), E(quantity), E(unit || '—'), price, amount(net - freight)]];
+  if (freight) rows.push([E(tr('النقل')), '—', '—', '—', amount(freight)]);
+
+  const records = new Map(state.records.map((row) => [row.ref, row]));
+  const returns = new Map((state.returns || []).map((row) => [row.ref, row]));
+  const notes = new Map((state.notes || []).map(row => [row.ref, row]));
+  const settlements = new Map((state.fx?.settlements ?? []).map(row => [row.ref,row]));
+  const advances = new Map((state.collections?.advances ?? []).map(row => [row.ref,row]));
+  const allocations = new Map((state.collections?.allocations ?? []).map(row => [row.ref,row]));
+  const unlinks = new Map((state.collections?.unlinks ?? []).map(row => [row.ref,row]));
+  const detached = new Set(state.collections?.detached);
+  const hasReversal = !f && [...unlinks.values()].some(r => r.invoice === ref && r.realized);
+  const movements = state.events.filter((e) => e.invoice === ref &&
+      ['receive','pay','return_item','allocate_advance','unlink_payment','credit_note','debit_note'].includes(e.type))
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .map((e) => {
+      const returned = returns.get(e.ref), note = notes.get(e.ref);
+      const change = returned ?? note;
+      const source = change?.foreign ?? change;
+      const sign = e.type === 'credit_note' || e.type === 'unlink_payment' ? -1 : 1;
+      const settlement = settlements.get(e.ref);
+      const adjustment = allocations.get(e.ref) ?? unlinks.get(e.ref);
+      const advance = advances.get(adjustment?.advance ?? adjustment?.source);
+      const original = settlements.get(adjustment?.source);
+      const fxRate = settlement?.fxRate ?? advance?.foreign?.fxRate ?? original?.fxRate ?? f?.fxRate;
+      // Amounts on this statement follow the invoice currency. Unlinking
+      // reverses its application, including the already signed FX difference.
+      const paid = adjustment?.foreign?.amount ?? adjustment?.applied ?? adjustment?.value;
+      const realized = settlement?.realized ?? adjustment?.realized ?? 0;
+      const sourceRef = adjustment ? ' · ' + adjustment.source : '';
+      const status = detached.has(e.ref) ? ' · ' + tr('فُك الارتباط') : '';
+      const line = change && invoice.lines?.length ? ' · ' + tr('البند') + ' ' + (change.lineNo ?? e.lineNo) : '';
+      return [refText(e.date), refText(e.ref), E(TYPE[e.type] + line + sourceRef + status), E(returned?.qty || '—'),
+        source ? amount(sign * source.tax) : '—',
+        amount(sign * (source?.total ?? settlement?.amount ?? paid ?? records.get(e.ref).value)),
+        ...(f ? [E(fxRate),M(sign * (settlement?.value ?? adjustment?.value ?? change?.total))] : []),
+        ...(f || hasReversal ? [M(realized)] : [])];
+    });
+  const taxLabel = event.taxRate == null ? tr('الضريبة') : tr('الضريبة') + ' (' + event.taxRate + '%)';
+  return `<article class="acc-invoice">
+    <div class="rowline"><strong>${E(state.name)}</strong><span class="caption">${E(tr('بيّاض'))} · ${E(f?.currency ?? tr('ريال'))}</span></div>
+    ${state.mode === 'demo' ? `<p class="callout warning">${E(tr('وضع التدريب'))}</p>` : ''}
+    <div class="rowline"><h2>${E(sale ? tr('فاتورة بيع') : tr('فاتورة شراء'))}</h2>
+      ${pill(statusText, invoice.balance ? 'open' : 'closed')}</div>
+    <div class="detail-list">${details.map(([name, value]) =>
+      `<div><span>${E(name)}</span><strong><bdi>${E(value)}</bdi></strong></div>`).join('')}</div>
+    <div class="separator"></div>
+    ${invoice.lines?.length ? postedLines(ctx, invoice, event, amount) :
+      table([tr('البيان'), tr('الكمية'), tr('الوحدة'), tr('سعر الوحدة'), tr('قبل الضريبة')], rows)}
+    ${list([[tr('قبل الضريبة'), amount(net)], [taxLabel, amount(amounts.tax ?? 0)], [tr('الإجمالي'), amount(amounts.total)],
+      ...(amounts.adjusted ? [[tr('صافي الإشعارات'), amount(amounts.adjusted)]] : []),
+      [tr('المرتجعات'), amount(amounts.returned ?? 0)], ...(amounts.refunded ? [[tr('المبلغ المسترد'), amount(amounts.refunded)]] : []),
+      [amounts.refunded ? tr('صافي المسدد') : tr('المسدد'), amount(amounts.paid)]])}
+    <div class="total-row"><span>${E(tr('الباقي'))}</span>${amount(amounts.balance)}</div>
+    ${f ? list([[tr('المقابل بالريال'),M(invoice.total)],[tr('الضريبة بالريال'),M(invoice.tax)],
+      [tr('الباقي بالريال'),M(invoice.balance)]]) : ''}
+    ${movements.length ? table([tr('التاريخ'), tr('المرجع'), tr('العملية'), tr('الكمية'), tr('الضريبة'), tr('المبلغ'),
+      ...(f ? [tr('سعر الصرف'),tr('المقابل بالريال')] : []),
+      ...(f || hasReversal ? [tr('فرق محقق')] : [])], movements) : ''}
+    ${walletPayments(ctx, invoice)}
+    ${event.note ? `<p class="callout">${E(event.note)}</p>` : ''}
+    <p class="caption">${E(tr('نسخة إدارية'))} · ${E(tr('الأرصدة حتى {date}', { date: cutoff }))}</p>
+  </article>`;
+}

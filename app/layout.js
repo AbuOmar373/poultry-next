@@ -12,6 +12,8 @@ export default async function RootLayout({ children }) {
     <html lang={lang} dir={dir}>
       <head>
         <link rel="stylesheet" href="/farm.css" />
+        <link rel="stylesheet" href="/accounting.css" />
+        <link rel="stylesheet" href="/accounting-lines.css" />
         <link rel="stylesheet" href="/item-units.css" />
         <link rel="stylesheet" href="/choice-search.css" />
       </head>

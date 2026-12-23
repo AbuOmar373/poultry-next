@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { recordTarget } from '../public/record-target.js';
+import { farmRecordPreview, recordTarget } from '../public/record-target.js';
 
 const event = { id: 'event-form' };
 const item = { id: 'item-form', dataset: { kind: 'item', original: 'علف-01' } };
@@ -83,4 +83,90 @@ test('لا تظهر وجهة فتح لسجل غير متاح أو مسودة أ�
   const field = { form: event, name: 'invoice', value: 'INV-02' };
   assert.equal(recordTarget({ ...data, invoices: undefined }, field), undefined);
   assert.equal(recordTarget(null, field), undefined);
+});
+
+const preview = (control, snapshot = data, finance = true) =>
+  farmRecordPreview(snapshot, control, { finance, tr: (key) => key });
+const movement = (name, value) => ({ form: event, name, value });
+
+test('تعرض المعاينة بيانات الصنف بحسب الصلاحية وتقرأ أحدث نسخة عند تغيير السجل', () => {
+  const field = movement('item', 'علف-01');
+  const snapshot = {
+    ...data,
+    items: [{
+      ...data.items[0], itemGroup: 'feed', defaultLocation: 'kg', unit: 'كجم',
+      purchaseUom: 'كيس 20 كجم', brand: 'علامة', barcode: '0456', description: 'علف بادئ',
+      standardRate: '170', supplier: 'شركة خاصة', textOrigins: { name: 'ar' },
+    }],
+  };
+  const basic = {
+    type: 'الصنف', title: 'علف', code: 'علف-01', fields: [
+      ['مجموعة الصنف', 'أعلاف'], ['وحدة المخزون', 'كجم'],
+      ['وحدة الشراء الافتراضية', 'كيس 20 كجم'], ['المستودع الافتراضي', 'مستودع'],
+    ],
+  };
+  assert.deepEqual(preview(field, snapshot, false), basic);
+  assert.deepEqual(preview(field, snapshot), {
+    ...basic, fields: [...basic.fields, ['العلامة التجارية', 'علامة'], ['الباركود', '0456'], ['الوصف', 'علف بادئ']],
+  });
+  snapshot.items = [{ ...snapshot.items[0], name: 'العلف المحدّث' }];
+  assert.equal(preview(field, snapshot).title, 'العلف المحدّث');
+  snapshot.items = [];
+  assert.equal(preview(field, snapshot), undefined);
+});
+
+test('تتبع المعاينة مجموعة الصنف والوحدة المترجمة وفئتها في الحقول المخصصة للقراءة', () => {
+  const snapshot = {
+    ...data,
+    itemGroups: [{ ...data.itemGroups[0], stockGroup: 'feed', defaultLocation: 'kg', parent: 'parent' }, data.itemGroups[1]],
+    units: [{ ...data.units[0], symbol: 'kg', commonCode: 'KGM', categoryCode: 'mass' }],
+  };
+  assert.deepEqual(preview({ form: quick, name: 'group', value: 'feed' }, snapshot).fields,
+    [['المجموعة الرئيسية', 'رئيسية'], ['تصنيف المخزون', 'أعلاف'], ['المستودع الافتراضي', 'مستودع']]);
+  const base = { id: 'item-base-unit', form: item, value: data.items[0].unit, readOnly: true };
+  const unit = preview(base, snapshot);
+  assert.equal(unit.title, 'كجم');
+  assert.equal(Object.fromEntries(unit.fields)['الرمز المشترك'], 'KGM');
+  assert.equal(Object.fromEntries(unit.fields)['الفئة'], 'الكتلة');
+  assert.deepEqual(unit, preview({ id: 'calculator-from', value: 'kg' }, snapshot));
+  assert.deepEqual(unit, preview({
+    ...movement('uom', 'Kilograms'), selectedOptions: [{ dataset: { code: 'kg' } }],
+  }, snapshot));
+  assert.deepEqual(preview({ id: 'unit-category-input', value: 'الكتلة', readOnly: true }, snapshot).fields,
+    [['عدد الوحدات', '1']]);
+  assert.equal(preview(movement('eggUnit', '30')).code, 'tray');
+});
+
+test('تظل مراجع القطعان والمخازن مستقلة وتقتصر معاينة الفاتورة والأصل والحساب على المصرح لهم', () => {
+  const snapshot = {
+    ...data,
+    flocks: [{ code: 'F01', barn: 'kg', count: 0, disposed: '2026-02-01' }, { code: 'F02', barn: 'kg' }],
+    invoices: [{ ...data.invoices[0], date: '2026-01-01', balance: 100 }],
+    assets: [{ ...data.assets[0], category: 'building', cost: 300, barn: 'kg' }],
+    accounts: { 111: ['النقدية', 'asset'] },
+  };
+  const invoice = movement('invoice', 'INV-02'), asset = movement('asset', 'A01');
+  const account = { id: 'ledgerAccount', value: '111' };
+  for (const field of [account, asset, invoice]) assert.equal(preview(field, snapshot, false), undefined);
+  assert.deepEqual(preview(invoice, snapshot).fields, [['الطرف', 'مورد'], ['التاريخ', '2026-01-01']]);
+  assert.deepEqual(preview(asset, snapshot).fields,
+    [['نوع الأصل', 'حظيرة / مبنى'], ['الجاهزية', 'تحت التنفيذ'], ['الحظيرة', 'حظيرة']]);
+  assert.equal(preview(account, snapshot).title, 'النقدية');
+  assert.equal(preview(movement('location', 'kg'), snapshot, false).title, 'مستودع');
+  assert.deepEqual(preview(movement('barn', 'kg'), snapshot, false).fields, [['القطيع', 'F02']]);
+  assert.deepEqual(preview({ id: 'flockFilter', value: 'F01' }, snapshot, false).fields,
+    [['الحظيرة', 'حظيرة'], ['المرحلة', 'مستبعد'], ['المتبقي', '0']]);
+});
+
+test('لا تُعاين المسودة حتى مع تطابق الرمز ولا تظهر معاينة أثناء البحث أو للقيم غير المرتبطة', () => {
+  const calculator = { id: 'calculator-item', value: 'علف-01' };
+  for (const field of [
+    { ...calculator, selectedOptions: [{ dataset: { draft: 'true' } }] },
+    { ...calculator, dataset: { choiceQuery: '' } },
+    { ...calculator, getAttribute: () => 'true' },
+    { ...calculator, selectedOptions: [{ disabled: true }] },
+    { id: 'item-unit', value: '' }, { id: 'item-group', value: 'all' }, { id: 'item-sort', value: 'feed' },
+    { id: 'calculator-from', value: '@draft-1' }, { id: 'unit-category-input', value: 'الكت' },
+    { form: item, name: 'altUnit', value: 'وحدة جديدة' }, movement('eggUnit', 'custom'),
+  ]) assert.equal(preview(field), undefined);
 });

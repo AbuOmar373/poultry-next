@@ -3,6 +3,7 @@ import test from 'node:test';
 import { farmPage, farmRoute, loginStep, pagePath, workspaceURL } from '../public/farm-routes.js';
 import { adminPaths, adminReturnURL } from '../public/admin-routes.js';
 import { servePreview } from '../scripts/preview.mjs';
+import { accountingViews } from '../public/accounting-menu.js';
 
 const pages = [
   'dashboard', 'assets', 'flocks', 'inventory', 'items', 'item-groups', 'units',
@@ -11,10 +12,11 @@ const pages = [
 ];
 
 test('لكل صفحة عنوان مباشر مستقل في المزرعة والإدارة وخادم المعاينة', async () => {
-  const routes = [...pages.map(pagePath), '/dashboard', '/login', ...adminPaths];
+  const routes = [...pages.map(pagePath), ...[...accountingViews].map(view => '/accounts/' + view),
+    '/dashboard', '/login', ...adminPaths];
   assert.equal(new Set(routes).size, routes.length);
   for (const page of pages) assert.equal(farmPage(pagePath(page)), page);
-  for (const url of [...routes, '/wrong', '/admin/wrong', '/farm-routes.js', '/admin-routes.js']) {
+  for (const url of [...routes, '/wrong', '/accounts/wrong', '/admin/wrong', '/farm-routes.js', '/admin-routes.js']) {
     let status, body;
     await servePreview({ method: 'GET', url, headers: { host: 'localhost:3001' } }, {
       writeHead(code) { status = code; },
@@ -34,6 +36,8 @@ test('تستعيد الروابط السجل والتبويب وفترة الت�
   assert.equal(href, '/items?code=F01&mode=demo&month=2026-06#uom');
   for (const url of [
     href, '/settings?view=translations', '/reports?tab=journal&flock=F01&account=111&month=2026-06',
+    '/accounts/general-ledger?account=111&from=2026-04&mode=demo&month=2026-06',
+    '/accounts/purchase-invoices?party=xyz&status=unpaid&period=all',
     '/unit-conversions?category=mass&from=kg&to=gram', '/units?new=1&category=mass',
   ]) assert.equal(farmRoute(url).url, url);
   assert.equal(workspaceURL(href, new URLSearchParams()), '/items?code=F01#uom');
@@ -51,6 +55,9 @@ test('ترفض وجهات العودة الخارجية والمسارات ال�
   }
   assert.equal(farmRoute('/settings?view=secret&password=secret&email=a&code=123#x').url, '/settings');
   assert.equal(farmRoute('/reports?tab=constructor&month=2026-13&mode=other').url, '/reports');
+  assert.equal(farmRoute('/accounts/general-ledger?from=2026-13&account=bad&token=test').url, '/accounts/general-ledger');
+  assert.equal(farmRoute('/accounts/constructor'), null);
+  assert.equal(farmRoute('/accounts/general-ledger/more'), null);
   assert.equal(adminReturnURL('/admin/email-log?recipient=email&status=failed&page=0'), '/admin/email-log?status=failed');
   assert.equal(adminReturnURL('/admin/renewal-history?from=2026-02-30&to=2026-03-01'), '/admin/renewal-history?to=2026-03-01');
 });

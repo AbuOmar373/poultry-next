@@ -81,6 +81,12 @@ export function createUnitCalculator({ tr, E, I, field, dialog, farm, preset, ca
     </form>`);
     const form = document.getElementById('unit-calculator');
     const picker = form.elements.namedItem('item');
+    // An edited draft can share the code of the saved item. Its label and
+    // units belong to the current editor, not the saved search index.
+    if (draft) {
+      const option = Array.from(picker.options).find((row) => row.value === draft.code);
+      if (option) option.dataset.draft = 'true';
+    }
     const { from, to, quantity } = form.elements;
     const swap = form.querySelector('#calculator-swap');
     const output = form.querySelector('output');

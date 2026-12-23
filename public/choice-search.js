@@ -1,4 +1,5 @@
-import { normalizeSearch } from './search-text.js';
+import { indexChoice, filterChoices } from './search-text.js';
+import { advancedLabel, openAdvancedSearch } from './advanced-search.js';
 
 // The farm and admin console have separate dictionaries. This shared control
 // reads the active page language each time the user opens it.
@@ -19,28 +20,6 @@ function optionsFor(control, details, list) {
       ...details?.(control, option),
     };
   }).filter(({ option }) => !option.hidden && !option.closest('optgroup[hidden]'));
-}
-
-// Index once per opening. The original order is the tiebreaker, so nearby
-// forms keep their ordering, blank choice, duplicate labels and optgroups.
-function index(row) {
-  const fields = [row.label, row.option?.value, row.hint, row.group, ...(row.keywords || [])];
-  const terms = fields.filter(Boolean).map(normalizeSearch);
-  return { ...row, terms, text: terms.join(' ') };
-}
-
-function filter(rows, text, jump) {
-  const query = normalizeSearch(text);
-  if (!query) return jump ? rows.filter((row) => !row.code) : rows;
-  const words = query.split(' ');
-  const buckets = [[], [], [], []];
-  for (const row of rows) {
-    if (!words.every((word) => row.text.includes(word))) continue;
-    const rank = row.terms.includes(query) ? 0 : row.terms[0]?.startsWith(query) ? 1 :
-      row.terms.some((term) => term.startsWith(query)) ? 2 : 3;
-    buckets[rank].push(row);
-  }
-  return buckets.flat();
 }
 
 function element(tag, className, text) {
@@ -81,10 +60,40 @@ function position(panel, anchor, editor) {
   });
 }
 
-export function installChoiceSearch(root, { details, jumpRows, navigate, icon, creation } = {}) {
+// Both pickers commit the original option, preserving duplicate labels,
+// dependent fields and native validation. Recheck live constraints on click.
+function selectOption(control, source, option) {
+  if (!control.isConnected || control.readOnly || control.matches(':disabled') ||
+      (control.list || control) !== source || !source.contains(option) ||
+      option.disabled || option.hidden || option.closest('optgroup[disabled], optgroup[hidden]')) return;
+  if (control.list) {
+    if (control.value === option.value) return;
+    control.value = option.value;
+  } else {
+    if (option.selected) return;
+    control.selectedIndex = option.index;
+  }
+  control.dispatchEvent(new Event('input', { bubbles: true }));
+  if (control.isConnected) control.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+export function installChoiceSearch(root, { details, jumpRows, navigate, icon, creation, recordSearch } = {}) {
   let active;
   const supported = (el) => el instanceof HTMLSelectElement && !el.multiple && el.size <= 1 && !el.matches(':disabled');
   const editable = (el) => el instanceof HTMLInputElement && el.list && !el.readOnly && !el.matches(':disabled');
+
+  function fieldName(control) {
+    return control?.getAttribute('aria-label') || control?.labels?.[0]?.firstChild?.textContent?.trim();
+  }
+
+  function openRecords(control, query) {
+    const list = control.list;
+    openAdvancedSearch({
+      root, control, query, title: fieldName(control), creation, schemaFor: recordSearch,
+      readOptions: () => optionsFor(control, undefined, list),
+      select: (option) => selectOption(control, list || control, option),
+    });
+  }
 
   function open(anchor, control, typed = '') {
     if (active?.anchor === anchor) return;
@@ -92,7 +101,8 @@ export function installChoiceSearch(root, { details, jumpRows, navigate, icon, c
     const jump = !control;
     const list = control?.list;
     const create = control && creation?.(control);
-    const readRows = () => (jump ? jumpRows() : optionsFor(control, details, list)).map(index);
+    const canSearch = control && recordSearch?.(control);
+    const readRows = () => (jump ? jumpRows() : optionsFor(control, details, list)).map(indexChoice);
     let rows = readRows();
     const [search, quick, empty, dismiss] = labels[document.documentElement.lang] || labels.ar;
     const panel = element('div', 'choice-popup' + (jump ? ' choice-jump' : ''));
@@ -107,7 +117,7 @@ export function installChoiceSearch(root, { details, jumpRows, navigate, icon, c
     results.id = 'choice-results';
     results.setAttribute('role', 'listbox');
     panel.append(results);
-    const name = control?.getAttribute('aria-label') || control?.labels?.[0]?.firstChild?.textContent.trim();
+    const name = fieldName(control);
     const input = list ? control : element('input', jump ? '' : 'choice-editor');
     const original = control?.value;
     const count = panel.querySelector('.choice-count');
@@ -193,6 +203,26 @@ export function installChoiceSearch(root, { details, jumpRows, navigate, icon, c
       };
       panel.append(add);
     }
+    const advanced = canSearch && element('button', 'choice-advanced');
+    if (advanced) {
+      advanced.type = 'button';
+      advanced.id = 'choice-advanced-button';
+      advanced.dataset.choiceAdvanced = '';
+      advanced.tabIndex = -1;
+      advanced.setAttribute('aria-haspopup', 'dialog');
+      advanced.setAttribute('aria-keyshortcuts', 'Alt+Enter');
+      advanced.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>';
+      const shortcut = element('kbd', '', 'Alt+Enter');
+      shortcut.dir = 'ltr';
+      shortcut.setAttribute('aria-hidden', 'true');
+      advanced.append(document.createTextNode(advancedLabel()), shortcut);
+      advanced.onmousedown = (event) => event.preventDefault();
+      advanced.onclick = () => {
+        close(true, true);
+        openRecords(control, query);
+      };
+      panel.append(advanced);
+    }
     function move(next) {
       if (!next) return;
       current?.classList.remove('is-active');
@@ -202,26 +232,16 @@ export function installChoiceSearch(root, { details, jumpRows, navigate, icon, c
       current.scrollIntoView({ block: 'nearest' });
     }
     function choose(node) {
-      if (add && node === add) return add.click();
+      if (node && (node === add || node === advanced)) return node.click();
       if (!node || node.row.disabled) return;
       const row = node.row;
       close(true, !!list);
       if (jump) return navigate(row);
-      const option = row.option;
-      if (!option.isConnected || option.disabled || control.matches(':disabled')) return;
-      if (list) {
-        if (control.value === option.value) return;
-        control.value = option.value;
-      } else {
-        if (option.selected) return;
-        control.selectedIndex = option.index;
-      }
-      control.dispatchEvent(new Event('input', { bubbles: true }));
-      if (control.isConnected) control.dispatchEvent(new Event('change', { bubbles: true }));
+      selectOption(control, list || control, row.option);
     }
     function render() {
       control?.toggleAttribute('data-choice-query', !!query);
-      const matches = filter(rows, query, jump);
+      const matches = filterChoices(rows, query, { jump });
       if (count) count.textContent = String(matches.length);
       const list = document.createDocumentFragment();
       current = undefined;
@@ -261,6 +281,10 @@ export function installChoiceSearch(root, { details, jumpRows, navigate, icon, c
         if (query.trim()) add.append(element('bdi', '', '«' + query.trim() + '»'));
         visible.push(add);
       }
+      if (advanced) {
+        advanced.classList.remove('is-active');
+        visible.push(advanced);
+      }
       results.replaceChildren(list);
       results.scrollTop = 0;
       move((!query && visible.find((node) => node.row?.selected)) || visible[0]);
@@ -272,7 +296,7 @@ export function installChoiceSearch(root, { details, jumpRows, navigate, icon, c
       e.preventDefault();
       e.stopPropagation();
       if (e.key === 'Escape') return close(true, true);
-      if (e.key === 'Enter') return choose(current);
+      if (e.key === 'Enter') return choose(e.altKey && advanced ? advanced : current);
       const delta = { ArrowDown: 1, ArrowUp: -1, PageDown: 6, PageUp: -6 }[e.key];
       move(visible[Math.max(0, Math.min(visible.length - 1, visible.indexOf(current) + delta))]);
     }, { signal });
@@ -329,6 +353,10 @@ export function installChoiceSearch(root, { details, jumpRows, navigate, icon, c
       return;
     }
     if (!root.contains(e.target) || e.ctrlKey || e.metaKey) return;
+    if (e.altKey && e.key === 'Enter' && (editable(e.target) || supported(e.target)) && recordSearch?.(e.target)) {
+      e.preventDefault();
+      return openRecords(e.target, '');
+    }
     if (editable(e.target) && (e.key.length === 1 || e.key === 'ArrowDown')) {
       if (e.key === 'ArrowDown') e.preventDefault();
       return open(e.target, e.target);

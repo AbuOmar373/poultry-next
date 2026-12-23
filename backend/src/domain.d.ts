@@ -8,6 +8,8 @@ declare module '*/lib/database.mjs' {
 
 declare module '*/lib/store.mjs' {
   export function ensureStore(connection: import('typeorm').DataSource): Promise<void>;
+  export function runBankSchedules(connection: import('typeorm').DataSource): Promise<void>;
+  export function runRateSchedules(connection: import('typeorm').DataSource): Promise<void>;
 }
 
 declare module '*/lib/server.mjs' {

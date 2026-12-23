@@ -1,0 +1,50 @@
+.dialog:has([data-invoice-lines]) {
+  width: min(960px, calc(100vw - 24px));
+}
+[data-invoice-lines] { margin-block: 18px 10px; }
+.acc-invoice-row {
+  margin: 10px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  min-width: 0;
+}
+.acc-invoice-row legend { font-weight: 700; color: var(--green); padding-inline: 6px; }
+.acc-invoice-fields {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.acc-invoice-fields .field { min-width: 0; }
+.acc-invoice-fields .field[hidden], #acc-lines-return .field[hidden] { display: none; }
+.acc-invoice-fields .field:has(select[name^=item_]) { grid-column: span 2; }
+.acc-invoice-fields .field:has(select[name^=flock_]) { grid-column: span 2; }
+.acc-invoice-fields :is(input,select) { min-width: 0; width: 100%; }
+.acc-row-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  align-items: center;
+  border-top: 1px solid var(--line);
+  margin-top: 14px;
+  padding-top: 10px;
+  font-size: 13px;
+}
+.acc-row-foot small { color: var(--muted); margin-inline-end: auto; }
+.acc-row-foot strong, [data-invoice-totals] strong { color: var(--green); }
+[data-invoice-totals] { margin-block: 14px; }
+.acc-invoice .summary-list strong { overflow-wrap: anywhere; }
+@media (max-width: 720px) {
+  .acc-invoice-fields { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .acc-invoice-row { padding: 8px 10px; }
+  .acc-row-foot small:not(:empty) { flex-basis: 100%; }
+  .acc-row-foot [data-line-amount] { margin-inline-end: auto; }
+}
+@media (max-width: 380px) {
+  .acc-invoice-fields { grid-template-columns: minmax(0,1fr); }
+  .acc-invoice-fields .field:has(select[name]) { grid-column: 1 / -1; }
+}
+@media print {
+  .acc-invoice .summary-list, .acc-invoice .total-row { break-inside: avoid; }
+  .acc-invoice thead { display: table-header-group; }
+}

@@ -1,0 +1,194 @@
+/* Accounting uses the shared farm palette, controls and table styles. */
+.accounting .acc-link {
+  color: var(--green);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+.accounting .acc-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.accounting .table-wrap td { overflow-wrap: break-word; }
+.accounting .table-wrap .table-ref { white-space: nowrap; }
+.accounting .table-wrap .acc-link { display: inline-block; min-width: 76px; max-width: 280px; }
+.accounting .table-wrap .actions { min-width: max-content; }
+.accounting .btn, .acc-amount { white-space: nowrap; }
+.accounting .table-wrap .btn[data-action="detail"] {
+  color: var(--green);
+  max-width: 160px;
+  min-width: 86px;
+  white-space: normal;
+  overflow-wrap: break-word;
+  text-align: start;
+  direction: ltr;
+}
+.acc-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1.75fr) minmax(305px, 1fr);
+  gap: 16px;
+}
+.acc-overview .panel, .acc-groups .panel { margin: 0; }
+.acc-chart { display: grid; align-content: space-between; gap: 12px; }
+.acc-chart-body { display: flex; gap: 24px; align-items: center; flex-wrap: wrap; }
+.acc-result { display: grid; gap: 5px; }
+.acc-result > strong { font-size: clamp(21px, 2vw, 30px); letter-spacing: -.7px; }
+.acc-key { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); }
+.acc-key .num { margin-inline-start: auto; color: var(--ink); }
+.acc-key::before { content: ""; width: 9px; height: 9px; border-radius: 3px; background: #3c775c; }
+.acc-key.expense::before, .acc-bar.expense { background: #c59b55; }
+.acc-plot { flex: 1 1 176px; display: flex; gap: 6px; padding-top: 5px; }
+.acc-point { text-align: center; flex: 1; color: var(--muted); font-size: 12px; }
+.acc-bars {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 3px;
+  height: 110px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 3px;
+  background: repeating-linear-gradient(0deg, transparent 0 26px, #eff3ee 26px 27px);
+}
+.acc-bars::before { content: ""; position: absolute; inset-inline: 0; bottom: var(--zero); border-bottom: 1px solid #c7d4cb; }
+.acc-bar { position: relative; bottom: var(--zero); border-radius: 4px 4px 0 0; background: #3c775c; width: min(32%, 24px); }
+.acc-bar.negative { transform: translateY(100%); border-radius: 0 0 4px 4px; }
+.acc-figures { display: grid; gap: 9px; }
+.acc-figure {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--ink);
+  box-shadow: var(--shadow);
+  text-decoration: none;
+  font-size: 13px;
+  padding: 10px 15px;
+}
+.acc-figure:hover { border-color: #9db8a5; }
+.acc-figure strong { margin-inline-start: auto; font-size: 17px; }
+.acc-figure > .icon, .acc-crumbs .icon { width: 14px; height: 14px; color: var(--muted); }
+[dir="rtl"] :is(.acc-figure,.acc-crumbs) > .icon { transform: rotate(180deg); }
+.acc-shortcuts, .acc-crumbs, .acc-check, .acc-line-totals {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+  font-size: 13px;
+}
+.acc-shortcuts { padding: 16px 2px; }
+.acc-directory { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 0 0 14px; padding: 12px 16px; background: var(--light); border-radius: 10px; }
+.acc-directory label { display: flex; align-items: center; gap: 8px; font-weight: bold; }
+.acc-directory .searchbox { flex: 1; min-width: 120px; }
+.acc-directory .caption { color: var(--green); font-weight: bold; }
+.acc-groups [hidden], .acc-group[hidden] { display: none !important; }
+.acc-choices { margin-top: 15px; border: 1px solid var(--line); border-radius: 10px; display: grid; gap: 8px; grid-template-columns: repeat(auto-fit,minmax(min(200px,100%),1fr)); }
+.acc-choices label { overflow-wrap: anywhere; }
+.acc-shortcuts .actions, .acc-crumbs select { margin-inline-start: auto; }
+.acc-groups { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 15px; margin-bottom: 18px; }
+.acc-group h2 {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 6px;
+}
+.acc-group h2 .icon { color: var(--green); }
+.acc-group .acc-link {
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 3px;
+  font-weight: 400;
+}
+.acc-group .acc-link::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  flex: none;
+  border-block-start: 1.5px solid #839d8d;
+  border-inline-end: 1.5px solid #839d8d;
+  transform: rotate(45deg);
+}
+[dir="rtl"] .acc-group .acc-link::before { transform: rotate(-45deg); }
+.acc-crumbs { color: var(--muted); gap: 8px; margin-bottom: 18px; }
+.acc-detail h3, .acc-check { margin-block: 16px 8px; }
+.acc-detail .actions, .acc-detail .caption { max-width: 100%; }
+.acc-detail .select-top { max-width: min(280px, 100%); }
+.acc-detail .acc-controls { margin-bottom: 16px; }
+.acc-tree summary, .acc-posting summary { cursor: pointer; color: var(--ink); }
+.acc-tree summary { background: var(--light); padding: 12px; border-radius: 7px; margin-block: 6px; }
+.acc-tree summary .acc-amount { float: inline-end; }
+.acc-tree > details { margin-inline-start: 18px; }
+.acc-tree > .btn { margin-block: 6px; color: var(--green); }
+.acc-leaf { padding: 9px 12px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--line); }
+.acc-leaf small { color: var(--muted); }
+.acc-leaf .acc-amount { margin-inline-start: auto; }
+.acc-amount { font-size: 12px; }
+.acc-posting > div { margin-block: 6px; display: flex; gap: 6px; align-items: baseline; }
+.acc-posting .acc-link { margin-inline-end: auto; }
+.acc-line {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0,1fr)) auto;
+  gap: 10px;
+  align-items: end;
+  margin-block: 10px;
+}
+.acc-line-totals { margin-block: 14px 6px; background: var(--light); padding: 12px; border-radius: 8px; }
+.dialog:has(#acc-journal), .dialog:has(.acc-invoice) { width: min(800px, calc(100vw - 24px)); }
+.acc-invoice .rowline { margin-block: 0 15px; overflow-wrap: anywhere; }
+.acc-invoice .rowline:first-child { border-bottom: 2px solid var(--green); padding-bottom: 12px; font-size: 18px; }
+.acc-invoice .summary-list, .acc-invoice .table-wrap { margin-block: 14px; }
+.dialog:has(.acc-tax-fields) { width: min(820px, calc(100vw - 24px)); }
+.acc-tax-fields { border: 1px solid var(--line); border-radius: 12px; margin-block: 14px; padding: 12px; min-width: 0; }
+.acc-tax-fields legend { font-weight: 700; padding-inline: 8px; color: var(--green); }
+.acc-tax-parties { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit,minmax(min(265px,100%),1fr)); }
+.acc-tax-copy, .acc-tax-id { overflow-wrap: anywhere; }
+.acc-tax-copy img { display: block; margin: 10px auto; max-width: 100%; height: auto; }
+.acc-tax-copy small { display: block; text-align: center; }
+@media (max-width: 1130px) {
+  .acc-overview { grid-template-columns: minmax(0, 1fr); }
+  .acc-figures { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .acc-figure { flex-wrap: wrap; gap: 6px; }
+  .acc-figure strong { flex-basis: 100%; }
+  .acc-figure > .icon { display: none; }
+  .acc-groups { grid-template-columns: repeat(2, minmax(0,1fr)); }
+}
+@media (max-width: 720px) {
+  .acc-figures, .acc-groups { grid-template-columns: minmax(0,1fr); gap: 9px; }
+  .acc-figure strong { flex-basis: auto; }
+  .acc-figure { padding: 7px 10px; font-size: 12px; }
+  .acc-figure strong { font-size: 15px; }
+  .acc-line { grid-template-columns: repeat(2, minmax(0,1fr)) auto; }
+  .acc-line > .field:first-child { grid-column: 1 / -1; }
+  .acc-chart-body { gap: 10px; }
+  .acc-leaf { flex-wrap: wrap; }
+  .acc-leaf small { display: none; }
+  .acc-shortcuts .actions { margin: 0; }
+  .acc-detail .metric .value, .acc-figure strong, .acc-result > strong { overflow-wrap: anywhere; }
+  .acc-plot { min-width: 0; gap: 2px; }
+  .acc-tree summary .acc-amount { display: block; float: none; }
+}
+@media print {
+  .acc-tax-copy + .callout, .accounting .acc-pending { display: none !important; }
+  .acc-tax-copy img, .acc-tax-parties { break-inside: avoid; }
+  body:has(.accounting), body:has(.acc-invoice) { background: #fff; color: black; }
+  #app:has(.accounting) :is(.sidebar,.app-controls,.footer,.acc-crumbs,.toast),
+  .workspace:has(.accounting) > :not(.accounting),
+  .accounting .btn:not([data-action=detail]), .accounting .page-head .actions,
+  #app:has(.dialog[open] .acc-invoice) :is(.shell, .dialog-head, .form-foot) { display: none !important; }
+  #app:has(.accounting) :is(.workspace,.panel,.dialog-body) { padding: 0; border: 0; box-shadow: none; }
+  #app:has(.accounting) :is(.shell,.content) { display: block; }
+  #app:has(.accounting) .table-wrap { overflow: visible; }
+  #app:has(.accounting) .table-wrap table { min-width: 0; width: 100%; font-size: 8pt; }
+  #app:has(.accounting) .table-wrap :is(.acc-link,.actions,.btn) { min-width: 0; }
+  #app:has(.accounting) .table-wrap :is(th,td,.num,.btn) { white-space: normal; font-size: 8pt; padding: 4px 3px; }
+  #app:has(.accounting) tr { break-inside: avoid; }
+  .dialog[open]:has(.acc-invoice) {
+    position: static; margin: 0; width: 100%; max-width: none; height: auto; max-height: none;
+    overflow: visible; border: 0; box-shadow: none;
+  }
+  .dialog:has(.acc-invoice)::backdrop { background: transparent; }
+}

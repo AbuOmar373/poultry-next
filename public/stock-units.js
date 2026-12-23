@@ -1,4 +1,5 @@
 import { findUnit } from './units.js';
+import { priceForeignInvoice } from './invoice-currency.js';
 import { formulaNeedsRounding, stockRule } from './conversion-formulas.js';
 import { isExact, parts, stockByRatio } from './conversion-ratios.js';
 import {
@@ -61,15 +62,6 @@ function rateAtRatio(rate, stock, entered) {
 function fixed(value, digits) {
   const text = String(value).padStart(digits + 1, '0');
   return text.slice(0, -digits) + '.' + text.slice(-digits);
-}
-
-function priceTotal(qty, price, freight) {
-  const count = scaled(qty, 3);
-  const rate = scaled(price, 4);
-  const extra = scaled(freight, 2);
-  if (count == null || rate == null || extra == null) return null;
-  const total = (count * rate + 50000n) / 100000n + extra;
-  return total > BigInt(Number.MAX_SAFE_INTEGER) ? null : Number(total);
 }
 
 // Item factors override proportional conversions. A fixed multiplier cannot
@@ -287,12 +279,27 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
     const formula = stock && formulaOf(f.uom);
     const ratio = stock && ratioOf(f.uom);
     const { result, stockPart, enteredPart, rounded } = movementAmounts(qty.value, factor, formula, type === 'adjust', ratio);
+    const quote = f.invoiceRateRef?.value && farm().fx.rates.find(row => row.ref === f.invoiceRateRef.value);
+    const precision = quote ? farm().fx.accounts.find(a => a.currency === quote.currency).precision : 2;
+    if (f.invoiceRateRef) {
+      f.invoiceRateRef.setCustomValidity(quote && quote.date > f.date.value ?
+        tr('اختر سعر صرف صالحًا للعملة ونوع الحركة وتاريخها.') : '');
+      if (f.freight) {
+        f.freight.step = String(1 / 10 ** precision);
+        label(f.freight,tr('نقل مباشر للمواد') + (quote ? ' · ' + quote.currency : ''));
+      }
+      if (!stock) label(f.price, tr('سعر البيع للوحدة') + (quote ? ' · ' + quote.currency : ''));
+    }
+    const unitLabel = quote ? tr('سعر الوحدة') + ' · ' + quote.currency : tr('سعر الوحدة (ريال)');
     if (stock && f.price) {
       const resetPrice = ['product', 'item', 'uom'].includes(changed);
       if (resetPrice) manualPrices.delete(f.price);
       if (changed === 'price') manualPrices.add(f.price);
-      if (resetPrice || (formula && type === 'sale' && changed === 'qty' && !manualPrices.has(f.price))) {
-        const rate = type === 'sale' && item?.standardRate;
+      if (resetPrice || (!manualPrices.has(f.price) &&
+          (changed === 'invoiceRateRef' || (formula && type === 'sale' && changed === 'qty')))) {
+        // A suggested inventory price is denominated in SAR. Never reuse
+        // that number as a foreign-currency quote.
+        const rate = !quote && type === 'sale' && item?.standardRate;
         f.price.value = type === 'adjust' ? '0' : rateAtRatio(rate, stockPart, enteredPart);
         f.price.setCustomValidity('');
       }
@@ -300,7 +307,7 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
     let content = '';
     if (stock && !f.uom.value) {
       qty.step = '0.001';
-      if (f.price) label(f.price, type === 'adjust' ? tr('تكلفة الوحدة عند زيادة من رصيد صفر') : tr('سعر الوحدة (ريال)'));
+      if (f.price) label(f.price, type === 'adjust' ? tr('تكلفة الوحدة عند زيادة من رصيد صفر') : unitLabel);
     }
     if (item && (factor || formula)) {
       const chosen = f.uom.value;
@@ -331,7 +338,7 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
       }
       if (f.price) {
         const priceTitle =
-          type === 'adjust' ? tr('تكلفة الوحدة عند زيادة من رصيد صفر') : tr('سعر الوحدة (ريال)');
+          type === 'adjust' ? tr('تكلفة الوحدة عند زيادة من رصيد صفر') : unitLabel;
         label(f.price, priceTitle + ' · ' + chosen);
         const price = scaled(f.price.value, 4);
         if (price != null && stockPart && enteredPart && f.uom.selectedIndex > 0) {
@@ -339,7 +346,7 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
           const unitPrice = (price * enteredPart * factorScale + denominator / 2n) / denominator;
           content += line(
             tr('سعر وحدة المخزون'),
-            `<bdi>${E(format(fixed(unitPrice, 9), 9))}</bdi> ${tr('ر.س')} / ${E(origin)}`,
+            `<bdi>${E(format(fixed(unitPrice, 9), 9))}</bdi> ${quote ? E(quote.currency) : tr('ر.س')} / ${E(origin)}`,
           );
         }
       }
@@ -349,8 +356,15 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
     if (qty.validationMessage && qty.validity.customError)
       content += `<div class="bad">${E(qty.validationMessage)}</div>`;
     if ((type === 'purchase' || type === 'sale') && (!stock || (item && (factor || result != null)))) {
-      const total = priceTotal(qty.value, f.price.value, f.freight?.value || '0');
-      if (total != null) content += line(tr('إجمالي الفاتورة'), M(total) + ' ' + tr('ر.س'));
+      const values = { quantity:scaled(qty.value,3), price:scaled(f.price.value,4),
+        freight:scaled(f.freight?.value || '0',precision), vat:scaled(f.taxRate?.value || '0',2),
+        rate:scaled(quote?.fxRate ?? '1',6), precision };
+      const total = Object.values(values).every(v => v != null) && priceForeignInvoice(values);
+      if (total) {
+        if (quote) content += line(tr('إجمالي الفاتورة'), amount(total.total / 10 ** precision, quote.currency));
+        content += line(quote ? tr('المقابل بالريال') : tr('إجمالي الفاتورة'),
+          M(total.bookNet + total.bookTax) + ' ' + tr('ر.س'));
+      }
     }
     panel.hidden = !content;
     panel.innerHTML = content;
