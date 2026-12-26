@@ -44,7 +44,7 @@ test('Bank profiles, cheque numbers and links are validated against their own ca
     [...base, issue, { ...pay, ref: 'P2' }, { ...issue, ref: 'M2', chequeNo: '5', paymentRef: 'P2' }],
     [...base, { ...issue, templateRef: 'missing' }],
     [...opening, pay, template, issue], [...opening, template, profile, issue, { ...pay, date: '2024-01-02' }],
-    [...base, issue, unlink], [...base, unlink, issue],
+    [...base, issue, unlink, { ...unlink, ref: 'U2' }], [...base, unlink, issue],
     [...base, { type: 'open_due', ref: 'AR', date, direction: 'ar', amount: '20', party: 'X' },
       { type: 'receive', date, ref: 'R', invoice: 'AR', amount: '10' }, { ...issue, paymentRef: 'R' }],
   ]) assert.throws(() => stateOf(bad), FarmError);
@@ -58,6 +58,20 @@ test('Bank profiles, cheque numbers and links are validated against their own ca
     { ...issue, chequeDate: '2023-12-31' }, { ...issue, chequeNo: 'ABC' }, { ...issue, payee: 'A\u202eB' },
     { ...profile, accountTail: '00000000' }, { ...profile, accountTail: 'test' },
   ]) assert.throws(() => normalizeEvent(bad), FarmError);
+});
+
+test('Unlinking an issued SAR cheque preserves the payment, its clearance and the exact advance', () => {
+  const clearance = { type:'clearance', ref:'BC', date, cashAccount:'111', transactionRef:pay.ref };
+  const issued = [...base, issue, clearance];
+  const before = stateOf(issued);
+  const after = stateOf([...issued, unlink]);
+  assert.deepEqual(after.banking.cheques, before.banking.cheques);
+  assert.deepEqual(after.clearances, before.clearances);
+  assert.deepEqual(after.banking.eligible, []);
+  assert.equal(after.report.cash, before.report.cash);
+  assert.equal(after.invoices[0].balance, 9000);
+  assert.equal(after.collections.advances[0].balance, 3333);
+  assert.equal(after.collections.unlinks[0].cheque, issue.ref);
 });
 
 test('Clearance summary uses bank clearance month and includes carryover pending amounts', () => {

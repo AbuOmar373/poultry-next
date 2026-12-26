@@ -1,0 +1,33 @@
+import { Injectable } from '@nestjs/common';
+import { compute, today } from '../../../../lib/engine.mjs';
+import { safeState } from '../../../../lib/farm-state.mjs';
+import type { FarmContext } from '../../common/context.js';
+import { allowedTypes, finance, owner } from '../../common/permissions.js';
+import { StateQueryDto } from './dto/state-query.dto.js';
+
+@Injectable()
+export class DashboardService {
+  async state({ store, u, lang, t, url, language, mode, json }: FarmContext) {
+    const data = await store.localizedData(mode, lang, t);
+    const query = StateQueryDto.from(url);
+    const month = query.month || (mode === 'demo' && await store.legacyDemo() ? '2026-06' : today().slice(0, 7));
+    const totals = compute(data, month, t);
+    const result = safeState(data, totals, u, allowedTypes(u), finance(u));
+    if (finance(u)) {
+      const reports = await store.monthly.list(mode, month);
+      result.monthlyReports = reports;
+      if (owner(u) && data.closedThrough) {
+        const last = data.closedThrough.slice(0, 7);
+        result.closedVersion = last === month
+          ? reports.find(r => r.status === 'current')?.version ?? null
+          : await store.monthly.currentVersion(mode, last);
+      }
+      result.bankFeed = await store.bank.status(mode, month, totals.fx.accounts);
+      result.exchangeRates = await store.rates.status(mode);
+      result.taxDocuments = await store.tax.status(mode, month);
+    }
+    if (owner(u)) result.subscription = await store.subscription(u.username, language);
+    result.userName = (await store.displayUser(u, lang)).name;
+    return json(result);
+  }
+}

@@ -97,9 +97,9 @@ function resultButton(row, keys) {
   return button;
 }
 
-export function openAdvancedSearch({ root, control, title, query, schemaFor, readOptions, select, creation }) {
+export function openAdvancedSearch({ root, control, title, query, schemaFor, readOptions, select, creation, signal }) {
   const schema = schemaFor(control);
-  if (!schema || !control.isConnected || control.matches(':disabled') || control.readOnly) return;
+  if (signal?.aborted || !schema || !control.isConnected || control.matches(':disabled') || control.readOnly) return;
   const source = control.list || control;
   const parent = control.closest('dialog');
   const modal = document.createElement('dialog');
@@ -255,15 +255,17 @@ export function openAdvancedSearch({ root, control, title, query, schemaFor, rea
     }
   });
   function finish() {
+    signal?.removeEventListener('abort', finish);
     observer.disconnect();
     modal.close();
     modal.remove();
-    if (control.isConnected && (!parent || parent.open)) control.focus({ preventScroll: true });
+    if (!signal?.aborted && control.isConnected && (!parent || parent.open)) control.focus({ preventScroll: true });
   }
   get('[data-advanced-close]').onclick = finish;
   modal.oncancel = (event) => { event.preventDefault(); finish(); };
   // Stay outside the underlying form and its dialog handlers, including when
   // searching from a nested quick-create dialog.
+  signal?.addEventListener('abort', finish, { once: true });
   document.body.append(modal);
   observer.observe(root, {
     childList: true, subtree: true, attributeFilter: ['disabled', 'readonly', 'hidden', 'open', 'value', 'label', 'list'],

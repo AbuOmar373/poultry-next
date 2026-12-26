@@ -1,0 +1,172 @@
+import { flockEvents } from '../flocks/_api/flocks.js';
+import { assetEvents } from '../assets/_api/assets.js';
+import { productionEvents } from '../daily/_api/daily.js';
+import { stockEvents } from '../inventory/_api/inventory.js';
+import { saleEvents } from '../sales/_api/sales.js';
+import { financeEvents } from '../accounts/_api/events.js';
+import { findUnit } from '../units/_components/units.js';
+import { extraAccountingFields, settlementInput, suggestDueDate } from '../accounts/_components/index.js';
+
+export function createEvents(ui) {
+  const { model } = ui;
+  const { flockFields } = ui.flockForm;
+  const { assetFields } = ui.assetForm;
+  const { productionFields } = ui.productionForm;
+  const { stockFields } = ui.stockForm;
+  const { saleFields } = ui.saleForm;
+  const { financeFields } = ui.financeForm;
+  const { barnName, stockUnits } = ui.widgets;
+  const { tr, entryLanguage } = ui.i18n;
+  const { sf, tf, nf, df, defaultDate, newRef, noteField, dialog, formHTML, field } = ui.fields;
+  const { accountingContext } = ui.accounts;
+  const { eventTypes } = ui.permissions;
+  const { E } = ui.format;
+  const { assetAllocationFields, updateAssetForm, collectAssetAllocation } = ui.allocation;
+  const { assetPeriod } = ui.assets;
+  const { dailyPreview } = ui.daily;
+  const { refresh } = ui.workspace;
+
+  const eventForms = new Map();
+  for (const [actions, fields] of [
+    [flockEvents, flockFields],
+    [assetEvents, assetFields],
+    [productionEvents, productionFields],
+    [stockEvents, stockFields],
+    [saleEvents, saleFields],
+    [financeEvents, financeFields],
+  ]) {
+    for (const [type, submit] of Object.entries(actions)) eventForms.set(type, { fields, submit });
+  }
+
+  function eventFields(t, preset = {}) {
+    const barnOpts = model.state.barns.map((x) => [x.code, x.code + ' · ' + x.name]),
+      locOpts = model.state.locations.map((x) => [x.code, x.name]),
+      itemOpts = model.state.items.filter((x) => !x.disabled && x.isStockItem !== false && !x.isFixedAsset &&
+        findUnit(model.state, x.unit, x.unitCode)?.enabled !== false &&
+        !x.hasVariants && (t !== 'purchase' || x.isPurchaseItem !== false) &&
+        (t !== 'sale' || x.isSalesItem !== false))
+        .map((x) => [x.code, x.code + ' · ' + x.name + ' (' + x.unit + ')']),
+      active = model.state.flocks.filter((f) => !f.disposed),
+      fo = (fs) =>
+        fs.map((f) => [f.code, f.code + ' · ' + barnName(f.barn) + (f.disposed ? ' ' + tr('(مستبعد)') : '')]),
+      flockOpts = fo(model.state.flocks),
+      activeOpts = fo(active),
+      raising = fo(active.filter((f) => !f.ready)),
+      producing = fo(active.filter((f) => f.ready)),
+      pendingAssets = (model.state.assets ?? []).filter((a) => !a.ready).map((a) => [a.code, a.code + ' · ' + a.name]);
+    const choose = (opts) => (opts.length === 1 ? opts[0][0] : '');
+    const loc = () =>
+      sf(
+        'location',
+        tr('المستودع / الصومعة'),
+        locOpts,
+        model.state.items.find(x => x.code === choose(itemOpts))?.defaultLocation ||
+          (locOpts.find((x) => x[0] === 'MAIN') ? 'MAIN' : choose(locOpts)),
+      );
+    const item = () => sf('item', tr('الصنف'), itemOpts, choose(itemOpts));
+    const fl = (opts = activeOpts, required = true) => sf('flock', tr('القطيع'), opts, choose(opts), required);
+    const barn = (preferred) =>
+      sf('barn', tr('الحظيرة'), barnOpts,
+        preferred && barnOpts.some(([code]) => code === preferred) ? preferred : choose(barnOpts));
+    const amount = (label = tr('المبلغ (ريال)'), value = '') => nf('amount', label, value);
+    const qty = (label = tr('الكمية'), value = '', step = '0.001') => nf('qty', label, value, step);
+    const uom = () => sf('uom', tr('وحدة القياس'), []);
+    const eggUnits = (initial = '1') => {
+      const options = stockUnits.eggOptions();
+      const size = options.some(([v]) => v === initial) ? initial : options.some(([v]) => v === '1') ? '1' : '';
+      return [
+        sf('eggUnit', tr('وحدة القياس'), options, size || 'custom'),
+        nf(t === 'sale' ? 'pack' : 'eggPack', tr('عدد البيض في الوحدة'), size, '1', 1),
+      ];
+    };
+    const price = (label = tr('سعر الوحدة (ريال)'), value = '') => nf('price', label, value, '0.0001');
+    const party = (label = tr('اسم المورد / المستحق'), required = true) =>
+      tf('party', label, '', required, tr('استخدم الاسم نفسه للطرف.'));
+    const { specific, help, fields: customFields } = eventForms.get(t).fields(t, {
+      choose, loc, item, fl, barn, amount, qty, uom, eggUnits, price, party,
+      locOpts, flockOpts, raising, producing, pendingAssets,
+    });
+    const common = customFields ?? [
+      df('date', tr('تاريخ الحركة'), defaultDate(t)),
+      tf('ref', tr('رقم المستند'), newRef(t), true, tr('يمكن استبداله برقم الفاتورة الفعلي؛ لا تكرر المرجع.')),
+    ];
+    // Keep defaults active on everyday forms even when options are collapsed.
+    const accounting = extraAccountingFields(t,accountingContext());
+    const full = model.page === 'accounts' && model.accountingPath.startsWith('/accounts/');
+    const optional = new Set(['invoiceRateRef','paymentRateRef','fxAccount','settlementRateRef',
+      'withholdingRate','termRef','paymentMode','center','book','taxTemplate','dueDate']);
+    const advanced = full ? [] : accounting.filter(f=>optional.has(f.name) && !f.required && !Object.hasOwn(preset,f.name));
+    const fields = [
+      ...common,
+      ...specific,
+      ...accounting.filter(f=>!advanced.includes(f)),
+      noteField(['mortality', 'dispose', 'waste', 'adjust', 'egg_waste'].includes(t)),
+    ].map((f) => (Object.hasOwn(preset, f.name) ? { ...f, value: preset[f.name] } : f));
+    return { fields, advanced, help: help ?? tr('تُحفظ الحركة وتُنشأ آثارها المحاسبية آليًا. لا تسجّلها مرة ثانية.') };
+  }
+  function eventDialog(t, preset = {}, asset, target) {
+    if (!eventForms.has(t) || !eventTypes().includes(t) || (t === 'asset_edit' && !asset)) return;
+    const { fields, advanced, help } = eventFields(t, preset);
+    const formId = target ? 'linked-asset-form' : 'event-form';
+    if (target) for (const f of [...fields,...advanced]) f.id = 'linked-asset-' + f.name;
+    const options = advanced.length ? `<details class="acc-options"><summary>${E(tr('خيارات محاسبية إضافية'))}</summary>
+      <div class="form-grid">${advanced.map(field).join('')}</div></details>` : '';
+    dialog(
+      model.TYPE[t],
+      entryLanguage() +
+        ' · ' +
+        (model.mode === 'demo' ? tr('وضع التدريب — لا يؤثر على سجلات المزرعة الفعلية') : tr('بيانات المزرعة الفعلية')),
+      formHTML(
+        formId,
+        fields,
+        `${options}<div class="callout">${E(help)}</div>${t === 'daily' ? '<div id="daily-preview" class="mini-grid"></div>' : ''}`,
+        `data-type="${E(t)}"`,
+      ),
+      target,
+    );
+    const form = document.getElementById(formId);
+    if (t === 'asset' || t === 'open_asset' || t === 'asset_edit') {
+      form.elements.barn.closest('.field').insertAdjacentHTML('afterend', assetAllocationFields(asset));
+      if (asset) {
+        const opening = model.state.events.some((e) => e.type === 'open_asset' && e.code === asset.code);
+        const message = opening
+          ? tr('يُسجّل فرق التكلفة فقط في حقوق الملكية الافتتاحية بتاريخ السريان.')
+          : tr('يُضاف فرق التكلفة إلى الرصيد غير المسدد لفاتورة الشراء الأصلية أو يُخصم منه بتاريخ السريان.');
+        form.elements.amount.min = '0.01';
+        // Any depreciation before this month rules out conversion to land.
+        // The server also checks days earlier in the chosen month.
+        if (!asset.ready || asset.accumulated > assetPeriod(asset))
+          form.elements.category.querySelector('[value=land]').disabled = true;
+        form.elements.residual.closest('.field').insertAdjacentHTML('afterend',
+          `<p class="asset-cost-note callout warning" role="status" hidden>${E(message)}</p>`);
+      }
+      updateAssetForm(form);
+    }
+    const section = form.querySelector('.acc-options');
+    if (section) form.addEventListener('invalid',event=>{
+      if (section.contains(event.target)) section.open = true;
+    },true);
+    stockUnits.mount(form);
+    settlementInput(form, accountingContext());
+    suggestDueDate(form, model.state.accountingSettings);
+    if (t === 'daily') dailyPreview();
+  }
+  async function submitEvent(f, raw, save, saved) {
+    const t = f.dataset.type;
+    stockUnits.prepare(f, raw);
+    if (t === 'asset' || t === 'open_asset' || t === 'asset_edit') collectAssetAllocation(f, raw);
+    const r = await eventForms.get(t).submit(save, raw);
+    f.closest('dialog').close();
+    if (raw.date.slice(0, 7) > model.month) model.month = raw.date.slice(0, 7);
+    await refresh(f.id === 'linked-asset-form');
+    saved(
+      r.alreadySaved
+        ? tr('هذه الحركة محفوظة سابقًا. لم تتكرر.')
+        : t === 'daily'
+          ? tr('تم حفظ اليومية. سجل استهلاك العلف الفعلي مستقلاً.')
+          : tr('تم حفظ الحركة') + ' ' + r.ref,
+    );
+  }
+
+  return { eventDialog, submitEvent };
+}

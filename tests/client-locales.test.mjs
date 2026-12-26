@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
 import { shell } from '../lib/shell.mjs';
 
@@ -21,19 +21,14 @@ test('Every UI message has English and Hindi text with matching placeholders', (
     }
   }
   // Each call uses a literal Arabic key. Dynamic values are passed as parameters.
-  const calls = [
-    'accounting-statement.js',
-    'accounting-extensions.js', 'accounting-fx.js', 'accounting-accruals.js', 'accounting-shares.js',
-    'accounting-banking.js', 'accounting-collections.js', 'accounting-setup.js', 'accounting-performance.js',
-    'accounting-consolidation.js', 'accounting-import.js', 'accounting-audit.js', 'accounting-credit.js',
-    'accounting-feed.js', 'accounting-tax.js', 'invoice-currency.js',
-    'accounting-lines.js', 'invoice-lines.js',
-    'accounting.js', 'accounting-menu.js', 'accounting-reports.js', 'accounting-parties.js', 'accounting-forms.js', 'accounting-books.js', 'accounting-invoice.js', 'accounting-analytics.js',
-    'farm.js', 'monthly-reports.js', 'items.js', 'item-import.js', 'item-groups.js', 'stock-units.js',
-    'units.js', 'unit-import.js', 'unit-categories.js', 'unit-directory.js',
-    'unit-conversions.js', 'unit-calculator.js', 'conversion-factors.js', 'linked-masters.js', 'record-target.js',
-  ].flatMap((file) =>
-    [...read(file).matchAll(/\btr\(\s*['"]([^'"]+)['"]/gu)],
+  const files = ['public', 'app'].flatMap((dir) => {
+    const root = new URL('../' + dir + '/', import.meta.url);
+    return readdirSync(root, { recursive: true })
+      .filter(file => file.endsWith('.js'))
+      .map(file => new URL(file, root));
+  });
+  const calls = files.flatMap(file =>
+    [...readFileSync(file, 'utf8').matchAll(/\btr\(\s*['"]([^'"]+)['"]/gu)],
   );
   assert.deepEqual(new Set(calls.map((match) => match[1])), keys);
 });

@@ -1,0 +1,169 @@
+import { loginStep, farmRoute } from '../../public/farm-routes.js';
+import { matchesSearch } from '../../public/search-text.js';
+import { accountingInput, templateInput, settlementInput, suggestDueDate } from '../accounts/_components/index.js';
+
+export function createListeners(ui) {
+  const { model, root } = ui;
+  const { loginScreen } = ui.login;
+  const {
+    isLoginPath, currentURL, canLeave, writeURL, selectRoute, address, loadRoute,
+    farmPreference, masterDirty,
+  } = ui.routing;
+  const {
+    itemDialogBusy, masterDesks, itemDesk, groupDesk, unitDesk, categoryDesk, conversionDesk,
+  } = ui.masters;
+  const { showView } = ui.workspace;
+  const { draw } = ui.shell;
+  const { toast, stockUnits } = ui.widgets;
+  const { endSession } = ui.session;
+  const { watchLanguage } = ui.localeSync;
+  const { action } = ui.actions;
+  const { change } = ui.changes;
+  const { tr } = ui.i18n;
+  const { F } = ui.format;
+  const { accountingContext } = ui.accounts;
+  const { updateAssetForm } = ui.allocation;
+  const { expiredOffer } = ui.plans;
+  const { documentResults } = ui.audit;
+  const { updateTranslationResults } = ui.translations;
+  const { dailyPreview } = ui.daily;
+  const { submit } = ui.forms;
+
+  const listen = (target, name, handler, capture = false) =>
+    target.addEventListener(name, handler, { capture, signal: ui.signal });
+  listen(window, 'popstate', async () => {
+    if (!model.user) {
+      if (!model.loading) loginScreen(isLoginPath() ? loginStep(location.search) : 'login');
+      return;
+    }
+    if (!model.state) return;
+    const previousURL = currentURL();
+    if (model.loading || itemDialogBusy() || !canLeave()) {
+      writeURL(previousURL, true);
+      return;
+    }
+    const account = model.user;
+    const previous = {
+      page: model.page, mode: model.mode, month: model.month, reportTab: model.reportTab,
+      flockFilter: model.flockFilter, ledgerAccount: model.ledgerAccount, translationView: model.translationView,
+      search: model.search, accountingPath: model.accountingPath,
+    };
+    model.loading = true;
+    try {
+      selectRoute(farmRoute(address()));
+      if (previous.mode !== model.mode || previous.month !== model.month ||
+          ['settings', 'audit', 'subscription'].includes(model.page)) {
+        const view = await loadRoute();
+        if (account !== model.user) return;
+        if (previous.mode !== model.mode) for (const desk of Object.values(masterDesks)) desk.reset();
+        showView(view);
+        farmPreference('farmMode', model.mode);
+      } else draw();
+      if (previous.translationView && model.page === 'settings' && !model.translationView && previous.mode === model.mode)
+        previous.translationView.restore?.();
+    } catch (error) {
+      if (account !== model.user) return;
+      Object.assign(model, previous);
+      writeURL(previousURL, true);
+      toast(error.message, true);
+    } finally {
+      model.loading = false;
+    }
+  });
+  listen(window, 'beforeunload', (event) => {
+    if (masterDirty()) event.preventDefault();
+  });
+  listen(window, 'storage', (e) => {
+    if (e.key === 'farmTenant' && model.user && e.newValue && e.newValue !== model.user.tenant) endSession();
+  });
+  listen(window, 'pagehide', () => model.stopLanguageUpdates?.());
+  listen(window, 'pageshow', (e) => {
+    if (e.persisted) watchLanguage();
+  });
+  listen(root, 'click', action);
+  listen(root, 'keydown', itemDesk.keydown);
+  listen(root, 'cancel', (e) => {
+    if (model.loading && e.target.querySelector('.item-quick')) e.preventDefault();
+  }, true);
+  listen(root, 'change', change);
+  listen(root,
+    'invalid',
+    ({ target }) => {
+      if (!target.form) return;
+      const valid = target.validity;
+      if (valid.badInput) target.setCustomValidity(tr('أدخل قيمة صحيحة.'));
+      else if (valid.valueMissing) target.setCustomValidity(tr('هذا الحقل مطلوب.'));
+      else if (valid.typeMismatch && target.type === 'email')
+        target.setCustomValidity(tr('أدخل بريدًا إلكترونيًا صحيحًا.'));
+      else if (valid.rangeUnderflow)
+        target.setCustomValidity(tr('أدخل قيمة لا تقل عن {min}.', { min: target.min }));
+      else if (valid.stepMismatch)
+        target.setCustomValidity(tr('أدخل رقمًا بزيادة قدرها {step}.', { step: target.step }));
+    },
+    true,
+  );
+  listen(root, 'input', (e) => {
+    e.target.setCustomValidity?.('');
+    if (e.target.id === 'acc-search') {
+      let count = 0;
+      for (const section of root.querySelectorAll('.acc-group')) {
+        const name = section.querySelector('h2').textContent;
+        const before = count;
+        for (const link of section.querySelectorAll('a')) {
+          link.hidden = !matchesSearch(e.target.value, name, link.textContent, link.pathname);
+          if (!link.hidden) count++;
+        }
+        section.hidden = before === count;
+      }
+      root.querySelector('[data-acc-count]').textContent = count ? F(count,0) : tr('لا توجد حركات مطابقة');
+      return;
+    }
+    if (model.page === 'accounts' && (e.target.form?.id.startsWith('acc-') || e.target.id === 'f-statement'))
+      accountingInput(e.target, accountingContext());
+    if (e.target.form?.id === 'acc-collections-advance' && e.target.name === 'partyRef') {
+      const fields = e.target.form.elements;
+      const bill = model.state.invoices.find(row => row.ref === e.target.value);
+      fields.party.value = bill?.party ?? '';
+      fields.party.readOnly = !!bill;
+      if (bill) fields.direction.value = bill.side;
+    }
+    itemDesk.input(e.target);
+    groupDesk.input(e.target);
+    unitDesk.input(e.target);
+    categoryDesk.input(e.target);
+    conversionDesk.input(e.target);
+    if (e.target.form?.id === 'event-form') {
+      templateInput(e.target, model.state);
+      stockUnits.input(e.target);
+      settlementInput(e.target.form, accountingContext(), e.target.name);
+      if (e.target.name === 'dueDate') e.target.dataset.edited = 'yes';
+      if (['date','termRef'].includes(e.target.name)) suggestDueDate(e.target.form, model.state.accountingSettings);
+    }
+    if (e.target.form?.elements.allocationScope &&
+        (e.target.closest('.asset-distribution') || ['allocationScope', 'category', 'amount'].includes(e.target.name))) {
+      const form = e.target.form;
+      if (!form.querySelector('button[type=submit]').disabled) form.querySelector('.form-error').textContent = '';
+      updateAssetForm(form);
+    }
+    if (e.target.form?.id === 'login-form' && ['username', 'password'].includes(e.target.name))
+      e.target.form.elements.accountType?.closest('.field').remove();
+    if (e.target.form?.expiredSubscription) expiredOffer(e.target.form);
+    if (e.target.name === 'code' && e.target.form?.id === 'reset-password-form') {
+      // Accept Arabic, Eastern Arabic and Devanagari digits without losing leading zeros.
+      e.target.value = e.target.value.replace(/[٠-٩۰-۹०-९]/g, (digit) => {
+        const offset = digit >= '०' ? '०' : digit >= '۰' ? '۰' : '٠';
+        return digit.charCodeAt(0) - offset.charCodeAt(0);
+      });
+    }
+    if (e.target.id === 'search') {
+      model.search = e.target.value;
+      document.getElementById('document-results').innerHTML = documentResults();
+    }
+    if (e.target.id === 'translation-search' && model.translationView) {
+      model.translationView.query = e.target.value;
+      updateTranslationResults();
+    }
+    if (e.target.closest('#event-form')?.dataset.type === 'daily') dailyPreview();
+  });
+  listen(root, 'submit', submit);
+}

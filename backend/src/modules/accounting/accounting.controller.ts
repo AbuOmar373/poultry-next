@@ -1,0 +1,43 @@
+import { Body, Controller, Post } from '@nestjs/common';
+import { Context, type FarmContext } from '../../common/context.js';
+import { FarmData, TranslatedInput } from '../../common/route.js';
+import {
+  ImportAccountingDto,
+  SaveBudgetDto,
+  ReconcilePaymentsDto,
+  AccountingSettingsDto,
+  VoidEventDto,
+} from './dto/accounting.dto.js';
+import { AccountingService } from './accounting.service.js';
+
+@Controller('api')
+@FarmData()
+export class AccountingController {
+  constructor(private readonly accounting: AccountingService) {}
+
+  @Post('accounting/import')
+  @TranslatedInput()
+  importRows(@Context() ctx: FarmContext, @Body() body: ImportAccountingDto) {
+    return this.accounting.importRows(ctx, body);
+  }
+
+  @Post('accounting/budget')
+  saveBudget(@Context() ctx: FarmContext, @Body() body: SaveBudgetDto) {
+    return this.accounting.saveBudget(ctx, body);
+  }
+
+  @Post('accounting/reconcile')
+  reconcilePayments(@Context() ctx: FarmContext, @Body() body: ReconcilePaymentsDto) {
+    return this.accounting.reconcilePayments(ctx, body);
+  }
+
+  @Post('accounting/settings')
+  saveSettings(@Context() ctx: FarmContext, @Body() body: AccountingSettingsDto) {
+    return this.accounting.saveSettings(ctx, body);
+  }
+
+  @Post('void')
+  voidEvent(@Context() ctx: FarmContext, @Body() body: VoidEventDto) {
+    return this.accounting.voidEvent(ctx, body);
+  }
+}

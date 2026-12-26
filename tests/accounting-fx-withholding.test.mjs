@@ -92,8 +92,13 @@ test('Remittance rejects wrong accounts or quotes, overpayment, incompatible pre
     quote('SELL',1,'4','USD','sell'),quote('FEB',2,'4'),invalid]),FarmError,JSON.stringify(invalid));
   const local = {...payment,fxAccount:'',cashAccount:'111',paymentRateRef:''};
   assert.throws(()=>report([...funds,purchase,local,tax]),FarmError);
-  assert.throws(()=>report([...funds,purchase,payment,
-    event('unlink_payment','UNDO',{transactionRef:'PAY',invoice:'BILL',note:'test'})]),FarmError);
+  const unlink = event('unlink_payment','UNDO',{transactionRef:'PAY',invoice:'BILL',note:'test'});
+  const detached = report([...base,unlink]);
+  assert.equal(detached.collections.advances[0].balance,37500);
+  assert.equal(detached.collections.withheld[0].paymentBalance,1000);
+  assert.equal(detached.balances.WH1,-3750);
+  assert.deepEqual(detached.fx.movements,report(base).fx.movements);
+  assert.throws(()=>report([...base,unlink,{...tax,transactionRef:'UNDO'}]),FarmError);
 });
 
 function screen(events,m) {
@@ -117,7 +122,13 @@ test('Supplier summary carries the original denomination across periods and sepa
   assert.match(credit({...ctx,view}),/25\.01.*3\.75.*21\.26/);
   assert.match(render(ctx),/acc-collections-remit_tax.*acc-collections-certificate/);
   assert.doesNotMatch(render({...screen(complete,4)}),/acc-collections-remit_tax/);
-  assert.doesNotMatch(render({...screen(base,1),view:'unreconcile-payment'}),/acc-collections-unlink_payment/);
+  assert.match(render({...screen(base,1),view:'unreconcile-payment'}),/acc-collections-unlink_payment/);
+  const unlink = event('unlink_payment','UNDO',{transactionRef:'PAY',invoice:'BILL',note:'test'},3);
+  const detached = screen([...second,unlink],3);
+  assert.doesNotMatch(render({...detached,view:'unreconcile-payment'}),/acc-collections-unlink_payment/);
+  assert.match(render(detached),/فُك الارتباط/);
+  open(detached,'acc-collections-certificate','PAY');
+  assert.match(detached.html,/فُك الارتباط/);
   assert.match(render({...screen([...funds,purchase,{...payment,withholdingRate:''}],1),view:'unreconcile-payment'}),
     /acc-collections-unlink_payment/);
   assert.ok(render(ctx,true)[0].includes('USD'));

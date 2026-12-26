@@ -11,23 +11,59 @@ const pages = [
   'audit', 'subscription', 'settings',
 ];
 
+async function preview(url, method = 'GET') {
+  const result = {};
+  await servePreview({ method, url, headers: { host: 'localhost:3001' } }, {
+    writeHead(status, headers) { Object.assign(result, { status, headers }); },
+    end(content) { result.body = content?.toString(); },
+  });
+  return result;
+}
+
 test('لكل صفحة عنوان مباشر مستقل في المزرعة والإدارة وخادم المعاينة', async () => {
   const routes = [...pages.map(pagePath), ...[...accountingViews].map(view => '/accounts/' + view),
     '/dashboard', '/login', ...adminPaths];
   assert.equal(new Set(routes).size, routes.length);
   for (const page of pages) assert.equal(farmPage(pagePath(page)), page);
   for (const url of [...routes, '/wrong', '/accounts/wrong', '/admin/wrong', '/farm-routes.js', '/admin-routes.js']) {
-    let status, body;
-    await servePreview({ method: 'GET', url, headers: { host: 'localhost:3001' } }, {
-      writeHead(code) { status = code; },
-      end(content) { body = content; },
-    });
+    const { status, body } = await preview(url);
     if (url.endsWith('wrong')) assert.equal(status, 404);
     else {
       assert.equal(status, 200, url);
       if (!url.endsWith('.js')) assert.ok(body.includes(adminPaths.includes(url) ? '/admin.js' : '/farm.js'), url);
     }
   }
+});
+
+test('تخدم المعاينة ملفات المزرعة والإدارة وكل ما تستورده من الأقسام والمكتبات المشتركة', async () => {
+  const scripts = new Set(['/farm.js', '/admin.js']);
+  for (const url of scripts) {
+    const { status, headers, body } = await preview(url);
+    assert.equal(status, 200, url);
+    assert.equal(headers['Content-Type'], 'text/javascript; charset=utf-8', url);
+    // Follow static imports, re-exports and lazy imports as the browser resolves them.
+    for (const [, specifier] of body.matchAll(/\b(?:from\s+|import\s*(?:\(\s*)?)['"]([^'"]+\.js)['"]/g)) {
+      assert.match(specifier, /^(?:\.{1,2})?\//, url);
+      scripts.add(new URL(specifier, 'http://localhost' + url).pathname);
+    }
+  }
+  for (const path of [
+    '/app/items/_components/items.js', '/app/items/_api/items.js',
+    '/app/units/_components/unit-import.js', '/app/accounts/_components/banking/statements.js',
+    '/public/search-text.js',
+  ]) assert.ok(scripts.has(path), path);
+  assert.deepEqual(await preview('/public/search-text.js?v=1'), await preview('/search-text.js'));
+});
+
+test('تحجب المعاينة ملفات الخادم وصفحات Next.js والمسارات خارج الملفات المسموحة', async () => {
+  for (const path of [
+    '/app/page.js', '/app/layout.js', '/app/items/page.js', '/app/language.js', '/app/farm-assets.js',
+    '/app/_components/FarmPage.js', '/app/api/route.js', '/app/items/_api/missing.js',
+    '/lib/server.mjs', '/backend/dist/main.js', '/package.json', '/public/.env.local',
+    '/app/items/_api/../../language.js', '/public/../farm.js', '/public/%2e%2e/farm.js',
+    '/app/%2e%2e%2fpublic/farm.js', '/app/items/_components/..\\page.js',
+  ]) assert.equal((await preview(path)).status, 404, path);
+  assert.equal((await preview('/app/items/_api/items.js', 'POST')).status, 405);
 });
 
 test('تستعيد الروابط السجل والتبويب وفترة التقرير ووضع التدريب', () => {

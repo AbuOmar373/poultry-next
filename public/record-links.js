@@ -84,7 +84,7 @@ function positionPreview(card, control, pointerX) {
 
 // Only the active field owns timers. A short exit delay lets the pointer
 // cross the gap between the control and the card without losing its link.
-function installPreviews(root, describe) {
+function installPreviews(root, describe, signal) {
   let control, value, card, keyboard, pending, leaving, expiry;
 
   function close() {
@@ -144,10 +144,10 @@ function installPreviews(root, describe) {
     if (event.pointerType === 'touch' || event.buttons || !event.target.matches(selector)) return;
     if (control === event.target) clearTimeout(leaving);
     else if (!event.target.matches(':focus')) start(event.target, event.clientX);
-  });
+  }, { signal });
   root.addEventListener('pointerout', (event) => {
     if (event.target === control) leave();
-  });
+  }, { signal });
   // After a field is blurred the document body can be the key target.
   // Escape must dismiss this card before a containing dialog.
   document.addEventListener('keydown', (event) => {
@@ -162,22 +162,26 @@ function installPreviews(root, describe) {
       event.stopPropagation();
       close();
     } else if (control && !card?.contains(event.target)) close();
-  }, true);
+  }, { capture: true, signal });
   const dismissOutside = (event) => {
     if (control && !card?.contains(event.target)) close();
   };
   for (const event of ['pointerdown', 'focusin', 'reset', 'scroll'])
-    document.addEventListener(event, dismissOutside, true);
+    document.addEventListener(event, dismissOutside, { capture: true, signal });
   for (const event of ['input', 'change'])
-    root.addEventListener(event, (event) => { if (event.target === control) close(); }, true);
-  for (const event of ['resize', 'blur', 'pagehide']) window.addEventListener(event, close);
+    root.addEventListener(event, (event) => { if (event.target === control) close(); }, { capture: true, signal });
+  for (const event of ['resize', 'blur', 'pagehide']) window.addEventListener(event, close, { signal });
+  signal.addEventListener('abort', close, { once: true });
   return () => {
     if (control && (!current() || (card && !card.isConnected))) close();
   };
 }
 
 export function installRecordLinks(root, resolve, preview) {
-  const syncPreview = preview && installPreviews(root, preview);
+  const lifetime = new AbortController();
+  const { signal } = lifetime;
+  const added = new WeakSet();
+  const syncPreview = preview && installPreviews(root, preview, signal);
   function clearSelection(control) {
     if (!control.isConnected || !editable(control) || !resolve(control)) return;
     // Some lists have a meaningful empty option (all records, stock unit).
@@ -196,6 +200,7 @@ export function installRecordLinks(root, resolve, preview) {
     const wrapped = parent.matches('.choice-entry, .record-field');
     if (!target && !wrapped) return;
     const field = wrapped ? parent : container(control);
+    if (!wrapped) added.add(field);
     let clear = field.querySelector(':scope > .record-clear');
     if (target && editable(control)) {
       if (!clear) {
@@ -204,7 +209,8 @@ export function installRecordLinks(root, resolve, preview) {
         clear.className = 'record-clear';
         clear.dataset.recordClear = control.id || control.name;
         clear.textContent = '×';
-        clear.addEventListener('click', () => clearSelection(control));
+        clear.addEventListener('click', () => clearSelection(control), { signal });
+        added.add(clear);
         field.append(clear);
       }
       const label = clearLabels[document.documentElement.lang] || clearLabels.ar;
@@ -235,7 +241,8 @@ export function installRecordLinks(root, resolve, preview) {
         if (!current || !current.href) event.preventDefault();
         if (current?.href) arrow.setAttribute('href', current.href);
         else current?.open();
-      });
+      }, { signal });
+      added.add(arrow);
       // Preserve the arrow as the first tab stop after the field.
       field.insertBefore(arrow, clear ?? null);
     }
@@ -245,6 +252,7 @@ export function installRecordLinks(root, resolve, preview) {
   }
 
   function sync() {
+    if (signal.aborted) return;
     syncPreview?.();
     for (const control of root.querySelectorAll(selector)) update(control);
   }
@@ -255,6 +263,17 @@ export function installRecordLinks(root, resolve, preview) {
   });
   observer.observe(root, { childList: true, subtree: true, attributeFilter: ['list', 'readonly', 'disabled', 'hidden', 'open'] });
   for (const event of ['input', 'change', 'reset'])
-    root.addEventListener(event, () => queueMicrotask(sync));
+    root.addEventListener(event, () => queueMicrotask(sync), { signal });
   sync();
+  return () => {
+    if (signal.aborted) return;
+    observer.disconnect();
+    lifetime.abort();
+    for (const button of root.querySelectorAll('.record-link, .record-clear')) {
+      if (added.has(button)) button.remove();
+    }
+    for (const field of root.querySelectorAll('.record-field')) {
+      if (added.has(field)) field.replaceWith(...field.childNodes);
+    }
+  };
 }

@@ -6,6 +6,12 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import test from 'node:test';
+import legacyRoutes from './fixtures/nest-routes.json' with { type: 'json' };
+import eventRoutes from './fixtures/event-routes.json' with { type: 'json' };
+
+const masters = ['items', 'item-groups', 'locations', 'barns', 'accounts', 'units', 'unit-categories', 'unit-conversions'];
+const directRoutes = [...masters, ...Object.values(eventRoutes)].map(path => 'POST ' + path);
+const expectedRoutes = [...legacyRoutes, ...directRoutes];
 
 async function launch(t) {
   const dir = await mkdtemp(join(tmpdir(), 'poultry-nest-'));
@@ -90,6 +96,23 @@ test('جلسات المالك والمدير وإشعارات التجديد ع�
   await api('state?tenant=other', owner.cookie, undefined, 401);
   assert.equal((await api('state?mode=live', owner.cookie)).data.mode, 'live');
 
+  await t.test('استلام قطيع عبر المسار الجديد وإعادة نفس الطلب عبر مسار الحركات', async () => {
+    const { data: { start: date } } = await api('state', owner.cookie);
+    const flock = { date, ref: 'CH-1', barn: 'H01', code: 'F01', count: '100', price: '2', party: 'المورد' };
+    const first = await api('flocks', owner.cookie, flock, 201);
+    assert.deepEqual(first.data, { ref: flock.ref, alreadySaved: false });
+    const retry = await api('event', owner.cookie, { event: { type: 'flock', ...flock } }, 201);
+    assert.equal(retry.data.alreadySaved, true);
+    await api('flocks', owner.cookie, { ...flock, type: 'capital', ref: 'X' }, 400);
+    await api('flocks', owner.cookie, { ...flock, code: 'F02', ref: 'CH-2' }, 400);
+    await api('flocks', owner.cookie, { ...flock, tenant: 'other' }, 401);
+    const { data } = await api('state', owner.cookie);
+    assert.equal(data.flocks.length, 1);
+    assert.equal(data.flocks[0].count, 100);
+    assert.equal(data.flocks[0].rear, 20000);
+    assert.equal(data.events.filter(row => row.type === 'flock').length, 1);
+  });
+
   const controller = new AbortController();
   const stream = await fetch(origin + '/api/admin/renewal-events', {
     headers: { Cookie: admin.cookie, Accept: 'text/event-stream' },
@@ -135,8 +158,6 @@ test('جلسات المالك والمدير وإشعارات التجديد ع�
   assert.equal((await api('admin/session', admin.cookie)).data.admin.username, 'platform');
 
   await t.test('تستجيب جميع المسارات عبر HTTP وترفض العمليات المحمية بلا جلسة', async () => {
-    const { farmActions } = await import('../lib/server.mjs');
-    const { platformActions } = await import('../lib/admin-api.mjs');
     const publicForms = new Set([
       'login',
       'setup',
@@ -147,29 +168,25 @@ test('جلسات المالك والمدير وإشعارات التجديد ع�
       'admin/login',
       'admin/setup',
     ]);
-    for (const [prefix, operations] of [
-      ['', farmActions],
-      ['admin/', platformActions],
-    ]) {
-      for (const key of Object.keys(operations)) {
-        const [method, path] = key.split(' ');
-        const endpoint = prefix + path;
-        const response = await fetch(origin + '/api/' + endpoint, {
-          method,
-          headers: { Origin: origin, 'Content-Type': 'application/json' },
-          body: method === 'POST' ? '{}' : undefined,
-          signal: t.signal,
-        });
-        assert.match(response.headers.get('content-type'), /application\/json/, key);
-        const payload = await response.json();
-        if (path === 'session' || path === 'logout') {
-          assert.equal(response.status, 200, endpoint);
-          if (path === 'session') assert.equal(payload[prefix ? 'admin' : 'user'], null);
-        } else {
-          const expected = publicForms.has(endpoint) ? [400, 403, 409] : [401];
-          assert(expected.includes(response.status), endpoint + ' ' + response.status);
-          assert.equal(typeof payload.error, 'string', endpoint);
-        }
+    for (const key of expectedRoutes) {
+      const [method, endpoint] = key.split(' ');
+      const prefix = endpoint.startsWith('admin/');
+      const path = prefix ? endpoint.slice(6) : endpoint;
+      const response = await fetch(origin + '/api/' + endpoint, {
+        method,
+        headers: { Origin: origin, 'Content-Type': 'application/json' },
+        body: method === 'POST' ? '{}' : undefined,
+        signal: t.signal,
+      });
+      assert.match(response.headers.get('content-type'), /application\/json/, key);
+      const payload = await response.json();
+      if (path === 'session' || path === 'logout') {
+        assert.equal(response.status, 200, endpoint);
+        if (path === 'session') assert.equal(payload[prefix ? 'admin' : 'user'], null);
+      } else {
+        const expected = publicForms.has(endpoint) ? [400, 403, 409] : [401];
+        assert(expected.includes(response.status), endpoint + ' ' + response.status);
+        assert.equal(typeof payload.error, 'string', endpoint);
       }
     }
   });
@@ -178,37 +195,48 @@ test('جلسات المالك والمدير وإشعارات التجديد ع�
 test('تصل كل عملية إلى متحكم NestJS واحد بالمسار ونطاق الجلسة الصحيحين', async () => {
   const { AppModule } = await import('../backend/dist/app.module.js');
   const { RequestMethod } = await import('@nestjs/common');
-  const { METHOD_METADATA, PATH_METADATA, MODULE_METADATA } = await import('@nestjs/common/constants.js');
-  const { farmActions } = await import('../lib/server.mjs');
-  const { platformActions } = await import('../lib/admin-api.mjs');
+  const { METHOD_METADATA, PATH_METADATA, MODULE_METADATA, PARAMTYPES_METADATA } =
+    await import('@nestjs/common/constants.js');
+  const { routeFor } = await import('../backend/dist/common/route.js');
+  const { resolveRoute } = await import('../backend/dist/common/in-process.js');
+  const seen = new Set();
   const routes = new Map();
-  for (const Controller of Reflect.getMetadata(MODULE_METADATA.CONTROLLERS, AppModule)) {
-    const prefix = Reflect.getMetadata(PATH_METADATA, Controller);
-    const service = {
-      farm: (_req, _res, action) => ({ prefix: 'api', action }),
-      platform: (_req, _res, action) => ({ prefix: 'api/admin', action }),
-    };
-    const controller = new Controller(service);
-    for (const name of Object.getOwnPropertyNames(Controller.prototype)) {
-      const method = Reflect.getMetadata(METHOD_METADATA, controller[name]);
-      if (method === undefined) continue;
-      const path = Reflect.getMetadata(PATH_METADATA, controller[name]);
-      const key = RequestMethod[method] + ' ' + path;
-      const selection = controller[name]();
-      assert.equal(selection.prefix, prefix);
-      assert.equal(typeof selection.action, 'function');
-      assert.equal(routes.has(prefix + '/' + key), false);
-      routes.set(prefix + '/' + key, selection.action);
+  function collect(module) {
+    if (seen.has(module)) return;
+    seen.add(module);
+    for (const child of Reflect.getMetadata(MODULE_METADATA.IMPORTS, module) ?? []) {
+      if (typeof child === 'function') collect(child);
+    }
+    for (const Controller of Reflect.getMetadata(MODULE_METADATA.CONTROLLERS, module) ?? []) {
+      const prefix = Reflect.getMetadata(PATH_METADATA, Controller);
+      assert.ok(['api', 'api/admin'].includes(prefix));
+      const [service] = Reflect.getMetadata(PARAMTYPES_METADATA, Controller);
+      assert.equal(service.name, Controller.name.replace(/Controller$/, 'Service'));
+      assert.ok(Reflect.getMetadata(MODULE_METADATA.PROVIDERS, module).includes(service));
+      for (const name of Object.getOwnPropertyNames(Controller.prototype)) {
+        const handler = Controller.prototype[name];
+        const method = Reflect.getMetadata(METHOD_METADATA, handler);
+        if (method === undefined) continue;
+        const path = Reflect.getMetadata(PATH_METADATA, handler);
+        const key = RequestMethod[method] + ' ' + (prefix === 'api/admin' ? 'admin/' : '') + path;
+        assert.ok(!routes.has(key), key);
+        if (method === RequestMethod.POST && path !== 'logout') {
+          const [, body] = Reflect.getMetadata(PARAMTYPES_METADATA, Controller.prototype, name);
+          assert.match(body.name, /Dto$/, key);
+        }
+        const route = routeFor(Controller, handler);
+        assert.equal(route.platform, prefix === 'api/admin');
+        assert.equal(route.key, RequestMethod[method] + ' ' + path);
+        if (directRoutes.includes(key)) assert.ok(route.dataset && route.translatedInput && !route.anonymous, key);
+        routes.set(key, route);
+      }
     }
   }
-  for (const [prefix, actions] of [
-    ['api', farmActions],
-    ['api/admin', platformActions],
-  ]) {
-    for (const [key, action] of Object.entries(actions)) {
-      assert.equal(routes.get(prefix + '/' + key), action, key);
-      routes.delete(prefix + '/' + key);
-    }
+  collect(AppModule);
+  assert.deepEqual([...routes.keys()].sort(), [...expectedRoutes].sort());
+  for (const route of routes.values()) {
+    const { run, ...resolved } = await resolveRoute(route.platform, route.key);
+    assert.deepEqual(resolved, route);
+    assert.equal(typeof run, 'function');
   }
-  assert.equal(routes.size, 0);
 });

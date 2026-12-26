@@ -111,21 +111,108 @@ export function walletTransfer({units, book, cost}, change, equivalent) {
 }
 
 
+const denomination = row => row.foreign?.currency ?? 'SAR';
+const outstanding = row => row.foreign?.balance ?? row.balance;
+const positiveInteger = n => Number.isSafeInteger(n) && n > 0;
+
 // Release the carrying amounts from both ledgers independently. A final
 // allocation takes the exact remainder, even after several partial payments.
-export function advanceAllocation(advance, bill, amount) {
-  if (!Number.isSafeInteger(amount) || amount <= 0) return null;
-  const portion = row => {
-    const remaining = row.foreign?.balance ?? row.balance;
-    if (amount > remaining) return null;
-    const value = Number(round(BigInt(row.balance) * BigInt(amount), BigInt(remaining)));
-    return value > 0 && (amount === remaining || value < row.balance) ? value : null;
-  };
-  const value = portion(advance);
+function carryingPortion(row,amount) {
+  const remaining = outstanding(row);
+  if (!positiveInteger(amount) || !positiveInteger(remaining) || !positiveInteger(row.balance) || amount > remaining)
+    return null;
+  const value = Number(round(BigInt(row.balance) * BigInt(amount), BigInt(remaining)));
+  return value > 0 && (amount === remaining || value < row.balance) ? value : null;
+}
+
+function release(advance,bill,amount,invoiceAmount) {
+  const value = carryingPortion(advance,amount);
   if (!value) return null;
   if (!bill) return { value };
-  if (advance.side !== bill.side || advance.foreign?.currency !== bill.foreign?.currency ||
-      advance.foreign?.precision !== bill.foreign?.precision) return null;
-  const applied = portion(bill);
+  const applied = carryingPortion(bill,invoiceAmount);
   return applied ? { value, applied, realized:advance.side === 'ar' ? value - applied : applied - value } : null;
+}
+
+export function advanceAllocation(advance, bill, amount) {
+  if (bill && (advance.side !== bill.side || advance.foreign?.currency !== bill.foreign?.currency ||
+      advance.foreign?.precision !== bill.foreign?.precision)) return null;
+  return release(advance,bill,amount,amount);
+}
+
+// For a reviewed transaction validate its exact reference. For a suggestion
+// prefer the latest dated quote, then the side-specific price over market.
+export function advanceRate(rates,currency,side,date,ref) {
+  if (!['ar','ap'].includes(side) || !date) return null;
+  if (currency === 'SAR') return ref ? null : {currency,fxRate:'1'};
+  const purpose = side === 'ar' ? 'sell' : 'buy';
+  let best = null;
+  for (const rate of rates?.values() ?? []) {
+    if (rate?.currency !== currency || !rate.ref || (ref && rate.ref !== ref) || !rate.date || rate.date > date ||
+        (rate.purpose !== 'market' && rate.purpose !== purpose) || !minorUnits(rate.fxRate,6)) continue;
+    if (!best || rate.date > best.date || (rate.date === best.date && rate.purpose === purpose)) best = rate;
+  }
+  return best;
+}
+
+// Convert once between the two minor units. When one invoice unit can be
+// bought with several advance units, cap the last installment at its nearest
+// inverse price. Never consume excess advance simply because it rounds away.
+function advanceConversion(advance,bill,rates,date,refs) {
+  if (!bill || advance.side !== bill.side || advance.date > date || bill.date > date ||
+      ![advance,bill].every(row=>positiveInteger(outstanding(row)) && positiveInteger(row.balance))) return null;
+  const available = outstanding(advance), due = outstanding(bill);
+  if (denomination(advance) === denomination(bill)) {
+    if (refs.paymentRateRef || refs.settlementRateRef || advance.foreign?.precision !== bill.foreign?.precision)
+      return null;
+    return {limit:Math.min(available,due),numerator:1n,denominator:1n,refs:{}};
+  }
+  const from = advanceRate(rates,denomination(advance),advance.side,date,refs.paymentRateRef);
+  const to = advanceRate(rates,denomination(bill),bill.side,date,refs.settlementRateRef);
+  const fp = advance.foreign?.precision ?? 2, tp = bill.foreign?.precision ?? 2;
+  if (!from || !to || ![fp,tp].every(n=>Number.isInteger(n) && n>=0 && n<=3)) return null;
+  const numerator = BigInt(minorUnits(from.fxRate,6)) * 10n ** BigInt(tp);
+  const denominator = BigInt(minorUnits(to.fxRate,6)) * 10n ** BigInt(fp);
+  let cap = round(BigInt(due)*denominator,numerator);
+  if (round(cap*numerator,denominator) > BigInt(due)) cap--;
+  const limit = cap < BigInt(available) ? Number(cap) : available;
+  return {limit,numerator,denominator,refs:{
+    ...(from.ref && {paymentRateRef:from.ref}), ...(to.ref && {settlementRateRef:to.ref}),
+  }};
+}
+
+function convertAdvance(advance,bill,amount,conversion) {
+  if (!conversion || !positiveInteger(amount) || amount > conversion.limit) return null;
+  const {numerator,denominator,refs} = conversion;
+  const invoiceAmount = Number(round(BigInt(amount)*numerator,denominator));
+  const price = release(advance,bill,amount,invoiceAmount);
+  return price && {...price,invoiceAmount,...refs};
+}
+
+export function crossAdvanceAllocation(advance,bill,amount,rates,date,refs={}) {
+  return convertAdvance(advance,bill,amount,advanceConversion(advance,bill,rates,date,refs));
+}
+
+// With sub-halalas a rounded share can use the entire book value before
+// consuming the original amount. Keep at least one halala for the remainder.
+function safePartial(row,amount) {
+  const units = BigInt(outstanding(row));
+  if (amount === units) return amount;
+  const last = units - 1n - units / (2n * BigInt(row.balance));
+  return amount < last ? amount : last;
+}
+
+export function maxAdvanceAllocation(advance,bill,rates,date,refs={}) {
+  const conversion = advanceConversion(advance,bill,rates,date,refs);
+  if (!conversion?.limit) return null;
+  const {limit,numerator,denominator} = conversion;
+  let max = safePartial(advance,BigInt(limit));
+  const invoice = round(max*numerator,denominator);
+  const partial = safePartial(bill,invoice);
+  if (partial < invoice) {
+    // Largest source amount whose rounded target is at most 'partial'.
+    max = safePartial(advance,((partial+1n)*denominator - denominator/2n - 1n)/numerator);
+  }
+  const amount = Number(max);
+  const price = convertAdvance(advance,bill,amount,conversion);
+  return price && {amount,...price};
 }

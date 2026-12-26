@@ -1,0 +1,28 @@
+import * as fx from './banking/foreign-currency.js';
+import * as shares from './ledger/shares.js';
+import * as accruals from './ledger/accruals.js';
+import * as collections from './parties/collections.js';
+import * as setup from './ledger/templates.js';
+import * as banking from './banking/instruments.js';
+import * as performance from './reports/performance.js';
+import * as consolidation from './reports/consolidation.js';
+import * as imports from './ledger/imports.js';
+import * as audit from './reports/audit.js';
+import * as credit from './parties/credit.js';
+import * as feed from './banking/feed.js';
+import * as tax from './invoices/e-invoicing.js';
+import * as lines from './invoices/lines.js';
+
+const extensions = { lines, tax, feed, fx, collections, credit, audit, setup, performance, accruals, shares, banking, consolidation, import: imports };
+const pages = new Map();
+for (const extension of Object.values(extensions)) {
+  for (const view of Object.keys(extension.menu(key => key)[2])) pages.set(view, extension);
+}
+
+export { extensionMenus } from './extension-menus.js';
+export const extensionTypes = tr => Object.assign({}, ...Object.values(extensions).map(ext => ext.types?.(tr)));
+export const extensionPage = view => pages.get(view);
+export function extensionFor(action) {
+  const name = action.split('-')[1];
+  return Object.hasOwn(extensions, name) ? extensions[name] : undefined;
+}

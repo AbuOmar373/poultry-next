@@ -134,7 +134,14 @@ test('Supplier withholding settles the gross bill, pays the net amount and remit
   assert.equal(paid.balances.WH1, 0);
   assert.equal(paid.report.cash, 0);
   assert.throws(() => report([...list, { ...remit, amount: '5.26' }]), FarmError);
-  assert.throws(() => report([...list, { ...unlink, invoice: 'AP', transactionRef: 'P' }]), FarmError);
+  const detached = { ...unlink, invoice: 'AP', transactionRef: 'P' };
+  const pending = report([...list, detached]);
+  assert.equal(pending.invoices[0].balance, 10000);
+  assert.equal(pending.collections.advances[0].balance, 10000);
+  assert.equal(pending.balances.WH1, -525);
+  assert.equal(pending.report.cash, 525);
+  assert.deepEqual(report([...list, detached, remit]).balances, report([...list, remit, detached]).balances);
+  assert.throws(() => report([...list, detached, { ...detached, ref: 'U2' }]), FarmError);
   assert.throws(() => report([opening, { ...ap, direction: 'wages' }, ...defs, payment]), FarmError);
   assert.throws(() => report([opening, ap, ...defs, { ...payment, withholdingRate: '5' }]), FarmError);
   assert.throws(() => normalizeEvent({ ...payment, withholdingRate: '100' }), FarmError);

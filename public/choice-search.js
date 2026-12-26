@@ -78,6 +78,8 @@ function selectOption(control, source, option) {
 }
 
 export function installChoiceSearch(root, { details, jumpRows, navigate, icon, creation, recordSearch } = {}) {
+  const lifetime = new AbortController();
+  const { signal } = lifetime;
   let active;
   const supported = (el) => el instanceof HTMLSelectElement && !el.multiple && el.size <= 1 && !el.matches(':disabled');
   const editable = (el) => el instanceof HTMLInputElement && el.list && !el.readOnly && !el.matches(':disabled');
@@ -89,7 +91,7 @@ export function installChoiceSearch(root, { details, jumpRows, navigate, icon, c
   function openRecords(control, query) {
     const list = control.list;
     openAdvancedSearch({
-      root, control, query, title: fieldName(control), creation, schemaFor: recordSearch,
+      root, control, query, title: fieldName(control), creation, schemaFor: recordSearch, signal,
       readOptions: () => optionsFor(control, undefined, list),
       select: (option) => selectOption(control, list || control, option),
     });
@@ -331,7 +333,7 @@ export function installChoiceSearch(root, { details, jumpRows, navigate, icon, c
     if (e.button !== 0 || !supported(e.target)) return;
     e.preventDefault();
     open(e.target, e.target);
-  });
+  }, { signal });
   root.addEventListener('click', (e) => {
     if (supported(e.target)) {
       e.preventDefault();
@@ -344,7 +346,7 @@ export function installChoiceSearch(root, { details, jumpRows, navigate, icon, c
       const input = trigger.closest('.choice-entry')?.querySelector('input');
       if (editable(input)) open(input, input);
     }
-  });
+  }, { signal });
   document.addEventListener('keydown', (e) => {
     if (e.defaultPrevented || e.isComposing || active) return;
     if (jumpRows && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && !document.querySelector('dialog[open]')) {
@@ -367,5 +369,11 @@ export function installChoiceSearch(root, { details, jumpRows, navigate, icon, c
       e.preventDefault();
       open(e.target, e.target, typed);
     }
-  });
+  }, { signal });
+
+  return () => {
+    lifetime.abort();
+    // Unmounting with a partial datalist query must not submit an edit.
+    active?.close(false, true);
+  };
 }

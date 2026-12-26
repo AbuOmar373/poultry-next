@@ -77,7 +77,7 @@ test('الفوترة والإشعارات والجدولة البنكية وال
     await action('feed-sync').and(page.locator('[data-value="111"]')).click();
     assert.equal((await submit('bank-sync')).count,1);
     await action('feed-match').waitFor();
-    await page.locator('.acc-crumbs a').click();
+    await page.locator('.acc-crumbs a').first().click();
     await page.locator('.acc-pending a[href^="/accounts/bank-feed"]').click();
     await action('feed-match').click();
     await page.locator('#dialog [name=transactionRef]').selectOption('TEST-RECEIPT');
@@ -94,16 +94,16 @@ test('الفوترة والإشعارات والجدولة البنكية وال
     await action('tax-sign').click();
     assert.equal((await submit('tax-sign',true)).status,'ready');
     await action('tax-send').waitFor();
-    await page.locator('.acc-crumbs a').click();
+    await page.locator('.acc-crumbs a').first().click();
     assert.equal(await page.locator('.acc-pending a').count(),1);
     await page.locator('.acc-pending a[href^="/accounts/zatca-archive"]').click();
     await action('tax-send').click();
     assert.equal((await submit('tax-send',true)).status,'reported');
     await page.locator('.accounting').getByText('تم الإبلاغ',{exact:true}).waitFor();
     assert.equal(await action('tax-send').count(),0);
-    await page.locator('.acc-crumbs a').click();
+    await page.locator('.acc-crumbs a').first().click();
     assert.equal(await page.locator('.acc-pending').count(),0);
-    await page.locator('.acc-group a[href^="/accounts/sales-invoices"]').click();
+    await page.locator('.acc-figure[href^="/accounts/sales-invoices"]').click();
     await action('invoice').click();
     await page.locator('#dialog [data-action=acc-tax-view]').click();
     const copy = page.locator('#dialog .acc-tax-copy');
@@ -317,7 +317,7 @@ test('الفوترة والإشعارات والجدولة البنكية وال
     await set({ref:'USD-BACK',paymentRateRef:'USD-R',amount:'1'});
     assert.match(await page.locator('[data-advance-preview]').innerText(),/3\.75/);
     await submit('event');
-    await page.locator('.acc-crumbs a').click();
+    await page.locator('.acc-crumbs a').first().click();
     await page.locator('.acc-pending a[href^="/accounts/process-payment-reconciliation"]').click();
     await action('collections-batch').click();
     const boxes = page.locator('#acc-collections-batch [data-match]');
@@ -335,6 +335,44 @@ test('الفوترة والإشعارات والجدولة البنكية وال
     assert.equal(reconciled.invoices.find(i=>i.ref==='MULTI-S').foreign.balance,
       imported.invoices.find(i=>i.ref==='MULTI-S').foreign.balance-300);
     assert.equal(reconciled.bankFeed.schedules[0].enabled,false);
+    // The payment remains a cleared cheque, including its separately remitted withholding.
+    await jump('unreconcile-payment');
+    await button('acc-collections-unlink_payment','MULTI-P-EUR').click();
+    await set({ref:'UNLINK-CHEQUE',note:'تغيير تخصيص السند'});
+    await submit('event');
+    const stateNow = async () => (await page.request.get(origin+'/api/state?mode=demo')).json();
+    const unlinked = await stateNow();
+    assert.deepEqual(unlinked.fx.movements,reconciled.fx.movements);
+    assert.equal(unlinked.banking.cheques[0].clearance.ref,reconciled.banking.cheques[0].clearance.ref);
+    assert.equal(unlinked.collections.withheld[0].balance,0);
+    assert.equal(unlinked.collections.advances.find(a=>a.ref==='UNLINK-CHEQUE').foreign.balance,600);
+    await jump('payment-reconciliation');
+    await action('collections-advance').click();
+    await set({ref:'EUR-ADVANCE',partyRef:'MULTI-S',fxAccount:'EUR-W',paymentRateRef:'EUR-R',amount:'5'});
+    await submit('event');
+    await button('acc-collections-allocate_advance','EUR-ADVANCE').click();
+    await set({ref:'EUR-APPLY',invoice:'MULTI-S',amount:'2.5'});
+    assert.equal(await page.locator('#dialog [name=invoiceAmount]').inputValue(),'3.00');
+    await submit('event');
+    const matched = await stateNow();
+    const cross = matched.collections.allocations.find(a=>a.ref==='EUR-APPLY');
+    assert.deepEqual([cross.advanceAmount,cross.invoiceAmount,cross.paymentRateRef,cross.settlementRateRef],
+      [250,300,'EUR-R','USD-R']);
+    await jump('process-payment-reconciliation');
+    await action('collections-batch').click();
+    await page.locator('#dialog tr').filter({hasText:'EUR-ADVANCE'}).locator('[data-match]').check();
+    assert.equal((await submit('reconcile')).count,1);
+    const batched = await stateNow();
+    assert.equal(batched.collections.advances.find(a=>a.ref==='EUR-ADVANCE').foreign.balance,0);
+    assert.deepEqual(batched.fx.movements,matched.fx.movements);
+    await jump('unreconcile-payment');
+    await button('acc-collections-unlink_payment','EUR-APPLY').click();
+    await set({ref:'UNDO-CROSS',note:'إعادة توزيع'});
+    await submit('event');
+    const undo = await stateNow();
+    assert.equal(undo.collections.advances.find(a=>a.ref==='EUR-ADVANCE').foreign.balance,250);
+    assert.equal(undo.invoices.find(i=>i.ref==='MULTI-S').foreign.balance,
+      matched.invoices.find(i=>i.ref==='MULTI-S').foreign.balance);
     assert.deepEqual(errors,[]);
   } finally {
     await browser?.close();

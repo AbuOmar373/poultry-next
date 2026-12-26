@@ -146,5 +146,32 @@ test('Batched advances validate the proposed currency and precision under lock, 
   await submit(unlink);
   await submit({...unlink,ref:'U2'},400);
   assert.equal((await state()).collections.advances.find(a=>a.ref==='AKWD').foreign.balance,1234);
+  // Return the KWD deposit to its bill, then fund a new KWD invoice in JPY.
+  await submit(allocate('REUSE','AKWD','SKWD','1.234'));
+  const goods = {...stock,item:'F01',invoiceRateRef:'KWD1',price:'1.200'};
+  await submit(event('purchase','PK2',goods));
+  await submit(event('sale','SK2',{...goods,product:'item'}));
+  await submit({...customer,ref:'AY2',amount:'500',fxAccount:'JPY',paymentRateRef:'JPY1'});
+  const original = await state();
+  const cross = {...proposedMatches(original)[0],ref:'CROSS'};
+  assert.deepEqual([cross.currency,cross.amount,cross.invoiceCurrency,cross.invoiceAmount],['JPY',500,'KWD',1200]);
+  for (const altered of [{invoiceAmount:1199},{invoicePrecision:2},{paymentRateRef:'KWD1'},
+    {settlementRateRef:undefined},{invoiceCurrency:'USD'}]) await post([{...cross,...altered}],400);
+  await submit({...allocate('INVALID','AY2','SK2','500'),paymentRateRef:'JPY1',settlementRateRef:'KWD1',
+    invoiceAmount:'1.201'},400);
+  assert.deepEqual((await state()).balances,original.balances);
+  await post([cross],201);
+  const result = await state();
+  assert.equal(result.invoices.find(i=>i.ref==='SK2').balance,0);
+  const posted = result.events.find(e=>e.ref==='CROSS');
+  assert.equal(posted.invoiceAmount,'1.200');
+  assert.equal(posted.postedAllocation.advanceAmount,500);
+  assert.equal(posted.postedAllocation.invoiceAmount,1200);
+  await post([cross],400);
+  await submit(detach('REVERSE','CROSS','SK2',1));
+  const reversed = await state();
+  assert.deepEqual(reversed.balances,original.balances);
+  assert.deepEqual(reversed.fx.movements,original.fx.movements);
+  assert.equal(reversed.collections.advances.find(a=>a.ref==='AY2').foreign.balance,500);
   assert.equal((await api('state?mode=live')).collections.advances.length,0);
 });

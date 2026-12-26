@@ -127,7 +127,7 @@ test('Foreign AP withholding and cheque face value use the converted cash amount
   assert.ok(ledger.report.payables === 0);
 });
 
-test('Missing, future, wrong-side quotes, overpayment and SAR reclassification are rejected', () => {
+test('Missing, future or wrong-side quotes and overpayment are rejected, including SAR allocations without a quote', () => {
   const advance = event('advance','ADV',{cashAccount:'111',direction:'ar',party:sale.party,amount:'100'});
   for (const events of [
     [account,rate,{...purchase,invoiceRateRef:'missing'}],
@@ -144,7 +144,13 @@ test('Missing, future, wrong-side quotes, overpayment and SAR reclassification a
     [...base,advance,event('allocate_advance','MATCH',{invoice:'SELL',transactionRef:'ADV',amount:'20'})],
     [account,rate,{...purchase,invoiceRateRef:''},{...sale,invoiceRateRef:''},{...receipt,settlementRateRef:'JAN'}],
   ]) assert.throws(()=>report(events),FarmError);
-  assert.deepEqual(proposedMatches(report([...base,advance])),[]);
+  const [proposal] = proposedMatches(report([...base,advance]));
+  assert.deepEqual([proposal.currency,proposal.amount,proposal.invoiceCurrency,proposal.invoiceAmount,proposal.settlementRateRef],
+    ['SAR',10000,'USD',2500,'FEB']);
+  const matched = report([...base,advance,event('allocate_advance','MATCH',{date:feb,invoice:'SELL',
+    transactionRef:'ADV',amount:'100',settlementRateRef:proposal.settlementRateRef,invoiceAmount:'25'})]);
+  assert.equal(matched.collections.advances[0].balance,0);
+  assert.equal(matched.invoices.find(i=>i.ref==='SELL').foreign.paid,2500);
   const reopened = report([...base,receipt,event('unlink_payment','UNLINK',{
     date:feb,invoice:'SELL',transactionRef:receipt.ref,note:'correction'})]);
   assert.equal(reopened.collections.advances[0].foreign.balance,4000);

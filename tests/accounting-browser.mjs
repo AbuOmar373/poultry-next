@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { accountingViews } from '../public/accounting-menu.js';
+import { reportViews } from '../public/accounting-menu.js';
 
 // The browser integration test supplies its newly registered owner and isolated
 // server. Leave its live books untouched and return to the original workspace.
@@ -33,8 +33,18 @@ export async function checkAccounting(owner, origin) {
   }
 
   await owner.goto(origin + '/accounts?mode=demo', { waitUntil: 'domcontentloaded' });
+  const professional = owner.locator('.acc-professional-link');
+  await professional.waitFor();
+  assert.equal(await owner.locator('.acc-groups, #acc-search, [data-action=acc-journal]').count(),0);
+  await action('event','sale').click();
+  assert.equal(await owner.locator('#event-form .acc-options').evaluate(el=>el.open),false);
+  await owner.locator('#event-form .acc-options summary').click();
+  assert(await field('dueDate').isVisible());
+  await owner.locator('#dialog .dialog-head [data-action=close-dialog]').click();
+  await professional.click();
   await view('bank-accounts').waitFor();
-  assert.equal(await owner.locator('.acc-group a').count(), accountingViews.size);
+  assert.equal(new URL(owner.url()).pathname,'/accounts/professional');
+  assert.equal(await owner.locator('.acc-group a').count(), reportViews.size);
   const directory = owner.locator('#acc-search');
   await directory.fill('قَوالب القيود');
   assert.equal(await owner.locator('[data-acc-count]').innerText(), '1');
@@ -43,7 +53,7 @@ export async function checkAccounting(owner, origin) {
   await directory.fill('no-matching-accounting-screen');
   assert.equal(await owner.locator('.acc-group:visible').count(), 0);
   await directory.clear();
-  assert.equal(await owner.locator('.acc-group a:visible').count(), accountingViews.size);
+  assert.equal(await owner.locator('.acc-group a:visible').count(), reportViews.size);
   await view('bank-accounts').click();
   await action('acc-account', 'cash').click();
   await submit({ code: '1108', name: 'بنك التدريب' }, 'master');
@@ -317,7 +327,8 @@ export async function checkAccounting(owner, origin) {
   assert.equal(await action('acc-tax-sign').count(),0);
 
   await owner.setViewportSize({ width: 390, height: 844 });
-  await owner.locator('.acc-crumbs a').click();
+  await owner.locator('.acc-crumbs a[href^="/accounts/professional"]').click();
+  await view('sales-invoices').waitFor();
   assert(await owner.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
     'Accounting overview overflows on mobile');
   await view('sales-invoices').click();
@@ -334,7 +345,7 @@ export async function checkAccounting(owner, origin) {
       invalid: /NaN|undefined|Infinity/.test(detail.innerText),
       overflow: document.documentElement.scrollWidth > innerWidth,
     };
-  }), [...accountingViews]);
+  }), [...reportViews]);
   for (const route of routes) {
     assert.equal(route.path, '/accounts/' + route.name);
     assert.equal(route.mode, 'demo');
@@ -343,7 +354,7 @@ export async function checkAccounting(owner, origin) {
   }
   await owner.setViewportSize(desktop);
   await owner.goto(origin + '/accounts', { waitUntil: 'domcontentloaded' });
-  await view('payments').waitFor();
+  await owner.locator('.acc-figure[href^="/accounts/payments"]').waitFor();
   assert.equal(await owner.locator('#mode').inputValue(), 'live');
   assert.doesNotMatch(await owner.locator('.accounting').innerText(), /ACCT-/);
 }

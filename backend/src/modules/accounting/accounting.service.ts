@@ -1,0 +1,40 @@
+import { Injectable } from '@nestjs/common';
+import type { FarmContext } from '../../common/context.js';
+import { finance, requireRole } from '../../common/permissions.js';
+import type {
+  ImportAccountingDto,
+  SaveBudgetDto,
+  ReconcilePaymentsDto,
+  AccountingSettingsDto,
+  VoidEventDto,
+} from './dto/accounting.dto.js';
+
+@Injectable()
+export class AccountingService {
+  async importRows({ store, u, mode, lang, json }: FarmContext, body: ImportAccountingDto) {
+    requireRole(finance(u));
+    return json(await store.importAccounting(mode, body, u.username, lang), 201);
+  }
+
+  async saveBudget({ store, u, mode, json, error }: FarmContext, body: SaveBudgetDto) {
+    requireRole(finance(u));
+    const plan = await store.saveBudget(mode, body, u.username);
+    return plan ? json(plan) : error('تغيّرت الموازنة. حدّث الصفحة وراجع القيم قبل الحفظ.', 409);
+  }
+
+  async reconcilePayments({ store, u, mode, lang, json }: FarmContext, body: ReconcilePaymentsDto) {
+    requireRole(finance(u));
+    return json(await store.reconcilePayments(mode, body, u.username, lang), 201);
+  }
+
+  async saveSettings({ store, u, mode, json, error }: FarmContext, body: AccountingSettingsDto) {
+    requireRole(finance(u));
+    const settings = await store.saveAccountingSettings(mode, body, u.username);
+    return settings ? json(settings) : error('تغيّرت إعدادات المحاسبة. حدّث الصفحة قبل التعديل.', 409);
+  }
+
+  async voidEvent({ store, u, mode, lang, json }: FarmContext, body: VoidEventDto) {
+    requireRole(finance(u));
+    return json(await store.voidEvent(mode, body.ref, body.reason, u.username, lang));
+  }
+}

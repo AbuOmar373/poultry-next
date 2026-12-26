@@ -793,7 +793,6 @@
   "المسدد بعملة الفاتورة": ["Paid in invoice currency", "चालान की मुद्रा में भुगतान"],
   "الدفعات المطابقة بعملة الفاتورة": ["Matched advances in invoice currency", "चालान की मुद्रा में समायोजित अग्रिम"],
   "المبلغ المطبق": ["Applied amount", "समायोजित राशि"],
-  "تُطابق أقدم الدفعات مع أقدم الفواتير استحقاقًا للطرف نفسه وبالعملة نفسها. اختر المطابقات قبل الحفظ.": ["The oldest advances are matched to the earliest due invoices for the same party and currency. Select matches before saving.", "सबसे पुराने अग्रिमों का मिलान उसी पक्ष और मुद्रा के सबसे पहले देय चालानों से होता है। सहेजने से पहले मिलान चुनें।"],
   "فك السند ينشئ دفعة مقدمة بعملة الفاتورة. فك المطابقة يعيد المبلغ إلى الدفعة الأصلية. تبقى حركة البنك ومطابقتها كما هي.": ["Unlinking a voucher creates an advance in the invoice currency. Unlinking a match restores the original advance. The bank transaction and its reconciliation remain unchanged.", "वाउचर का लिंक हटाने पर चालान की मुद्रा में अग्रिम बनता है। मिलान हटाने पर राशि मूल अग्रिम में लौटती है। बैंक लेनदेन और उसका मिलान नहीं बदलते।"],
   "راجع عملة الدفعة وحسابها وسعر الصرف.": ["Check the advance currency, account and exchange rate.", "अग्रिम की मुद्रा, खाता और विनिमय दर जाँचें।"],
   "راجع دقة المبلغ ورصيد الدفعة والفاتورة.": ["Check the decimal places and the outstanding advance and invoice balances.", "राशि के दशमलव स्थान और अग्रिम व चालान की शेष राशि जाँचें।"],
@@ -819,5 +818,17 @@
   "تظهر حركات القبض والصرف الفعلية مرة واحدة، حتى عند فك الارتباط أو إعادة المطابقة.": ["Each receipt or payment appears once, even after unlinking or matching it again.", "हर प्राप्ति या भुगतान केवल एक बार दिखता है, भले ही उसका लिंक हटाया गया हो या दोबारा मिलान किया गया हो।"],
   "صافي فروق الصرف المحققة": ["Net realized exchange gains or losses", "विनिमय पर शुद्ध वास्तविक लाभ या हानि"],
   "جدولة المزامنة البنكية": ["Schedule bank synchronization", "बैंक सिंक का समय तय करें"],
-  "القيمة المسوّاة بالريال": ["Amount settled in SAR", "SAR में निपटाई गई राशि"]
+  "القيمة المسوّاة بالريال": ["Amount settled in SAR", "SAR में निपटाई गई राशि"],
+  "خيارات محاسبية إضافية": ["More accounting options", "अतिरिक्त लेखांकन विकल्प"],
+  "النظام الأحترافي": ["Professional workspace", "पेशेवर प्रणाली"],
+  "فواتير بانتظار السداد": ["Outstanding invoices", "बकाया चालान"],
+  "أقرب خمس فواتير استحقاقًا": ["First five by due date", "देय तिथि के अनुसार पहले पाँच चालान"],
+  "المبلغ بعملة الدفعة": ["Amount in advance currency", "अग्रिम की मुद्रा में राशि"],
+  "الدفعات المطابقة بعملاتها": ["Matched advances in original currencies", "मिलान किए गए अग्रिम उनकी मूल मुद्राओं में"],
+  "ارتباط السند بالفاتورة": ["Voucher link to invoice", "वाउचर का चालान से संबंध"],
+  "سعر صرف الفاتورة": ["Invoice exchange rate", "चालान की विनिमय दर"],
+  "تُقترح الفواتير الأسبق استحقاقًا للطرف نفسه مع أولوية العملة المطابقة. راجع أسعار الصرف والمبالغ قبل الحفظ.": ["Invoices for the same party are suggested in order of due date, giving priority to the same currency. Review rates and amounts before saving.", "एक ही पक्ष के चालान देय तिथि के क्रम में सुझाए जाते हैं। समान मुद्रा को प्राथमिकता दी जाती है। सहेजने से पहले विनिमय दरों और राशियों की जाँच करें।"],
+  "يبقى الشيك مرتبطًا بسند الصرف وتُحفظ حالة مطابقته البنكية.": ["The cheque stays linked to the payment voucher and keeps its bank reconciliation status.", "चेक भुगतान वाउचर से जुड़ा रहेगा और उसके बैंक मिलान की स्थिति बरकरार रहेगी।"],
+  "تعود قيمة السند قبل الاستقطاع إلى الدفعات المقدمة. تبقى سجلات الاستقطاع والتوريد محفوظة.": ["The gross voucher amount is restored as an advance. Withholding and remittance records are preserved.", "कटौती से पहले की पूरी वाउचर राशि अग्रिम में वापस जुड़ जाएगी। कर कटौती और कर जमा के रिकॉर्ड सुरक्षित रहेंगे।"],
+  "سندات استقطاع فُك ارتباطها بالفواتير": ["Withholding vouchers unlinked from invoices", "चालानों से अलग किए गए कर कटौती वाउचर"]
 }

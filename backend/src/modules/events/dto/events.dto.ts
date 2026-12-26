@@ -1,0 +1,94 @@
+import type * as Flocks from '../../flocks/dto/flocks.dto.js';
+import type * as Production from '../../production/dto/production.dto.js';
+import type * as Inventory from '../../inventory/dto/inventory.dto.js';
+import type * as Assets from '../../assets/dto/assets.dto.js';
+import type * as Sales from '../../sales/dto/sales.dto.js';
+import type * as Purchases from '../../purchases/dto/purchases.dto.js';
+import type * as Ledger from '../../ledger/dto/ledger.dto.js';
+import type * as ForeignCurrency from '../../foreign-currency/dto/foreign-currency.dto.js';
+import type * as Equity from '../../equity/dto/equity.dto.js';
+import type * as Accruals from '../../accruals/dto/accruals.dto.js';
+import type * as Collections from '../../collections/dto/collections.dto.js';
+import type * as BankInstruments from '../../bank-instruments/dto/bank-instruments.dto.js';
+import type * as LedgerTemplates from '../../ledger-templates/dto/ledger-templates.dto.js';
+
+// The discriminator narrows the legacy envelope to the same DTO used by the direct route.
+export type FarmEvent =
+  | ({ type: 'flock' } & Flocks.CreateFlockDto)
+  | ({ type: 'open_flock' } & Flocks.OpeningFlockDto)
+  | ({ type: 'ready' } & Flocks.StartProductionDto)
+  | ({ type: 'mortality' } & Flocks.MortalityDto)
+  | ({ type: 'dispose' } & Flocks.DisposeFlockDto)
+  | ({ type: 'daily' } & Production.DailyDto)
+  | ({ type: 'egg_waste' } & Production.EggWasteDto)
+  | ({ type: 'open_egg' } & Production.OpenEggDto)
+  | ({ type: 'consume' } & Inventory.ConsumeDto)
+  | ({ type: 'transfer' } & Inventory.TransferDto)
+  | ({ type: 'waste' } & Inventory.WasteDto)
+  | ({ type: 'adjust' } & Inventory.AdjustDto)
+  | ({ type: 'open_stock' } & Inventory.OpenStockDto)
+  | ({ type: 'asset' } & Assets.AssetDto)
+  | ({ type: 'asset_edit' } & Assets.AssetEditDto)
+  | ({ type: 'asset_add' } & Assets.AssetAddDto)
+  | ({ type: 'asset_ready' } & Assets.AssetReadyDto)
+  | ({ type: 'open_asset' } & Assets.OpenAssetDto)
+  | ({ type: 'sale' } & Sales.SaleDto)
+  | ({ type: 'purchase' } & Purchases.PurchaseDto)
+  | ({ type: 'return_item' } & Purchases.ReturnItemDto)
+  | ({ type: 'capital' } & Ledger.CapitalDto)
+  | ({ type: 'draw' } & Ledger.DrawDto)
+  | ({ type: 'pay' } & Ledger.PayDto)
+  | ({ type: 'receive' } & Ledger.ReceiveDto)
+  | ({ type: 'open_cash' } & Ledger.OpenCashDto)
+  | ({ type: 'open_due' } & Ledger.OpenDueDto)
+  | ({ type: 'journal' } & Ledger.JournalDto)
+  | ({ type: 'reverse_journal' } & Ledger.ReverseJournalDto)
+  | ({ type: 'credit_note' } & Ledger.CreditNoteDto)
+  | ({ type: 'debit_note' } & Ledger.DebitNoteDto)
+  | ({ type: 'expense' } & Ledger.ExpenseDto)
+  | ({ type: 'clearance' } & Ledger.ClearanceDto)
+  | ({ type: 'fx_account' } & ForeignCurrency.FxAccountDto)
+  | ({ type: 'fx_rate' } & ForeignCurrency.FxRateDto)
+  | ({ type: 'fx_clearance' } & ForeignCurrency.FxClearanceDto)
+  | ({ type: 'fx_buy' } & ForeignCurrency.FxBuyDto)
+  | ({ type: 'fx_sell' } & ForeignCurrency.FxSellDto)
+  | ({ type: 'fx_revalue' } & ForeignCurrency.FxRevalueDto)
+  | ({ type: 'shareholder' } & Equity.ShareholderDto)
+  | ({ type: 'share_type' } & Equity.ShareTypeDto)
+  | ({ type: 'share_issue' } & Equity.ShareIssueDto)
+  | ({ type: 'share_transfer' } & Equity.ShareTransferDto)
+  | ({ type: 'share_redeem' } & Equity.ShareRedeemDto)
+  | ({ type: 'deferred_contract' } & Accruals.DeferredContractDto)
+  | ({ type: 'subscription_plan' } & Accruals.SubscriptionPlanDto)
+  | ({ type: 'subscription' } & Accruals.SubscriptionDto)
+  | ({ type: 'subscription_charge' } & Accruals.SubscriptionChargeDto)
+  | ({ type: 'subscription_stop' } & Accruals.SubscriptionStopDto)
+  | ({ type: 'advance' } & Collections.AdvanceDto)
+  | ({ type: 'allocate_advance' } & Collections.AllocateAdvanceDto)
+  | ({ type: 'refund_advance' } & Collections.RefundAdvanceDto)
+  | ({ type: 'unlink_payment' } & Collections.UnlinkPaymentDto)
+  | ({ type: 'payment_request' } & Collections.PaymentRequestDto)
+  | ({ type: 'payment_order' } & Collections.PaymentOrderDto)
+  | ({ type: 'dunning' } & Collections.DunningDto)
+  | ({ type: 'invoice_finance' } & Collections.InvoiceFinanceDto)
+  | ({ type: 'finance_repay' } & Collections.FinanceRepayDto)
+  | ({ type: 'bank_guarantee' } & Collections.BankGuaranteeDto)
+  | ({ type: 'guarantee_release' } & Collections.GuaranteeReleaseDto)
+  | ({ type: 'remit_tax' } & Collections.RemitTaxDto)
+  | ({ type: 'electronic_record' } & Collections.ElectronicRecordDto)
+  | ({ type: 'bank_profile' } & BankInstruments.BankProfileDto)
+  | ({ type: 'cheque_template' } & BankInstruments.ChequeTemplateDto)
+  | ({ type: 'cheque_issue' } & BankInstruments.ChequeIssueDto)
+  | ({ type: 'cheque_clearance' } & BankInstruments.ChequeClearanceDto)
+  | ({ type: 'cost_center' } & LedgerTemplates.CostCenterDto)
+  | ({ type: 'finance_book' } & LedgerTemplates.FinanceBookDto)
+  | ({ type: 'payment_mode' } & LedgerTemplates.PaymentModeDto)
+  | ({ type: 'payment_term' } & LedgerTemplates.PaymentTermDto)
+  | ({ type: 'tax_template' } & LedgerTemplates.TaxTemplateDto)
+  | ({ type: 'journal_template' } & LedgerTemplates.JournalTemplateDto)
+  | ({ type: 'statement_template' } & LedgerTemplates.StatementTemplateDto)
+  | ({ type: 'dunning_type' } & LedgerTemplates.DunningTypeDto);
+
+export class SaveEventDto {
+  event!: FarmEvent;
+}

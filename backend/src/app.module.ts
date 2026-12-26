@@ -1,20 +1,15 @@
 import { Module } from '@nestjs/common';
-import { TypeOrmModule } from '@nestjs/typeorm';
-import { getDataSource, ormOptions } from '../../lib/database.mjs';
-import { ApiService } from './api.service.js';
-import { AccountsController } from './accounts.controller.js';
-import { FarmController } from './farm.controller.js';
-import { PlatformController } from './platform.controller.js';
-import { SubscriptionController } from './subscription.controller.js';
+import { APP_INTERCEPTOR } from '@nestjs/core';
+import { ApplicationJobs } from './common/application-jobs.js';
+import { OperationInterceptor } from './common/operation.interceptor.js';
+import { DatabaseModule } from './database/database.module.js';
+import { FeaturesModule } from './modules/features.module.js';
 
 @Module({
-  imports: [
-    TypeOrmModule.forRootAsync({
-      useFactory: () => ({ ...ormOptions(), retryAttempts: 1 }),
-      dataSourceFactory: (options) => getDataSource(options),
-    }),
+  imports: [DatabaseModule, FeaturesModule],
+  providers: [
+    ApplicationJobs,
+    { provide: APP_INTERCEPTOR, useClass: OperationInterceptor },
   ],
-  controllers: [AccountsController, FarmController, PlatformController, SubscriptionController],
-  providers: [ApiService],
 })
 export class AppModule {}

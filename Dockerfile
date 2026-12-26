@@ -38,6 +38,7 @@ COPY --from=build /app/backend/dist ./backend/dist
 COPY --from=build --chown=node:node /app/.next ./.next
 COPY --from=build /app/package.json /app/next.config.mjs ./
 COPY --from=build /app/public ./public
+COPY --from=build /app/app ./app
 COPY --from=build /app/lib ./lib
 COPY --from=build /app/scripts ./scripts
 COPY --from=translations /app/.translation ./.translation

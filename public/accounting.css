@@ -192,3 +192,21 @@
   }
   .dialog:has(.acc-invoice)::backdrop { background: transparent; }
 }
+
+.acc-options {
+  margin-block: 12px;
+  padding: 0 14px;
+  background: var(--light);
+  border-radius: 12px;
+}
+.acc-options summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--green);
+  padding-block: 12px;
+}
+.acc-options[open] { padding-bottom: 14px; }
+.acc-options summary:focus-visible { outline: 2px solid var(--green); }
+.accounting .acc-professional-link { background: var(--light); border-color: var(--green); }
+.acc-professional .acc-crumbs { margin-block-end: 12px; }
+.acc-daily .acc-shortcuts { flex-wrap: wrap; }
