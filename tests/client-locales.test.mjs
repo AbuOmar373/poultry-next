@@ -29,7 +29,7 @@ test('Every UI message has English and Hindi text with matching placeholders', (
     'accounting-feed.js', 'accounting-tax.js', 'invoice-currency.js',
     'accounting-lines.js', 'invoice-lines.js',
     'accounting.js', 'accounting-menu.js', 'accounting-reports.js', 'accounting-parties.js', 'accounting-forms.js', 'accounting-books.js', 'accounting-invoice.js', 'accounting-analytics.js',
-    'farm.js', 'items.js', 'item-import.js', 'item-groups.js', 'stock-units.js',
+    'farm.js', 'monthly-reports.js', 'items.js', 'item-import.js', 'item-groups.js', 'stock-units.js',
     'units.js', 'unit-import.js', 'unit-categories.js', 'unit-directory.js',
     'unit-conversions.js', 'unit-calculator.js', 'conversion-factors.js', 'linked-masters.js', 'record-target.js',
   ].flatMap((file) =>

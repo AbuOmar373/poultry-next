@@ -992,3 +992,17 @@ html[dir=rtl] .translation-search .searchbox:placeholder-shown { direction:rtl; 
 }
 
 .nav a, .mobile-nav a, .tabs a { text-decoration: none; }
+
+/* Whole-farm monthly archive and the isolated Arabic review document. */
+.monthly-edition { overflow-wrap:anywhere; display:grid; gap:14px; }
+.actions + .monthly-edition, .monthly-history .monthly-edition, .monthly-history {
+  margin-top:18px; padding-top:16px; border-top:1px solid var(--line);
+}
+.monthly-edition dl { display:flex; flex-wrap:wrap; gap:12px 36px; margin:0; }
+.monthly-edition dt { color:var(--muted); font-size:12px; }
+.monthly-edition dd { margin:3px 0 0; font-weight:600; }
+.monthly-history summary { width:fit-content; color:var(--green); font-weight:bold; cursor:pointer; }
+.dialog:has(.monthly-viewer) { width:min(1040px,calc(100vw - 24px)); max-height:94dvh; }
+.dialog:has(.monthly-viewer) .dialog-body { padding:0; }
+.dialog:has(.monthly-viewer) .actions { padding:8px 18px; border-bottom:1px solid var(--line); }
+.monthly-viewer { display:block; width:100%; border:0; height:calc(94dvh - 162px); min-height:220px; }

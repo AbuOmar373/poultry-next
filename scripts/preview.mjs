@@ -4,6 +4,7 @@ import { shell } from '../lib/shell.mjs';
 import { farmPage } from '../public/farm-routes.js';
 import { adminPaths } from '../public/admin-routes.js';
 const routes = {
+  '/monthly-reports.js': ['monthly-reports.js', 'text/javascript; charset=utf-8'],
   '/farm-routes.js': ['farm-routes.js', 'text/javascript; charset=utf-8'],
   '/admin-routes.js': ['admin-routes.js', 'text/javascript; charset=utf-8'],
   '/renewal-export.js': ['renewal-export.js', 'text/javascript; charset=utf-8'],

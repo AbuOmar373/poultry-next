@@ -11,6 +11,7 @@ import { chromiumPath } from '../lib/renewal-export.mjs';
 import { isolate } from './fixtures/isolate.mjs';
 import { checkAccounting } from './accounting-browser.mjs';
 import './accounting-connections-browser.mjs';
+import './monthly-report-browser.mjs';
 
 // Run the built Next.js pages on the real NestJS HTTP server. Never point a
 // browser that creates accounts at the running installation or its database.

@@ -127,6 +127,31 @@ export class FarmController {
     return this.api.farm(req, res, farmActions['POST void']);
   }
 
+  @Get('monthly-reports')
+  monthlyReports(@Req() req: Request, @Res() res: Response) {
+    return this.api.farm(req, res, farmActions['GET monthly-reports']);
+  }
+
+  @Get('monthly-report')
+  monthlyReport(@Req() req: Request, @Res() res: Response) {
+    return this.api.farm(req, res, farmActions['GET monthly-report']);
+  }
+
+  @Get('monthly-report/pdf')
+  monthlyReportPdf(@Req() req: Request, @Res() res: Response) {
+    return this.api.farm(req, res, farmActions['GET monthly-report/pdf']);
+  }
+
+  @Post('monthly-report/reconstruct')
+  reconstructMonthlyReport(@Req() req: Request, @Res() res: Response) {
+    return this.api.farm(req, res, farmActions['POST monthly-report/reconstruct']);
+  }
+
+  @Post('monthly-report/retry')
+  retryMonthlyPdf(@Req() req: Request, @Res() res: Response) {
+    return this.api.farm(req, res, farmActions['POST monthly-report/retry']);
+  }
+
   @Post('close')
   postClose(@Req() req: Request, @Res() res: Response) {
     return this.api.farm(req, res, farmActions['POST close']);

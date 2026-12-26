@@ -1,3 +1,4 @@
+import { monthlyReports } from './monthly-reports.js';
 import { accountingPage, accountingSearch, accountingURL } from './accounting.js';
 import { accountingDialog, accountingInput, accountingPayload, extraAccountingFields, invoiceAmount, settlementInput, suggestDueDate } from './accounting-forms.js';
 import { openStatement } from './accounting-statement.js';
@@ -372,7 +373,7 @@ import { matchesSearch } from './search-text.js';
         focus.focus({ preventScroll: true });
         if (selection && focus.selectionStart != null) focus.setSelectionRange(...selection);
       }
-      if (confirmed) root.querySelector('#closeConfirm').checked = true;
+      if (confirmed && root.querySelector('#closeConfirm')) root.querySelector('#closeConfirm').checked = true;
       if (dialog) {
         const form = document.getElementById('event-form');
         if (editingAsset && form && editingAsset.dataset.previousRef !== form.dataset.previousRef) {
@@ -760,7 +761,7 @@ import { matchesSearch } from './search-text.js';
   function reportURL(tab = reportTab) {
     const params = new URLSearchParams();
     if (tab !== 'cost') params.set('tab', tab);
-    if (flockFilter) params.set('flock', flockFilter);
+    if (flockFilter && tab !== 'close') params.set('flock', flockFilter);
     if (tab === 'journal' && ledgerAccount) params.set('account', ledgerAccount);
     return withPeriod('/reports' + (params.size ? '?' + params : ''));
   }
@@ -1105,6 +1106,8 @@ import { matchesSearch } from './search-text.js';
     const section = root.querySelector('.workspace .tabs [data-action="report-tab"].active, .workspace .item-crumbs h1, .workspace .translations h1, .workspace .acc-detail h1');
     const detail = translationView ? tr('إدارة ترجمات المدخلات') : section?.textContent.trim();
     document.title = [detail, title, tr('بيّاض')].filter(Boolean).join(' | ');
+    if (root.querySelector('.monthly-edition') && state.monthlyReports.some(r => r.pdfStatus === 'pending'))
+      watchMonthlyFiles(state, root.querySelector('.workspace'));
     // Submission and decisions update the subscription version. Reading a
     // notification or changing the UI language reuses the same history.
     if (page === 'subscription') {
@@ -1780,7 +1783,7 @@ import { matchesSearch } from './search-text.js';
       header(
         tr('التقارير والتكلفة الشهرية'),
         tr('التقارير المالية للمزرعة كاملة؛ يمكن اختيار القطيع في تقارير التكلفة والبيض.'),
-        currentStatus() + tools,
+        currentStatus() + (reportTab === 'close' ? '' : tools),
       ) +
       `<nav class="tabs" aria-label="${tr('التقارير والإقفال')}">${tabs.map(([id, l]) => `<a href="${E(reportURL(id))}" class="${reportTab === id ? 'active' : ''}" data-action="report-tab" data-value="${id}" ${reportTab === id ? 'aria-current="page"' : ''}>${E(l)}</a>`).join('')}</nav>` +
       body
@@ -2039,13 +2042,63 @@ import { matchesSearch } from './search-text.js';
     const others = state.trial.filter((x) => ['liability', 'equity'].includes(x.group) && (x.debit || x.credit));
     return `<div class="grid2">${panel(tr('الأصول الإدارية'), tr('صافي القيم الدفترية'), list(assets.map((x) => [x.name, M(x.debit - x.credit)])) + `<div class="total-row"><span>${tr('إجمالي الأصول')}</span><strong>${SR(state.netAssets)}</strong></div>`)}${panel(tr('الالتزامات وحقوق المالك'), tr('مع النتيجة التراكمية'), list([...others.map((x) => [x.name, M(x.credit - x.debit)]), [tr('النتائج التراكمية'), M(state.earnings)]]) + `<div class="total-row"><span>${tr('إجمالي الالتزامات والحقوق')}</span><strong>${SR(state.liabilities + state.equity)}</strong></div>`)}</div><div class="callout">${tr('هذا مركز مالي إداري ولا يشمل الزكاة أو الفوترة الإلكترونية أو إعداد الإقرارات الضريبية.')}</div>`;
   }
+  function monthlyDesk() {
+    return monthlyReports({ tr, E, I, btn, pill, panel, state, tenant: user.tenant, monthName, stamp: subscriptionDate });
+  }
+  // Earlier months of a range may still be printing. Update their cards
+  // without resetting the confirmation checkbox or an open review dialog.
+  function watchMonthlyFiles(view, workspace, attempts = 30) {
+    setTimeout(async () => {
+      if (view !== state || !workspace.isConnected) return;
+      try {
+        const { reports } = await api('monthly-reports?month=' + view.month);
+        if (view !== state || !workspace.isConnected) return;
+        for (const old of view.monthlyReports) {
+          const saved = reports.find(r => r.version === old.version);
+          if (old.pdfStatus !== 'pending' || !saved || saved.pdfStatus === 'pending') continue;
+          old.pdfStatus = saved.pdfStatus;
+          const card = workspace.querySelector(`.monthly-edition[data-version="${old.version}"]`);
+          if (card) card.outerHTML = monthlyDesk().item(old);
+        }
+      } catch {
+        // A disconnected client can still retry the same edition manually.
+      }
+      if (attempts > 1 && view.monthlyReports.some(r => r.pdfStatus === 'pending'))
+        watchMonthlyFiles(view, workspace, attempts - 1);
+    }, 3000);
+  }
   function closeReport() {
     const closed = state.closedThrough;
-    return panel(
+    const open = !closed || closed < month + '-01';
+    const review = open ? `
+      ${alerts(false)}
+      <div class="close-check"><label class="checkbox-row"><input id="closeConfirm" type="checkbox">
+        ${tr('أؤكد اكتمال جرد المواد والبيض والطيور، ومراجعة الاستحقاقات والأصول والذمم والنقدية والمستندات لجميع الفترات المراد إقفالها.')}</label></div>` : '';
+    return monthlyDesk().archive() + panel(
       tr('اعتماد تكلفة الشهر'),
       tr('يقفل النظام كل الفترات حتى نهاية الشهر المحدد؛ لا يمكن تعديل مستند في فترة مقفلة.'),
-      `<div class="rowline"><span>${tr('آخر تاريخ مقفل')}</span>${closed ? pill(closed, 'closed') : pill(tr('لم يتم الإقفال'), 'open')}</div>${alerts(false)}<div class="separator"></div><div class="close-check"><label class="checkbox-row"><input id="closeConfirm" type="checkbox">${tr('أؤكد اكتمال جرد المواد والبيض والطيور، ومراجعة الاستحقاقات والأصول والذمم والنقدية والمستندات لجميع الفترات المراد إقفالها.')}</label></div><div class="actions">${btn(tr('اعتماد وإقفال حتى {month}', { month: monthName(month) }), 'close-period', '', 'primary', 'check')}${owner() && closed ? btn(tr('إعادة فتح آخر شهر'), 'reopen', '', '', 'clock') : ''}</div><p class="caption" style="margin-top:10px">${tr('الإقفال يثبت الفترة إجرائيًا، ولا يغلق حسابات الدخل سنويًا. يشترط انتهاء الشهر واكتمال اليومية واستهلاك العلف المسجل لكل يوم إنتاج.')}</p>`,
+      `<div class="rowline"><span>${tr('آخر تاريخ مقفل')}</span>${closed ? pill(closed, 'closed') : pill(tr('لم يتم الإقفال'), 'open')}</div>
+      ${review}
+      <div class="actions">
+        ${open ? btn(tr('اعتماد وإقفال حتى {month}', { month: monthName(month) }), 'close-period', '', 'primary', 'check') : ''}
+        ${owner() && closed ? btn(tr('إعادة فتح آخر شهر'), 'reopen', '', '', 'clock') : ''}
+        ${open && state.warnings.length ? btn(tr('تصدير التنبيهات'), 'export', 'close', 'small', 'download') : ''}
+      </div>
+      <p class="caption" style="margin-top:10px">${tr('الإقفال يثبت الفترة إجرائيًا، ولا يغلق حسابات الدخل سنويًا. يشترط انتهاء الشهر واكتمال اليومية واستهلاك العلف المسجل لكل يوم إنتاج.')}</p>`,
     );
+  }
+  async function showMonthlyReport(version) {
+    const query = new URLSearchParams({ month });
+    if (version) query.set('version', version);
+    const { report, html } = await api('monthly-report?' + query);
+    function open() {
+      const d = document.getElementById('dialog');
+      const { title, subtitle, body } = monthlyDesk().viewer(report);
+      d.reopen = open;
+      dialog(title, subtitle, body, d);
+      d.querySelector('iframe').srcdoc = html;
+    }
+    open();
   }
   function documentResults() {
     const editable = new Set(
@@ -2105,6 +2158,7 @@ import { matchesSearch } from './search-text.js';
                 void: tr('إلغاء'),
                 close: tr('إقفال'),
                 reopen: tr('إعادة فتح'),
+                reconstruct: tr('إنشاء تقرير لفترة مقفلة سابقًا'),
                 master: tr('تعريف'),
                 translation: tr('تعديل النص'),
                 seed: tr('تهيئة مثال'),
@@ -3283,13 +3337,13 @@ import { matchesSearch } from './search-text.js';
         ]),
       );
     },
-    reopen: () => {
+    reopen: (closedThrough, closedVersion) => {
       dialog(
         tr('إعادة فتح آخر شهر'),
-        tr('هذا الإجراء للمالك فقط ويظهر في سجل التدقيق.'),
+        closedThrough + ' · ' + tr('هذا الإجراء للمالك فقط ويظهر في سجل التدقيق.'),
         formHTML('reopen-form', [
           { name: 'reason', label: tr('سبب إعادة فتح الفترة'), type: 'textarea', full: true },
-        ]),
+        ], '', `data-through="${E(closedThrough)}" data-version="${closedVersion ?? ''}"`),
       );
     },
   };
@@ -4423,6 +4477,7 @@ import { matchesSearch } from './search-text.js';
       }
       if (a === 'nav') return await navigate(v);
 
+      if (a === 'reopen') return openDialog(a, state.closedThrough, state.closedVersion);
       if (Object.hasOwn(dialogRenderers, a)) {
         openDialog(a, v);
         return;
@@ -4486,19 +4541,56 @@ import { matchesSearch } from './search-text.js';
         }
         return;
       }
+      if (a === 'monthly-view' && finance()) {
+        loading = true;
+        try {
+          await showMonthlyReport(v);
+        } finally {
+          loading = false;
+        }
+        return;
+      }
+      if ((a === 'monthly-reconstruct' || a === 'monthly-retry') && finance()) {
+        loading = b.disabled = true;
+        const historyOpen = root.querySelector('.monthly-history')?.open;
+        const text = b.innerHTML;
+        b.textContent = tr('ملف PDF قيد الإعداد');
+        try {
+          const task = a === 'monthly-retry' ? 'retry' : 'reconstruct';
+          const { report } = await api('monthly-report/' + task, {
+            method: 'POST', body: { month, version: Number(v) },
+          });
+          await refresh();
+          if (historyOpen) root.querySelector('.monthly-history')?.setAttribute('open', '');
+          root.querySelector(`.monthly-edition[data-version="${report.version}"]`)?.scrollIntoView({ block: 'nearest' });
+        } finally {
+          loading = b.disabled = false;
+          b.innerHTML = text;
+        }
+        return;
+      }
       if (a === 'close-period') {
         if (document.getElementById('closeConfirm')?.checked !== true) {
           toast(tr('أكّد مراجعة الجرد والمستندات أولًا'), true);
           return;
         }
         if (!window.confirm(tr('اعتماد جميع الفترات حتى {month}؟', { month: monthName(month) }))) return;
-        loading = true;
+        loading = b.disabled = true;
+        const text = b.innerHTML;
+        b.textContent = tr('جارٍ حفظ الإقفال وإعداد التقرير…');
         try {
-          await api('close', { method: 'POST', body: { month, confirmed: true } });
+          const previousVersion = state.monthlyReports[0]?.version ?? null;
+          const { report } = await api('close', { method: 'POST', body: { month, confirmed: true, previousVersion } });
           await refresh();
-          toast(tr('تم إقفال الفترة'));
+          const card = root.querySelector(`.monthly-edition[data-version="${report.version}"]`);
+          if (card) {
+            const status = card.querySelector('[role=status]');
+            status.textContent = tr('تم إقفال الفترة') + ' · ' + status.textContent;
+            card.scrollIntoView({ block: 'nearest' });
+          }
         } finally {
-          loading = false;
+          loading = b.disabled = false;
+          b.innerHTML = text;
         }
         return;
       }
@@ -4819,7 +4911,9 @@ import { matchesSearch } from './search-text.js';
         f.reset();
         if (raw.start.slice(0, 7) > month) month = raw.start.slice(0, 7);
       } else if (f.id === 'reopen-form') {
-        await api('reopen', { method: 'POST', body: raw });
+        await api('reopen', { method: 'POST', body: {
+          ...raw, closedThrough: f.dataset.through, closedVersion: Number(f.dataset.version) || null,
+        } });
       } else if (f.id === 'user-form') {
         if (!raw.language) delete raw.language;
         await save('users', raw);
