@@ -17,7 +17,7 @@ export abstract class EventDto {
 
 const financialFields = [
   'center', 'book', 'termRef', 'taxTemplate', 'paymentMode', 'journalTemplate', 'noticeType',
-  'invoiceRateRef', 'settlementRateRef', 'paymentRateRef', 'fxAccount', 'lines',
+  'invoiceRateRef', 'settlementRateRef', 'paymentRateRef', 'fxAccount', 'lines', 'partyRef',
 ] as const;
 
 // Both HTTP contracts enter the same permission check and tenant transaction.

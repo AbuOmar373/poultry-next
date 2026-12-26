@@ -12,7 +12,7 @@ export function createEvents(ui) {
   const { flockFields } = ui.flockForm;
   const { assetFields } = ui.assetForm;
   const { productionFields } = ui.productionForm;
-  const { stockFields } = ui.stockForm;
+  const { stockFields, mountSuppliers, prepareSupplier } = ui.stockForm;
   const { saleFields } = ui.saleForm;
   const { financeFields } = ui.financeForm;
   const { barnName, stockUnits } = ui.widgets;
@@ -125,6 +125,7 @@ export function createEvents(ui) {
       target,
     );
     const form = document.getElementById(formId);
+    if (t === 'purchase') mountSuppliers(form);
     if (t === 'asset' || t === 'open_asset' || t === 'asset_edit') {
       form.elements.barn.closest('.field').insertAdjacentHTML('afterend', assetAllocationFields(asset));
       if (asset) {
@@ -153,6 +154,7 @@ export function createEvents(ui) {
   }
   async function submitEvent(f, raw, save, saved) {
     const t = f.dataset.type;
+    if (t === 'purchase') prepareSupplier(f, raw);
     stockUnits.prepare(f, raw);
     if (t === 'asset' || t === 'open_asset' || t === 'asset_edit') collectAssetAllocation(f, raw);
     const r = await eventForms.get(t).submit(save, raw);

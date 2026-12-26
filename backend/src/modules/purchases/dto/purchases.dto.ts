@@ -12,7 +12,9 @@ type PurchaseLine = StockUnitFields & {
 };
 
 export class PurchaseDto extends StockEventDto {
-  party!: string;
+  // An existing supplier can be selected from a payable or an advance.
+  party?: string;
+  partyRef?: string;
   declare dueDate?: string;
   declare invoiceRateRef?: string;
   // A single purchase uses header fields. Multi-line purchases use lines.

@@ -82,6 +82,7 @@ export function createWorkspace(ui) {
     ].map((field) => ({
       field,
       formId: field.form.id,
+      supplier: field.name === 'party' && field.form.suppliers?.get(field.value.trim()),
       focused: active === field,
     }));
     const query = root.querySelector('#search, #translation-search');
@@ -123,12 +124,18 @@ export function createWorkspace(ui) {
           focus = choices[0];
         }
       }
-      for (const { field, formId, focused } of controls) {
+      for (const { field, formId, focused, supplier } of controls) {
         if (formId === 'renewal-form' || (formId === 'item-form' && ['factor', 'altUnit'].includes(field.name))) continue;
         const next = document.getElementById(formId)?.elements.namedItem(field.name);
         if (!next) continue;
         if (focused) focus = next;
-        if (formId === 'input-text-form' ||
+        if (field.name === 'party' && next.form.suppliers) {
+          // Follow the same supplier through a language change. A deleted
+          // supplier must be reselected instead of becoming a new name.
+          next.value = supplier
+            ? [...next.form.suppliers.values()].find(row => row.key === supplier.key)?.name ?? ''
+            : field.value;
+        } else if (formId === 'input-text-form' ||
             (formId === 'item-form' && next.form.dataset.original && ['name','unit'].includes(field.name)) ||
             (field.name === 'name' && (formId === 'settings-form' || next.form.dataset.type === 'asset_edit'))) {
           // The loaded value belongs to a different language. Keep drafts only

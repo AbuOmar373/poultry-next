@@ -148,6 +148,11 @@ export function recordSearch(data, control) {
       if (flock) return { code: value, location: labels(data.barns, flock.barn), date: flock.start || '' };
     });
   if (form?.id !== 'event-form') return;
+  if (name === 'party' && form.dataset?.type === 'purchase' && form.suppliers)
+    return record(['name', 'ref'], value => {
+      const supplier = form.suppliers.get(value);
+      if (supplier) return { name: supplier.party, ref: supplier.ref };
+    });
   if (name === 'asset') return record(['code', 'name', 'location'], (value) => {
     const asset = byCode(data.assets, value);
     if (!asset) return;

@@ -1158,7 +1158,7 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     await nav(owner, 'inventory');
     const stockForm = owner.locator('#event-form');
     const preview = stockForm.locator('#stock-unit-preview');
-    async function recordStock(type, item, fields, defaultUnit, stockQuantity, total) {
+    async function recordStock(type, item, fields, defaultUnit, stockQuantity, total, beforeSave) {
       const action = type === 'sale' ? '[data-action=sell-stock]' : '[data-action=event][data-value=' + type + ']';
       await owner.locator('.workspace ' + action).click();
       const itemSelect = stockForm.locator('[name=item]');
@@ -1172,22 +1172,43 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
       await fillFields(stockForm, fields);
       assert((await preview.locator('.unit-amount').allTextContents()).includes(stockQuantity));
       if (total) assert.equal(await preview.locator('strong > span.num').textContent(), total);
-      await submit(owner, '#event-form', {}, 'event');
+      await beforeSave?.();
+      const response = await submit(owner, '#event-form', {}, 'event');
       // Each save closes the modal before the refreshed inventory has arrived.
       await ledgerRows.filter({ hasText: fields.ref }).waitFor();
+      return response.request().postDataJSON().event;
     }
     await recordStock('purchase', eggs, { ref: 'BUY-EGGS', qty: '1', price: '90', party: 'المورد' },
       'كرتون', '360 حبة', '90.00');
     // The selling price is suggested from the base rate and follows the selected unit.
     await recordStock('sale', eggs, { ref: 'TRAY', qty: '1', party: 'العميل' }, 'طبق', '30 حبة', '15.00');
     await recordStock('sale', eggs, { ref: 'SINGLE', uom: 'حبة', qty: '1', party: 'العميل' }, 'طبق', '1 حبة', '0.50');
-    await recordStock('purchase', feed, { ref: 'BUY-FEED', qty: '1', price: '40', party: 'المورد' },
-      bag, '20 كجم', '40.00');
+    const supplierField = stockForm.locator('[name=party]');
+    const purchase = await recordStock('purchase', feed, { ref: 'BUY-FEED', qty: '1', price: '40' },
+      bag, '20 كجم', '40.00', async () => {
+        await supplierField.click();
+        await choices.first().waitFor();
+        assert.equal(await choices.filter({ hasText: 'العميل' }).count(), 0);
+        await supplierField.fill('المور');
+        assert.equal(await choices.count(), 1);
+        await supplierField.press('Enter');
+        assert.equal(await supplierField.inputValue(), 'المورد');
+        assert.match(await recordArrow('f-party').getAttribute('href'), /^\/accounts\/suppliers\?party=/);
+        await clearChoice('f-party').click();
+        assert(await supplierField.evaluate(input => input.validity.valueMissing));
+        await supplierField.press('Alt+Enter');
+        await advancedQuery.fill('المورد');
+        await advancedResults.filter({ hasText: 'المورد' }).click();
+        assert.equal(await supplierField.inputValue(), 'المورد');
+      });
     await owner.setViewportSize({ width: 390, height: 844 });
     await recordStock('consume', feed, { ref: 'USE-FEED', flock, uom: 'جرام', qty: '1250' }, 'كجم', '1.25 كجم');
     await owner.setViewportSize({ width: 1440, height: 960 });
     const stockState = await (await owner.request.get(origin + '/api/state?mode=live&month=' + assetMonth)).json();
     const stock = (code) => stockState.inventory.find((row) => row.code === code);
+    const supplierKey = ref => stockState.invoices.find(row => row.ref === ref).partyKey;
+    assert.equal(supplierKey(purchase.partyRef), supplierKey('BUY-FEED'));
+    t.diagnostic('ظهر المورد مرة واحدة دون العملاء، وحُفظ الشراء على حسابه بعد البحث وإعادة الاختيار.');
     assert.equal(stock(eggs).qty, 329000);
     assert.equal(stock(feed).qty, 18750);
     assert.equal(stockState.report.itemSales, 1550);

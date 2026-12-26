@@ -77,17 +77,32 @@ function documents({ state, view, TYPE }, cutoff) {
   return { events, records, invoices, byRef };
 }
 
-function partyNames(invoices) {
+function partyDirectory(rows) {
   // Identical translations can represent different counterparties. Retain a
   // stable identity across languages and distinguish collisions by reference.
   const first = new Map();
-  for (const invoice of invoices) if (!first.has(invoice.key)) first.set(invoice.key, invoice);
+  for (const row of rows) {
+    const key = row.partyKey || row.key || row.party;
+    if (!first.has(key)) first.set(key, row);
+  }
   const counts = new Map();
   for (const { party } of first.values()) counts.set(party, (counts.get(party) || 0) + 1);
-  const names = new Map();
-  for (const [key, { party, ref }] of first)
-    names.set(key, counts.get(party) > 1 ? party + ' · ' + ref : party);
-  return names;
+  return [...first].map(([key, { party, ref }]) => {
+    let name = party;
+    if (counts.get(party) > 1) {
+      // A different supplier can already have the literal name "Name · Ref".
+      const label = party + ' · ' + ref;
+      name = label;
+      for (let n = 2; counts.has(name); n++) name = label + ' (' + n + ')';
+      counts.set(name, 1);
+    }
+    return { key, party, ref, name };
+  });
+}
+
+export function purchaseSuppliers(state) {
+  const rows = [...(state.invoices ?? []), ...(state.collections?.advances ?? [])];
+  return partyDirectory(rows.filter(row => row.side === 'ap')).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 function partySummary(invoices, advances) {
@@ -202,7 +217,7 @@ function partyReport(ctx) {
   const scope = invoices.filter(applies);
   const deposits = (state.collections?.advances ?? []).filter(a =>
     payments || trial || (directory && a.side === side)).map(a => ({...a,key:a.key ?? a.party}));
-  const names = partyNames([...scope,...deposits]);
+  const names = new Map(partyDirectory([...scope, ...deposits]).map(({ key, name }) => [key, name]));
   for (const row of scope) row.party = names.get(row.key);
   for (const row of deposits) row.party = names.get(row.key);
   const selected = scope.filter((row) => !party || row.key === party);
