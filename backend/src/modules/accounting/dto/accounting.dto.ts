@@ -46,6 +46,13 @@ export class AccountingSettingsDto {
   purchaseTax!: string | number;
 }
 
+export class ProfessionalSettingsDto {
+  kind!: 'item-tax' | 'tax-rule';
+  code!: string;
+  version!: number;
+  values!: Record<string, unknown>;
+}
+
 export class VoidEventDto {
   ref!: string;
   reason!: string;

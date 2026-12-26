@@ -6,13 +6,14 @@ import { saleEvents } from '../sales/_api/sales.js';
 import { financeEvents } from '../accounts/_api/events.js';
 import { findUnit } from '../units/_components/units.js';
 import { extraAccountingFields, settlementInput, suggestDueDate } from '../accounts/_components/index.js';
+import { suggestTax } from '../accounts/_components/ledger/professional-tax.js';
 
 export function createEvents(ui) {
   const { model } = ui;
   const { flockFields } = ui.flockForm;
   const { assetFields } = ui.assetForm;
   const { productionFields } = ui.productionForm;
-  const { stockFields, mountSuppliers, prepareSupplier } = ui.stockForm;
+  const { stockFields } = ui.stockForm;
   const { saleFields } = ui.saleForm;
   const { financeFields } = ui.financeForm;
   const { barnName, stockUnits } = ui.widgets;
@@ -41,10 +42,14 @@ export function createEvents(ui) {
   function eventFields(t, preset = {}) {
     const barnOpts = model.state.barns.map((x) => [x.code, x.code + ' · ' + x.name]),
       locOpts = model.state.locations.map((x) => [x.code, x.name]),
-      itemOpts = model.state.items.filter((x) => !x.disabled && x.isStockItem !== false && !x.isFixedAsset &&
-        findUnit(model.state, x.unit, x.unitCode)?.enabled !== false &&
-        !x.hasVariants && (t !== 'purchase' || x.isPurchaseItem !== false) &&
-        (t !== 'sale' || x.isSalesItem !== false))
+      itemOpts = model.state.items.filter((x) => {
+        if (x.disabled || x.hasVariants) return false;
+        if (t === 'expense') return true;
+        if (t === 'asset' || t === 'open_asset') return x.isFixedAsset;
+        return x.isStockItem !== false && !x.isFixedAsset &&
+          findUnit(model.state, x.unit, x.unitCode)?.enabled !== false &&
+          (t !== 'purchase' || x.isPurchaseItem !== false) && (t !== 'sale' || x.isSalesItem !== false);
+      })
         .map((x) => [x.code, x.code + ' · ' + x.name + ' (' + x.unit + ')']),
       active = model.state.flocks.filter((f) => !f.disposed),
       fo = (fs) =>
@@ -81,10 +86,10 @@ export function createEvents(ui) {
     };
     const price = (label = tr('سعر الوحدة (ريال)'), value = '') => nf('price', label, value, '0.0001');
     const party = (label = tr('اسم المورد / المستحق'), required = true) =>
-      tf('party', label, '', required, tr('استخدم الاسم نفسه للطرف.'));
+      ({ ...tf('party', label, '', required), partyType: t });
     const { specific, help, fields: customFields } = eventForms.get(t).fields(t, {
       choose, loc, item, fl, barn, amount, qty, uom, eggUnits, price, party,
-      locOpts, flockOpts, raising, producing, pendingAssets,
+      locOpts, itemOpts, flockOpts, raising, producing, pendingAssets,
     });
     const common = customFields ?? [
       df('date', tr('تاريخ الحركة'), defaultDate(t)),
@@ -125,7 +130,6 @@ export function createEvents(ui) {
       target,
     );
     const form = document.getElementById(formId);
-    if (t === 'purchase') mountSuppliers(form);
     if (t === 'asset' || t === 'open_asset' || t === 'asset_edit') {
       form.elements.barn.closest('.field').insertAdjacentHTML('afterend', assetAllocationFields(asset));
       if (asset) {
@@ -148,14 +152,16 @@ export function createEvents(ui) {
       if (section.contains(event.target)) section.open = true;
     },true);
     stockUnits.mount(form);
+    if (!Object.hasOwn(preset, 'taxRate')) suggestTax(form, model.state);
     settlementInput(form, accountingContext());
     suggestDueDate(form, model.state.accountingSettings);
     if (t === 'daily') dailyPreview();
   }
   async function submitEvent(f, raw, save, saved) {
     const t = f.dataset.type;
-    if (t === 'purchase') prepareSupplier(f, raw);
+    f.partyPicker?.prepare(raw);
     stockUnits.prepare(f, raw);
+    if (f.elements.taxRate?.dataset.taxRevision) raw.taxRevision = f.elements.taxRate.dataset.taxRevision;
     if (t === 'asset' || t === 'open_asset' || t === 'asset_edit') collectAssetAllocation(f, raw);
     const r = await eventForms.get(t).submit(save, raw);
     f.closest('dialog').close();

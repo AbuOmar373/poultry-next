@@ -45,6 +45,10 @@ export function createItemDesk({
   const byId = (id) => document.getElementById(id);
   const itemForm = () => byId('item-form');
   const quickForm = () => document.querySelector('dialog[open] #master-form[data-kind=item]');
+  function suggestedUnit() {
+    const unit = findUnit(farm(), '', farm().defaultItemUnitCode ?? 'kg');
+    return unit?.enabled ? unit.name : '';
+  }
   const listParams = () =>
     'disabled=' + filters.status +
     (filters.group ? '&group=' + encodeURIComponent(filters.group) : '') +
@@ -70,11 +74,12 @@ export function createItemDesk({
     limit = size;
   }
 
-  function navigate(url, draft) {
+  function navigate(url, draft, beforeFeedUnit) {
     history.pushState(null, '', url);
     showItems();
     if (draft) {
       const form = itemForm();
+      form.beforeFeedUnit = beforeFeedUnit;
       for (const [key, value] of Object.entries(draft)) {
         const control = form.elements.namedItem(key);
         if (!control || value === undefined) continue;
@@ -89,7 +94,7 @@ export function createItemDesk({
         draft.group ||
         draft.variantOf ||
         !draft.isStockItem ||
-        draft.unit !== tr('كجم')
+        draft.unit !== suggestedUnit()
       )
         markDirty(form);
     }
@@ -324,7 +329,6 @@ export function createItemDesk({
     const input = (options) => field({ ...options, id: linked ? 'linked-' + options.name : undefined });
     const stockList = linked ? 'linked-stock-units' : 'stock-units';
     const units = farm().units.filter((u) => u.enabled);
-    const defaultUnit = units.find((u) => u.code === 'kg')?.name ?? '';
     const suggestions = (rows) => rows.map((u) =>
       `<option value="${E(u.name)}">${E([u.symbol, u.category].filter(Boolean).join(' · '))}</option>`,
     ).join('');
@@ -338,7 +342,7 @@ export function createItemDesk({
           ${item.used ? '' : iconButton('group-inline', 'plus', tr('أضف مجموعة أصناف'), isItemsPath() ? filters.group : '')}
         </div>
         <div class="item-group-field">
-          ${input({ name: 'unit', label: tr('وحدة القياس الافتراضية'), value: item.unit ?? defaultUnit, list: stockList, maxLength: 30, readOnly: item.used })}
+          ${input({ name: 'unit', label: tr('وحدة القياس الافتراضية'), value: item.unit ?? suggestedUnit(), list: stockList, maxLength: 30, readOnly: item.used })}
           ${item.used ? '' : iconButton('unit-inline', 'plus', tr('أضف وحدة قياس'), 'unit')}
         </div>
         <datalist id="${stockList}">${suggestions(units)}</datalist>
@@ -356,13 +360,18 @@ export function createItemDesk({
     </div>`;
   }
 
-  function quick(target, query = '', template = false) {
+  function quick(target, query = '', template = false, control) {
     const linked = !!target;
+    const fixedAsset = control?.name === 'assetItem';
+    const allowService = control?.name === 'expenseItem' || control?.form?.id.startsWith('acc-ptax-');
     dialog(
-      template ? tr('قالب صنف جديد') : tr('صنف جديد'),
+      template ? tr('قالب صنف جديد') : fixedAsset ? tr('صنف أصل ثابت جديد') : tr('صنف جديد'),
       template ? tr('يُحفظ كقالب لا يقبل حركات مخزون مباشرة.') : '',
       `<form id="${linked ? 'linked-master-form' : 'master-form'}" data-kind="item" ${template ? 'data-template="yes"' : ''} class="item-quick">
       ${basicFields({ name: query }, true, linked)}
+      ${fixedAsset ? field({ id: 'linked-assetCategory', name: 'assetCategory', label: tr('نوع الأصل'),
+        options: Object.entries(assetCategories()) }) : ''}
+      ${allowService ? check({}, 'isStockItem', tr('تتبّع المخزون'), true, tr('أزل التحديد إذا كان الصنف خدمة.')) : ''}
       <div class="form-error" role="alert"></div>
       <div class="form-foot">
         ${linked ? btn(tr('رجوع'), 'close-dialog') : btn(tr('تعديل النموذج الكامل'), 'item-full')}
@@ -379,7 +388,7 @@ export function createItemDesk({
   function syncFields(form) {
     const inputs = form.elements;
     const locked = form.dataset.used === 'true';
-    // The linked form creates a stock item using the server's defaults.
+    // Linked forms only expose the settings applicable to the source field.
     if (inputs.isFixedAsset) {
       inputs.isFixedAsset.disabled = locked || inputs.isStockItem.checked;
       inputs.isStockItem.disabled = locked || inputs.isFixedAsset.checked;
@@ -392,7 +401,13 @@ export function createItemDesk({
     inputs.unit.readOnly = locked || feed;
     const addUnit = form.querySelector('[data-action=unit-inline][data-value=unit]');
     if (addUnit) addUnit.hidden = inputs.unit.readOnly;
-    if (feed) inputs.unit.value = tr('كجم');
+    if (feed) {
+      form.beforeFeedUnit ??= inputs.unit.value;
+      inputs.unit.value = tr('كجم');
+    } else if (form.beforeFeedUnit !== undefined) {
+      inputs.unit.value = form.beforeFeedUnit;
+      delete form.beforeFeedUnit;
+    }
     if (inputs.hasVariants) inputs.hasVariants.disabled = locked || !!inputs.variantOf?.value;
     if (inputs.variantOf) inputs.variantOf.disabled = inputs.hasVariants.checked;
     if (inputs.isPurchaseItem) {
@@ -562,7 +577,7 @@ export function createItemDesk({
           number('minOrderQty', tr('الحد الأدنى لكمية الطلب'), '0.001'),
           number('safetyStock', tr('مخزون الأمان'), '0.001'),
           number('leadTimeDays', tr('مهلة التوريد بالأيام'), 1, 36500),
-          input('supplier', tr('المورد')),
+          input('supplier', tr('المورد'), { partyType: 'item', partyKey: item.supplierKey }),
         ),
       ],
       [
@@ -832,6 +847,7 @@ export function createItemDesk({
   // need the new language, but any partially typed factors must survive.
   function capture() {
     const form = itemForm();
+    const previousQuick = quickForm();
     const edited = dirty();
     const defaults = edited && Object.fromEntries(unitDefaults.map((key) => [key, form.elements[key].value]));
     const before = farm();
@@ -845,9 +861,13 @@ export function createItemDesk({
     return () => {
       const next = itemForm();
       const quick = quickForm();
-      if (quick) quick.elements.unit.value = currentLabel(quick.elements.unit.value);
+      if (quick) {
+        quick.beforeFeedUnit = currentLabel(previousQuick?.beforeFeedUnit);
+        quick.elements.unit.value = currentLabel(quick.elements.unit.value);
+      }
       if (edited && next) {
         next.dataset.modified = form.dataset.modified;
+        next.beforeFeedUnit = currentLabel(form.beforeFeedUnit);
         // Changing the physical base is part of the conversion draft, even
         // when the new language has a different label for the saved unit.
         const unit = form.elements.unit;
@@ -1006,8 +1026,10 @@ export function createItemDesk({
       case 'item-list':
         if (canLeave()) navigate(listURL());
         return;
-      case 'item-full':
-        return navigate(editURL(), quickForm() ? value(quickForm()) : null);
+      case 'item-full': {
+        const quick = quickForm();
+        return navigate(editURL(), quick ? value(quick) : null, quick?.beforeFeedUnit);
+      }
       case 'item-variant': {
         if (!canLeave()) return;
         const template = farm().items.find((x) => x.code === key);

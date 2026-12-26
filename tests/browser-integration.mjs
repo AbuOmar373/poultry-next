@@ -12,6 +12,10 @@ import { isolate } from './fixtures/isolate.mjs';
 import { checkAccounting } from './accounting-browser.mjs';
 import './accounting-connections-browser.mjs';
 import './monthly-report-browser.mjs';
+import './default-item-unit-browser.mjs';
+import './expense-items-browser.mjs';
+import './invoice-items-browser.mjs';
+import './asset-items-browser.mjs';
 
 // Run the built Next.js pages on the real NestJS HTTP server. Never point a
 // browser that creates accounts at the running installation or its database.
@@ -1152,7 +1156,12 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     await nav(owner, 'flocks');
     await owner.locator('.workspace [data-action=event][data-value=flock]').click();
     const flock = 'F-BROWSER';
-    await submit(owner, '#event-form', { code: flock, barn: 'H01', count: '100', price: '2', party: 'المورد' }, 'event');
+    const flockSupplier = owner.locator('#event-form [name=party]');
+    await flockSupplier.click();
+    await choices.filter({ hasText: 'المورد' }).click();
+    assert.equal(await flockSupplier.inputValue(), 'المورد');
+    const receipt = await submit(owner, '#event-form', { code: flock, barn: 'H01', count: '100', price: '2' }, 'event');
+    assert(receipt.request().postDataJSON().event.partyRef);
     const ledgerRows = owner.locator('.workspace tbody tr');
     await ledgerRows.filter({ hasText: flock }).waitFor();
     await nav(owner, 'inventory');
@@ -1206,8 +1215,8 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     await owner.setViewportSize({ width: 1440, height: 960 });
     const stockState = await (await owner.request.get(origin + '/api/state?mode=live&month=' + assetMonth)).json();
     const stock = (code) => stockState.inventory.find((row) => row.code === code);
-    const supplierKey = ref => stockState.invoices.find(row => row.ref === ref).partyKey;
-    assert.equal(supplierKey(purchase.partyRef), supplierKey('BUY-FEED'));
+    const partyKey = ref => stockState.invoices.find(row => row.ref === ref).partyKey;
+    assert.equal(partyKey(purchase.partyRef), partyKey('BUY-FEED'));
     t.diagnostic('ظهر المورد مرة واحدة دون العملاء، وحُفظ الشراء على حسابه بعد البحث وإعادة الاختيار.');
     assert.equal(stock(eggs).qty, 329000);
     assert.equal(stock(feed).qty, 18750);
@@ -1228,6 +1237,87 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     assert.match(await trayRow.innerText(), /30\s*حبة/);
     assert.match(await exportCsv('sales'), /"1","طبق","30","30","حبة","15","15"/);
     t.diagnostic('اشتُري البيض بالكرتون وبيع بالطبق والحبة، وصُرف العلف بالجرام من كيس وزنه ٢٠ كجم.');
+
+    await owner.locator('.workspace [data-action=event][data-value=sale]').click();
+    const customerField = stockForm.locator('[name=party]');
+    await customerField.click();
+    await choices.first().waitFor();
+    assert.equal(await choices.filter({ hasText: 'المورد' }).count(), 0);
+    await customerField.fill('العمي');
+    assert.equal(await choices.count(), 1);
+    await customerField.press('Enter');
+    assert.equal(await customerField.inputValue(), 'العميل');
+    const statement = new URL(await recordArrow('f-party').getAttribute('href'), origin);
+    assert.equal(statement.pathname, '/accounts/customers');
+    assert.equal(statement.searchParams.get('party'), partyKey('TRAY'));
+    await clearChoice('f-party').click();
+    assert(await customerField.evaluate(input => input.validity.valueMissing));
+    await customerField.press('Alt+Enter');
+    await advancedQuery.fill('العميل');
+    await advancedResults.filter({ hasText: 'العميل' }).click();
+    for (const product of ['manure', 'eggs', 'item']) {
+      await stockForm.locator('[name=product]').selectOption(product);
+      assert.equal(await customerField.inputValue(), 'العميل');
+    }
+    const sale = await submit(owner, '#event-form', { ref: 'LINKED-SALE', item: eggs, qty: '1' }, 'event');
+    assert.equal(partyKey(sale.request().postDataJSON().event.partyRef), partyKey('TRAY'));
+    await ledgerRows.filter({ hasText: 'LINKED-SALE' }).filter({ hasText: 'العميل' }).first().waitFor();
+    t.diagnostic('ظهر العميل مرة واحدة دون الموردين، وبقي مرتبطًا بحسابه عند تغيير المنتج وحفظ البيع.');
+
+    await owner.locator('.workspace [data-action=event][data-value=open_due]').click();
+    const direction = stockForm.locator('[name=direction]');
+    const dueParty = stockForm.locator('[name=party]');
+    for (const [side, name, other, page, ref] of [
+      ['ar', 'العميل', 'المورد', 'customers', 'TRAY'],
+      ['ap', 'المورد', 'العميل', 'suppliers', 'BUY-FEED'],
+    ]) {
+      await direction.selectOption(side);
+      assert.equal(await dueParty.inputValue(), '');
+      assert.equal(await recordArrow('f-party').count(), 0);
+      await dueParty.click();
+      await choices.first().waitFor();
+      assert.equal(await choices.filter({ hasText: other }).count(), 0);
+      await choices.filter({ hasText: name }).click();
+      const account = await followRecord('f-party');
+      await account.locator('.accounting tbody tr').filter({ hasText: ref }).first().waitFor();
+      const url = new URL(account.url());
+      assert.equal(url.pathname, '/accounts/' + page);
+      assert.equal(url.searchParams.get('party'), partyKey(ref));
+      await account.close();
+      assert.equal(await dueParty.inputValue(), name);
+    }
+    await direction.selectOption('wages');
+    assert.equal(await dueParty.inputValue(), 'المورد');
+    const wagesHref = new URL(await recordArrow('f-party').getAttribute('href'), origin);
+    assert.equal(wagesHref.pathname, '/accounts/suppliers');
+    assert.equal(wagesHref.searchParams.get('party'), partyKey('BUY-FEED'));
+    await direction.selectOption('ar');
+    assert.equal(await dueParty.inputValue(), '');
+    assert.equal(await recordArrow('f-party').count(), 0);
+    await owner.locator('#dialog [data-action=close-dialog]').first().click();
+    t.diagnostic('احتفظت الذمة بالمستحق عند اختيار الأجور ومسحت الاختيار بين العملاء والموردين، وفتح كل طرف كشف حسابه.');
+
+    async function selectDefaultSupplier(formId) {
+      const form = owner.locator(formId);
+      const field = form.locator('[name=supplier]');
+      assert.equal(await field.inputValue(), supplier);
+      await field.click();
+      await field.fill('المور');
+      await choices.filter({ hasText: 'المورد' }).click();
+      const saved = await (await submit(owner, formId, {}, 'master')).json();
+      assert.equal(saved.supplier, 'المورد');
+      await form.locator('button[type=submit]:enabled').waitFor();
+      const url = new URL(await recordArrow('f-supplier').getAttribute('href'), origin);
+      assert.equal(url.pathname, '/accounts/suppliers');
+      assert.equal(url.searchParams.get('party'), partyKey('BUY-FEED'));
+    }
+    await owner.goto(origin + '/item-groups?code=' + groupCode, { waitUntil: 'domcontentloaded' });
+    await selectDefaultSupplier('#group-form');
+    await showLinkedItems();
+    await itemName(cleaner.name).click();
+    await editor.locator('[data-action=item-tab][data-value=purchasing]').click();
+    await selectDefaultSupplier('#item-form');
+    t.diagnostic('حُفظ المورد المختار من القائمة للمجموعة وللصنف، وظل الصنف يحتفظ بمورده السابق حتى تعديله.');
 
     await nav(owner, 'daily');
     await owner.locator('.workspace [data-action=event][data-value=daily]').click();

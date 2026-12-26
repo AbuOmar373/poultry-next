@@ -130,9 +130,10 @@ export function open(ctx, action, value) {
       sf('flow', tr('النوع'), ['income', 'expense'].map(k => [k, side(tr, k)])),
       nf('amount', type === 'deferred_contract' ? tr('المبلغ (ريال)') : tr('مبلغ الدورة'), '', '0.01', 0.01));
   }
-  if (type === 'deferred_contract' || type === 'subscription') {
-    fields.push(tf('party', tr('الطرف')), df('serviceStart', tr('بداية الخدمة'), date));
-  }
+  if (type === 'subscription')
+    fields.push(sf('planRef', tr('الخطة'), plans.map(p => [p.ref, p.ref + ' · ' + p.name + ' · ' + side(tr, p.flow)]), value));
+  if (type === 'deferred_contract' || type === 'subscription')
+    fields.push({ ...tf('party', tr('الطرف')), partyType: type }, df('serviceStart', tr('بداية الخدمة'), date));
   if (type === 'deferred_contract') {
     fields.push(df('serviceEnd', tr('نهاية الخدمة')),
       sf('basis', tr('طريقة التوزيع'), ['days', 'months'].map(k => [k, basisName(tr, k)]), 'days'));
@@ -140,8 +141,7 @@ export function open(ctx, action, value) {
   } else if (type === 'subscription_plan') {
     fields.push({ ...nf('interval', tr('الفاصل بالأشهر'), 1, '1', 1), max: 12 });
   } else if (type === 'subscription') {
-    fields.push(sf('planRef', tr('الخطة'), plans.map(p => [p.ref, p.ref + ' · ' + p.name + ' · ' + side(tr, p.flow)]), value),
-      { ...nf('cycles', tr('عدد الدورات'), 12, '1', 1), max: 120 });
+    fields.push({ ...nf('cycles', tr('عدد الدورات'), 12, '1', 1), max: 120 });
   } else {
     const [ref, cycle] = type === 'subscription_stop' ? [value] : JSON.parse(value);
     const sub = subscriptions.find(s => s.ref === ref);

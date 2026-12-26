@@ -63,6 +63,7 @@ export function createAccounts(ui) {
     return accountingDialog(accountingContext, a, a === 'acc-remove' ? b : v);
   }
   async function submitAccounting(f, raw, save, saved) {
+    f.partyPicker?.prepare(raw);
     const { path, result } = await saveAccountingForm(save, f, raw, model.month);
 
     f.closest('dialog').close();

@@ -27,6 +27,7 @@
   "POST accounting/budget",
   "POST accounting/clearances",
   "POST accounting/import",
+  "POST accounting/professional",
   "POST accounting/rate-settings",
   "POST accounting/rate-sync",
   "POST accounting/reconcile",

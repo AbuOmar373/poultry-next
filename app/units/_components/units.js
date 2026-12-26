@@ -73,7 +73,8 @@ export function createUnitDesk({
     columns: () => [tr('اسم الوحدة'), tr('الحالة'), tr('الفئة'), tr('الرمز'), tr('الرمز المشترك'), tr('الكسور')],
     empty: () => tr('لا توجد وحدات قياس مطابقة'),
     cells(u, columns) {
-      return `<td><span class="pill ${u.enabled ? 'enabled' : 'neutral'}">${u.enabled ? tr('مفعّلة') : tr('معطّلة')}</span></td>
+      return `<td><span class="pill ${u.enabled ? 'enabled' : 'neutral'}">${u.enabled ? tr('مفعّلة') : tr('معطّلة')}</span>
+        ${u.code === farm().defaultItemUnitCode ? `<span class="pill open">${tr('افتراضية للأصناف')}</span>` : ''}</td>
         <td data-label="${columns[2]}">${u.categoryCode ?
           `<a href="${categoryURL(u.categoryCode)}" data-action="category-edit" data-value="${E(u.categoryCode)}"><bdi>${E(u.category)}</bdi></a>` : '—'}</td>
         ${[u.symbol, u.commonCode, u.wholeUnit ? tr('أعداد صحيحة فقط') : tr('تقبل الكسور')]
@@ -140,8 +141,8 @@ export function createUnitDesk({
   function fields(unit, fixedCategory = false, prefix = '') {
     const optional = (name, label, maxLength, extra = {}) =>
       field({ id: prefix + 'unit-' + name, name, label, value: unit[name], maxLength, required: false, ...extra });
-    const check = (name, text, checked, help) => `<label class="item-check">
-      <input type="checkbox" name="${name}" ${checked ? 'checked' : ''}>
+    const check = (name, text, checked, help, attrs = '') => `<label class="item-check">
+      <input type="checkbox" name="${name}" ${checked ? 'checked' : ''} ${attrs}>
       <span>${text}<small>${help}</small></span></label>`;
     return `<div class="item-pair">
       <div class="item-stack">
@@ -154,6 +155,9 @@ export function createUnitDesk({
         ${categoryField(unit, fixedCategory, prefix)}
         ${check('enabled', tr('مفعّلة'), unit.enabled !== false, tr('عند التعطيل تبقى السجلات السابقة وتُمنع الحركات الجديدة بهذه الوحدة.'))}
         ${check('wholeUnit', tr('أعداد صحيحة فقط'), unit.wholeUnit, tr('امنع الكسور في الكمية المدخلة بهذه الوحدة، أو في الرصيد المحوّل إليها.'))}
+        ${check('defaultForItems', tr('الوحدة الافتراضية للأصناف الجديدة'), unit.code && unit.code === farm().defaultItemUnitCode,
+          tr('تظهر عند إضافة صنف جديد. تبقى الأعلاف بالكيلوجرام ولا تتغير الأصناف المحفوظة.'),
+          `data-expected="${E(farm().defaultItemUnitCode)}" ${unit.enabled === false ? 'disabled' : ''}`)}
       </div>
     </div>`;
   }
@@ -237,6 +241,14 @@ export function createUnitDesk({
     byId('unit-state').hidden = false;
   }
   function input(el) {
+    if (el.name === 'enabled' && el.form?.elements.defaultForItems) {
+      const choice = el.form.elements.defaultForItems;
+      choice.disabled = !el.checked;
+      if (!el.checked) {
+        choice.beforeDisable = choice.checked;
+        choice.checked = false;
+      } else choice.checked = choice.beforeDisable ?? false;
+    }
     if (el.dataset.unitFilter) {
       filters[el.dataset.unitFilter] = el.value;
       if (el.dataset.unitFilter === 'category') history.replaceState(null, '', workspaceURL(listURL()));
@@ -259,6 +271,15 @@ export function createUnitDesk({
         next.elements.category.value = category.name;
       if (next !== editor()) return;
       next.dataset.modified = modified;
+      const choice = form.elements.defaultForItems;
+      const restored = next.elements.defaultForItems;
+      if (choice.checked !== choice.defaultChecked || choice.disabled) {
+        restored.dataset.expected = choice.dataset.expected;
+        restored.defaultChecked = choice.defaultChecked;
+        restored.checked = choice.checked;
+        restored.beforeDisable = choice.beforeDisable;
+      } else restored.checked = restored.defaultChecked;
+      restored.disabled = !next.elements.enabled.checked;
       markDirty();
     };
   }
@@ -330,8 +351,9 @@ export function createUnitDesk({
   }
 
   function saved(form, record) {
-    const { linkedConversion, ...unit } = record;
+    const { linkedConversion, defaultItemUnitCode, ...unit } = record;
     if (form.unitTarget) {
+      if (defaultItemUnitCode !== undefined) farm().defaultItemUnitCode = defaultItemUnitCode;
       const control = form.unitTarget;
       farm().units = [...farm().units, unit];
       if (linkedConversion) farm().unitConversions = [...farm().unitConversions, linkedConversion];

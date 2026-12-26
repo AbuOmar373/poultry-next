@@ -4,7 +4,8 @@ export class DeferredContractDto extends EventDto {
   flow!: 'income' | 'expense';
   name!: string;
   amount!: string | number;
-  party!: string;
+  party?: string;
+  partyRef?: string;
   serviceStart!: string;
   serviceEnd!: string;
   cashAccount!: string;
@@ -19,7 +20,8 @@ export class SubscriptionPlanDto extends EventDto {
 }
 
 export class SubscriptionDto extends EventDto {
-  party!: string;
+  party?: string;
+  partyRef?: string;
   serviceStart!: string;
   planRef!: string;
   cycles!: string | number;

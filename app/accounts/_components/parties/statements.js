@@ -77,32 +77,38 @@ function documents({ state, view, TYPE }, cutoff) {
   return { events, records, invoices, byRef };
 }
 
-function partyDirectory(rows) {
+function partyDirectory(rows, separateSides = false, saved) {
   // Identical translations can represent different counterparties. Retain a
   // stable identity across languages and distinguish collisions by reference.
   const first = new Map();
   for (const row of rows) {
     const key = row.partyKey || row.key || row.party;
-    if (!first.has(key)) first.set(key, row);
+    const id = separateSides ? row.side + ':' + key : key;
+    if (!first.has(id)) first.set(id, { key, party: row.party, ref: row.ref, side: row.side });
   }
   const counts = new Map();
+  // A default supplier or tax condition may predate its first invoice.
+  // Don't relink an untouched name to somebody else's translated label.
+  if (saved && ![...first.values()].some(row => row.key === saved.key)) counts.set(saved.name, 1);
   for (const { party } of first.values()) counts.set(party, (counts.get(party) || 0) + 1);
-  return [...first].map(([key, { party, ref }]) => {
+  return [...first.values()].map(({ key, party, ref, side }) => {
     let name = party;
     if (counts.get(party) > 1) {
-      // A different supplier can already have the literal name "Name · Ref".
+      // Another party can already have the literal name "Name · Ref".
       const label = party + ' · ' + ref;
       name = label;
       for (let n = 2; counts.has(name); n++) name = label + ' (' + n + ')';
       counts.set(name, 1);
     }
-    return { key, party, ref, name };
+    return { key, party, ref, side, name };
   });
 }
 
-export function purchaseSuppliers(state) {
+export function invoiceParties(state, side, saved) {
   const rows = [...(state.invoices ?? []), ...(state.collections?.advances ?? [])];
-  return partyDirectory(rows.filter(row => row.side === 'ap')).sort((a, b) => a.name.localeCompare(b.name));
+  const both = side === 'both';
+  const parties = partyDirectory(both ? rows : rows.filter(row => row.side === side), both, saved);
+  return parties.sort((a, b) => a.name.localeCompare(b.name));
 }
 
 function partySummary(invoices, advances) {

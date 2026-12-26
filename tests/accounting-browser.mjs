@@ -217,8 +217,11 @@ export async function checkAccounting(owner, origin) {
 
   await jump('payment-reconciliation');
   await action('acc-collections-advance').click();
-  await field('partyRef').selectOption('ACCT-OPEN');
+  await field('party').click();
+  await field('party').fill('ACCT-OPEN');
+  await field('party').press('Enter');
   assert.equal(await field('party').inputValue(), 'عميل, الفرع');
+  assert.equal(await field('direction').inputValue(), 'ar');
   await submit({ref:'ACCT-AR-ADV', amount:'5.25', cashAccount:'111'});
   await jump('process-payment-reconciliation');
   await action('acc-collections-batch').click();

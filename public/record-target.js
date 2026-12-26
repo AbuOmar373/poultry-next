@@ -13,6 +13,7 @@ const eggPackages = new Map([['1', 'each'], ['30', 'tray'], ['360', 'carton']]);
 const links = {
   item: (code) => '/items?code=' + encodeURIComponent(code) + '#details',
   supplier: (code) => '/accounts/suppliers?party=' + encodeURIComponent(code),
+  customer: (code) => '/accounts/customers?party=' + encodeURIComponent(code),
   itemGroup: (code) => '/item-groups?code=' + encodeURIComponent(code),
   unit: unitURL,
   unitCategory: categoryURL,
@@ -27,6 +28,11 @@ function target(kind, row) {
 function selectedRecord(data, control) {
   if (!data || !control?.value) return;
   const { id, name, value, form } = control;
+  if (form?.partyPicker?.input === control) {
+    const row = form.partyPicker.selected();
+    if (row) return { kind: row.side === 'ar' ? 'customer' : 'supplier', row, code: row.key };
+    return;
+  }
   const kind = linkedMasterKind(control);
   if (kind === 'item' || kind === 'template')
     return target('item', data.items?.find((row) => row.code === value));
@@ -55,10 +61,6 @@ function selectedRecord(data, control) {
   if (id === 'flockFilter' || (movement && name === 'flock'))
     return target('flock', data.flocks?.find((row) => row.code === value));
   if (!movement) return;
-  if (name === 'party' && form.dataset?.type === 'purchase') {
-    const row = form.suppliers?.get(value.trim());
-    if (row) return { kind: 'supplier', row, code: row.key };
-  }
   if (name === 'asset') return target('asset', data.assets?.find((row) => row.code === value));
   if (name === 'invoice') return target('invoice', data.invoices?.find((row) => row.ref === value));
   if (name === 'uom') {
@@ -154,8 +156,9 @@ export function farmRecordPreview(data, control, { tr, finance }) {
     case 'invoice':
       if (!finance) return;
       return card(tr('الفاتورة'), [tr('الطرف'), row.party], [tr('التاريخ'), row.date]);
+    case 'customer':
     case 'supplier':
       if (!finance) return;
-      return { type: tr('المورد'), title: row.party, code: row.ref, fields: [] };
+      return { type: kind === 'customer' ? tr('العميل') : tr('المورد'), title: row.party, code: row.ref, fields: [] };
   }
 }

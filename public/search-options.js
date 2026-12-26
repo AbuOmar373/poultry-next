@@ -59,7 +59,8 @@ function unitFor(data, select, option) {
 }
 
 const isUnit = ({ id, name }) => unitCodes.has(id) || unitNames.has(name) || name === 'eggUnit';
-const isItem = ({ id, name }) => id === 'calculator-item' || id === 'item-variantOf' || name === 'item' || name === 'variantOf';
+const isItem = (control) => control.id === 'item-variantOf' || control.name === 'item' ||
+  control.name === 'variantOf' || linkedMasterKind(control) === 'item';
 const isGroup = ({ id, name }) => id === 'item-group' || id === 'group-parent' || name === 'group' || name === 'parent';
 
 // An edited draft in the calculator can reuse the saved item's code.
@@ -147,12 +148,12 @@ export function recordSearch(data, control) {
       const flock = byCode(data.flocks, value);
       if (flock) return { code: value, location: labels(data.barns, flock.barn), date: flock.start || '' };
     });
-  if (form?.id !== 'event-form') return;
-  if (name === 'party' && form.dataset?.type === 'purchase' && form.suppliers)
+  if (form?.partyPicker?.input === control)
     return record(['name', 'ref'], value => {
-      const supplier = form.suppliers.get(value);
-      if (supplier) return { name: supplier.party, ref: supplier.ref };
+      const row = form.partyPicker.choices.get(value);
+      if (row) return { name: row.party, ref: row.ref };
     });
+  if (form?.id !== 'event-form') return;
   if (name === 'asset') return record(['code', 'name', 'location'], (value) => {
     const asset = byCode(data.assets, value);
     if (!asset) return;

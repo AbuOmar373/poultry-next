@@ -3,7 +3,7 @@ import { EventDto } from '../../../common/event.js';
 export class AdvanceDto extends EventDto {
   direction!: 'ar' | 'ap';
   amount!: string | number;
-  // When partyRef is present the store reads the original party from that invoice.
+  // A previous invoice or advance can supply the original party name.
   party?: string;
   partyRef?: string;
   cashAccount?: string;
@@ -64,7 +64,8 @@ export class FinanceRepayDto extends EventDto {
 }
 
 export class BankGuaranteeDto extends EventDto {
-  party!: string;
+  party?: string;
+  partyRef?: string;
   bank!: string;
   dueDate!: string;
   cashAccount!: string;

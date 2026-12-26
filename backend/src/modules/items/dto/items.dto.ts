@@ -3,7 +3,7 @@ export class SaveItemDto {
   name?: string;
   group!: string;
   itemGroup?: string;
-  unit!: string;
+  unit?: string;
   originalCode?: string;
   originalName?: string;
   originalUnit?: string;
@@ -28,6 +28,7 @@ export class SaveItemDto {
   assetCategory?: string;
   brand?: string;
   supplier?: string;
+  supplierRef?: string;
   purchaseTaxCategory?: string;
   salesTaxCategory?: string;
   qualityTemplate?: string;

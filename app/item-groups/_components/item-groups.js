@@ -241,7 +241,8 @@ export function createItemGroups({ farm, categories, tr, E, I, btn, field, dialo
             tr('المستودع الافتراضي'),
             farm().locations.map((x) => [x.code, x.name]),
           )}
-          ${optional('supplier', tr('المورد'))}
+          ${field({ name: 'supplier', label: tr('المورد'), value: group.supplier, required: false,
+            partyType: 'itemGroup', partyKey: group.supplierKey })}
         </div>
         <p class="caption group-hint">${tr('ترث الأصناف الجديدة القيم الفارغة من أقرب مجموعة رئيسية. تبقى الأصناف المحفوظة كما هي.')}</p>
       </div></section>

@@ -3,10 +3,10 @@ import { invoiceAmount } from './index.js';
 export function createFinanceForm(ui) {
   const { model } = ui;
   const { tr } = ui.i18n;
-  const { tf, flag, sf } = ui.fields;
+  const { flag, sf } = ui.fields;
   const { F } = ui.format;
 
-  function financeFields(t, { choose, fl, amount, party, flockOpts }) {
+  function financeFields(t, { choose, fl, amount, party, flockOpts, itemOpts }) {
     let specific, help;
     switch (t) {
       case 'capital':
@@ -19,7 +19,7 @@ export function createFinanceForm(ui) {
         break;
       case 'expense':
         specific = [
-          tf('category', tr('بند المصروف')),
+          sf('expenseItem', tr('بند المصروف'), itemOpts),
           party(),
           fl(flockOpts, false),
           flag('admin', tr('هل المصروف إداري / توزيع؟')),
@@ -47,7 +47,6 @@ export function createFinanceForm(ui) {
         break;
       case 'open_due':
         specific = [
-          party(tr('العميل / المورد / المستحق')),
           sf(
             'direction',
             tr('نوع الذمة'),
@@ -58,6 +57,7 @@ export function createFinanceForm(ui) {
             ],
             'ar',
           ),
+          party(tr('العميل / المورد / المستحق')),
           amount(tr('الرصيد المتبقي الافتتاحي')),
         ];
         help = tr('اربط السداد أو القبض اللاحق بمرجع الفاتورة الافتتاحية.');

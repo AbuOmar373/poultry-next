@@ -72,9 +72,25 @@ export function createAllocation(ui) {
       </fieldset>
       <p class="land-note caption" hidden>${tr('لا تخضع الأرض للإهلاك.')}</p>`;
   }
-  function updateAssetForm(form) {
+  function updateAssetForm(form, changed) {
     if (!form?.elements.allocationScope) return;
     const fields = form.elements;
+    if (fields.assetItem && (changed === 'assetItem' || !changed)) {
+      const item = model.state.items.find(row => row.code === fields.assetItem.value);
+      const name = fields.namedItem('name');
+      // Keep a custom name and restore the previous manual type when clearing the link.
+      if (!name.value.trim() || name.value === name.dataset.itemName) name.value = item?.name ?? '';
+      if (item) {
+        name.dataset.itemName = item.name;
+        name.dataset.manualCategory ??= fields.category.value;
+        if (changed === 'assetItem') fields.category.value = item.assetCategory;
+      } else if (name.dataset.itemName !== undefined) {
+        fields.category.value = name.dataset.manualCategory;
+        delete name.dataset.itemName;
+        delete name.dataset.manualCategory;
+      }
+      fields.category.disabled = !!item;
+    }
     const scope = fields.allocationScope.value;
     const land = fields.category.value === 'land';
     const showField = (input, show) => {
@@ -118,6 +134,10 @@ export function createAllocation(ui) {
         : tr('عدد الحظائر المختارة {count}', { count: F(selected) });
   }
   function collectAssetAllocation(form, raw) {
+    if (raw.assetItem) {
+      raw.category = form.elements.category.value;
+      if (raw.name === form.elements.namedItem('name').dataset.itemName) delete raw.name;
+    } else delete raw.assetItem;
     const custom = raw.distributionMethod === 'custom';
     delete raw.distributionMethod;
     if (raw.category === 'land') {

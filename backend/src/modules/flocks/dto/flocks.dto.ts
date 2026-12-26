@@ -9,7 +9,8 @@ abstract class FlockEntryDto extends EventDto {
 export class CreateFlockDto extends FlockEntryDto {
   price!: string | number;
   freight?: string | number;
-  party!: string;
+  party?: string;
+  partyRef?: string;
   dueDate?: string;
 }
 
@@ -37,6 +38,7 @@ export class DisposeFlockDto extends EventDto {
   flock!: string;
   amount!: string | number;
   party?: string;
+  partyRef?: string;
   dueDate?: string;
   declare note: string;
 }

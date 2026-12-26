@@ -6,6 +6,7 @@ import type {
   SaveBudgetDto,
   ReconcilePaymentsDto,
   AccountingSettingsDto,
+  ProfessionalSettingsDto,
   VoidEventDto,
 } from './dto/accounting.dto.js';
 
@@ -31,6 +32,12 @@ export class AccountingService {
     requireRole(finance(u));
     const settings = await store.saveAccountingSettings(mode, body, u.username);
     return settings ? json(settings) : error('تغيّرت إعدادات المحاسبة. حدّث الصفحة قبل التعديل.', 409);
+  }
+
+  async saveProfessional({ store, u, mode, json, error }: FarmContext, body: ProfessionalSettingsDto) {
+    requireRole(finance(u));
+    const result = await store.saveProfessional(mode, body, u.username);
+    return result ? json(result) : error('تغيّرت إعدادات المحاسبة. حدّث الصفحة قبل التعديل.', 409);
   }
 
   async voidEvent({ store, u, mode, lang, json }: FarmContext, body: VoidEventDto) {

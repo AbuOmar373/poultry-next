@@ -2,6 +2,7 @@ import type { FarmUser, Mode, Translate } from '../common/context.js';
 import type { FarmStore } from '../database/farm-store.js';
 import type {
   AccountingSettingsDto,
+  ProfessionalSettingsDto,
   ImportAccountingDto,
   ReconcilePaymentsDto,
   SaveBudgetDto,
@@ -79,6 +80,7 @@ export interface FinanceStore {
   saveBudget(mode: Mode, body: SaveBudgetDto, actor: string): Promise<object | null>;
   reconcilePayments(mode: Mode, body: ReconcilePaymentsDto, actor: string, lang: string): Promise<{ count: number }>;
   saveClearances(mode: Mode, body: SaveClearancesDto, actor: string, lang: string): Promise<{ count: number }>;
+  saveProfessional(mode: Mode, body: ProfessionalSettingsDto, actor: string): Promise<object | null>;
   saveAccountingSettings(mode: Mode, body: AccountingSettingsDto, actor: string): Promise<object | null>;
   settings(mode: Mode, body: FarmSettingsDto, actor: string, lang: string, t: Translate): Promise<FarmSettingsDto>;
   voidEvent(mode: Mode, ref: string, reason: string, actor: string, lang: string): Promise<{ ref: string }>;

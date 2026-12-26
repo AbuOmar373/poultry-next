@@ -15,7 +15,7 @@ const fields = {
   'unit-conversions': ['code', 'new', 'unit', 'category', 'from', 'to'],
   reports: ['tab', 'flock', 'account'],
   accounts: ['account', 'from', 'party', 'status', 'side', 'period', 'fxAccount', 'center', 'book', 'template',
-    'day', 'voucher', 'kind', 'variance', 'groupBy', 'asset', 'barn'],
+    'day', 'voucher', 'kind', 'variance', 'groupBy', 'asset', 'barn', 'desk', 'section'],
   settings: ['view'],
 };
 
@@ -50,6 +50,9 @@ export function farmRoute(candidate) {
     if (name === 'new' && value !== '1') continue;
     if (page === 'accounts') {
       if (!section) continue;
+      if (name === 'desk' && (value !== 'professional' || section !== 'tax-templates')) continue;
+      if (name === 'section' && (params.get('desk') !== 'professional' ||
+          !['item-tax-template', 'tax-rule'].includes(value))) continue;
       if (name === 'from' && !/^20\d\d-(0[1-9]|1[0-2])$/.test(value)) continue;
       if (name === 'account' && !/^(?:\d{1,12}|[A-Z]{2}\d{1,3})$/.test(value)) continue;
       if (name === 'side' && !['ar','ap'].includes(value)) continue;

@@ -1,4 +1,5 @@
 import { farmPage, syncWorkspaceLinks } from '../../public/farm-routes.js';
+import { mountPartyPicker } from './party-picker.js';
 
 export function createShell(ui) {
   const { model, root } = ui;
@@ -71,6 +72,7 @@ export function createShell(ui) {
       content: `${ui.subscription.subscriptionAlert()}${body}<footer class="footer">${tr('بيّاض · التقارير إدارية وليست قوائم نظامية معتمدة.')}</footer>`,
     });
     if (ui.masters.masterDesks[model.page]) {
+      mountPartyPicker(root.querySelector('.workspace'), model.state, tr);
       ui.masters.masterDesks[model.page].mounted?.();
       syncWorkspaceLinks(root.querySelector('.workspace'));
     }

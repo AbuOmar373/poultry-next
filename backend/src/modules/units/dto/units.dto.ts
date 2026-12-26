@@ -10,5 +10,7 @@ export class SaveUnitDto {
   category?: string;
   enabled?: boolean;
   wholeUnit?: boolean;
+  defaultForItems?: boolean;
+  expectedDefaultItemUnitCode?: string;
   linkedConversion?: { toCode: string; value: string | number };
 }

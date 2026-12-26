@@ -5,11 +5,14 @@ export function importItemRow(api, value) {
 }
 
 export function saveLinkedItem(save, form) {
-  return save('master', { kind: 'item', value: itemValue(form) });
+  const value = itemValue(form);
+  if (form.linkedControl?.name === 'assetItem') Object.assign(value, { isFixedAsset: true, isStockItem: false });
+  return save('master', { kind: 'item', value });
 }
 
 export function itemValue(form) {
   const data = Object.fromEntries(new FormData(form));
+  form.partyPicker?.prepare(data);
   // Disabled controls are still part of the item, including immutable groups.
   data.group = form.elements.group.value;
   if (form.dataset.template === 'yes') data.hasVariants = true;

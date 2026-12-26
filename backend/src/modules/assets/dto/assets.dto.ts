@@ -10,9 +10,11 @@ abstract class AllocatedAssetDto extends EventDto {
 
 export class AssetDto extends AllocatedAssetDto {
   code!: string;
-  name!: string;
-  category!: AssetCategory;
-  party!: string;
+  assetItem?: string;
+  name?: string;
+  category?: AssetCategory;
+  party?: string;
+  partyRef?: string;
   amount!: string | number;
   residual?: string | number;
   lifeMonths?: string | number;
@@ -33,7 +35,8 @@ export class AssetEditDto extends AllocatedAssetDto {
 
 export class AssetAddDto extends EventDto {
   asset!: string;
-  party!: string;
+  party?: string;
+  partyRef?: string;
   amount!: string | number;
   declare dueDate?: string;
 }
@@ -44,8 +47,9 @@ export class AssetReadyDto extends EventDto {
 
 export class OpenAssetDto extends AllocatedAssetDto {
   code!: string;
-  name!: string;
-  category!: AssetCategory;
+  assetItem?: string;
+  name?: string;
+  category?: AssetCategory;
   amount!: string | number;
   accumulated!: string | number;
   residual!: string | number;

@@ -23,7 +23,8 @@ export class PayDto extends SettlementDto {
 export class ReceiveDto extends SettlementDto {}
 
 export class OpenDueDto extends EventDto {
-  party!: string;
+  party?: string;
+  partyRef?: string;
   direction!: 'ar' | 'ap' | 'wages';
   amount!: string | number;
   declare dueDate?: string;
@@ -50,8 +51,10 @@ export class CreditNoteDto extends InvoiceNoteDto {}
 export class DebitNoteDto extends InvoiceNoteDto {}
 
 export class ExpenseDto extends EventDto {
-  category!: string;
-  party!: string;
+  expenseItem?: string;
+  category?: string;
+  party?: string;
+  partyRef?: string;
   amount!: string | number;
   admin?: 'yes' | 'no';
   wages?: 'yes' | 'no';

@@ -70,6 +70,7 @@ export function createWorkspace(ui) {
     const editingAsset = dialog?.querySelector('#event-form[data-type="asset_edit"]');
     const restoreUnits = stockUnits.capture(dialog?.querySelector('#event-form'));
     const lineEditor = dialog?.querySelector('form[id^="acc-lines-"]');
+    const taxEditor = dialog?.querySelector('form[id^="acc-ptax-"][data-version]');
     const restoreLines = lineEditor && extensionFor(lineEditor.id)?.capture?.(lineEditor);
     const previousPlan = dialog?.querySelector('#renewal-form input[name=plan]:checked');
     const active = document.activeElement;
@@ -82,7 +83,7 @@ export function createWorkspace(ui) {
     ].map((field) => ({
       field,
       formId: field.form.id,
-      supplier: field.name === 'party' && field.form.suppliers?.get(field.value.trim()),
+      party: field.form.partyPicker?.input === field && field.form.partyPicker.selected(),
       focused: active === field,
     }));
     const query = root.querySelector('#search, #translation-search');
@@ -124,17 +125,15 @@ export function createWorkspace(ui) {
           focus = choices[0];
         }
       }
-      for (const { field, formId, focused, supplier } of controls) {
+      const restoreParties = [];
+      for (const { field, formId, focused, party } of controls) {
         if (formId === 'renewal-form' || (formId === 'item-form' && ['factor', 'altUnit'].includes(field.name))) continue;
         const next = document.getElementById(formId)?.elements.namedItem(field.name);
         if (!next) continue;
         if (focused) focus = next;
-        if (field.name === 'party' && next.form.suppliers) {
-          // Follow the same supplier through a language change. A deleted
-          // supplier must be reselected instead of becoming a new name.
-          next.value = supplier
-            ? [...next.form.suppliers.values()].find(row => row.key === supplier.key)?.name ?? ''
-            : field.value;
+        if (next.form.partyPicker?.input === next) {
+          // Direction, plan and template must all be restored before looking up the translated name.
+          restoreParties.push(() => next.form.partyPicker.restore(party, field.value));
         } else if (formId === 'input-text-form' ||
             (formId === 'item-form' && next.form.dataset.original && ['name','unit'].includes(field.name)) ||
             (field.name === 'name' && (formId === 'settings-form' || next.form.dataset.type === 'asset_edit'))) {
@@ -155,6 +154,7 @@ export function createWorkspace(ui) {
           if (focused) focus = field;
         }
       }
+      for (const restore of restoreParties) restore();
       restoreItem();
       restoreGroup?.();
       restoreUnit?.();
@@ -187,6 +187,12 @@ export function createWorkspace(ui) {
         const first = root.querySelector('dialog[open] form[id^="acc-"] [name]');
         if (first) accountingInput(first, ui.accounts.accountingContext());
         if (first?.form.id.startsWith('acc-collections-')) first.form.dispatchEvent(new Event('draft-restored'));
+        const restored = taxEditor && document.getElementById(taxEditor.id);
+        if (restored && (taxEditor.dataset.stale || taxEditor.dataset.version !== restored.dataset.version)) {
+          restored.dataset.stale = 'yes';
+          restored.querySelector('button[type=submit]').disabled = true;
+          restored.querySelector('.form-error').textContent = tr('تغيّرت إعدادات المحاسبة. حدّث الصفحة قبل التعديل.');
+        }
         restoreUnits?.(form);
         restoreLines?.();
         settlementInput(form, ui.accounts.accountingContext());

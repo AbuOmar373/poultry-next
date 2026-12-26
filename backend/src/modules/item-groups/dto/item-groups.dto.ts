@@ -8,6 +8,7 @@ export class SaveItemGroupDto {
   stockGroup?: 'feed' | 'medicine' | 'packing' | 'other';
   defaultLocation?: string;
   supplier?: string;
+  supplierRef?: string;
   purchaseTaxCategory?: string;
   salesTaxCategory?: string;
 }

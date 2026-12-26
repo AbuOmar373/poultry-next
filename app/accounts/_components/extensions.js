@@ -12,8 +12,10 @@ import * as credit from './parties/credit.js';
 import * as feed from './banking/feed.js';
 import * as tax from './invoices/e-invoicing.js';
 import * as lines from './invoices/lines.js';
+import * as ptax from './ledger/professional-tax.js';
 
 const extensions = { lines, tax, feed, fx, collections, credit, audit, setup, performance, accruals, shares, banking, consolidation, import: imports };
+const handlers = { ...extensions, ptax };
 const pages = new Map();
 for (const extension of Object.values(extensions)) {
   for (const view of Object.keys(extension.menu(key => key)[2])) pages.set(view, extension);
@@ -24,5 +26,5 @@ export const extensionTypes = tr => Object.assign({}, ...Object.values(extension
 export const extensionPage = view => pages.get(view);
 export function extensionFor(action) {
   const name = action.split('-')[1];
-  return Object.hasOwn(extensions, name) ? extensions[name] : undefined;
+  return Object.hasOwn(handlers, name) ? handlers[name] : undefined;
 }

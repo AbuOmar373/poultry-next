@@ -1,3 +1,4 @@
+import { mountPartyPicker, partyField } from './party-picker.js';
 export function createFields(ui) {
   const { model } = ui;
   const { E, I, today, endMonth, nextDay } = ui.format;
@@ -5,6 +6,8 @@ export function createFields(ui) {
   const { periodRows } = ui.widgets;
 
   function field(f) {
+    const linkedParty = f.partyType && ui.permissions.finance();
+    if (linkedParty) f = partyField(f, tr);
     const {
       name,
       label,
@@ -21,6 +24,7 @@ export function createFields(ui) {
     } = f;
     const id = f.id || 'f-' + name;
     const common = `id="${E(id)}" name="${E(name)}" ${required ? 'required' : ''} ${autocomplete ? `autocomplete="${E(autocomplete)}"` : ''} ${readOnly ? 'readonly' : ''}
+      ${linkedParty ? `data-party-type="${E(f.partyType)}" data-party-key="${E(f.partyKey ?? '')}"` : ''}
       ${f.disabled ? 'disabled' : ''} ${f.list ? `list="${E(f.list)}"` : ''} ${f.max !== undefined ? `max="${E(f.max)}"` : ''}`;
     let input;
     if (options) {
@@ -94,6 +98,7 @@ export function createFields(ui) {
   function dialog(title, subtitle, form, d = document.getElementById('dialog')) {
     if (!d) return;
     d.innerHTML = `<div class="dialog-head"><div><h2>${E(title)}</h2>${subtitle ? `<p class="caption">${E(subtitle)}</p>` : ''}</div><button type="button" class="btn icon-only ghost" aria-label="${tr('إغلاق')}" data-action="close-dialog">${I('close')}</button></div><div class="dialog-body">${form}</div>`;
+    mountPartyPicker(d, model.state, tr);
     d.showModal();
   }
   function formHTML(id, fields, extra = '', attrs = '') {

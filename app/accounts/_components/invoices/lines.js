@@ -1,5 +1,6 @@
 import { extraAccountingFields, suggestDueDate } from '../ledger/forms.js';
 import { templateInput } from '../ledger/templates.js';
+import { suggestTax } from '../ledger/professional-tax.js';
 import { invoiceMoney, lineItem } from './print.js';
 import { returnableLine } from '../parties/statements.js';
 import { priceLines } from '../../../../public/invoice-lines.js';
@@ -183,6 +184,7 @@ export function capture(form) {
   const previous = rowsOf(form).map(row => {
     const c = controls(row);
     return { id:Number(row.dataset.invoiceRow), unit:c.uom.selectedOptions[0]?.conversion,
+      manualTax:c.taxRate.dataset.manualTax, taxRevision:c.taxRate.dataset.taxRevision,
       values:Object.fromEntries(Object.entries(c).map(([key, el]) => [key,el.value])) };
   });
   const dueEdited = form.elements.dueDate?.dataset.edited;
@@ -197,7 +199,7 @@ function editInvoice(ctx,type) {
   const sale = type === 'sale';
   const fields = [df('date', tr('تاريخ الحركة'), defaultDate(type)),
     { ...tf('ref', tr('رقم المستند'), newRef(type)), maxLength:80 },
-    tf('party', sale ? tr('العميل') : tr('المورد'), '', true, tr('استخدم الاسم نفسه للطرف.')),
+    { ...tf('party', sale ? tr('العميل') : tr('المورد')), partyType: type },
     ...extraAccountingFields(type,ctx).filter(f => !['taxRate','taxTemplate'].includes(f.name))];
   const body = `<div data-invoice-lines></div>
     <button type="button" class="btn small" data-add-line>${I('plus')}${E(tr('إضافة بند'))}</button>
@@ -220,6 +222,8 @@ function editInvoice(ctx,type) {
     const row = container.lastElementChild;
     const c = controls(row);
     if (previous) {
+      if (previous.manualTax) c.taxRate.dataset.manualTax = previous.manualTax;
+      if (previous.taxRevision) c.taxRate.dataset.taxRevision = previous.taxRevision;
       for (const [k,v] of Object.entries(previous.values)) if (k !== 'uom') c[k].value = v;
       configureLine(ctx,row,'restore');
       if (!c.item.disabled) {
@@ -227,6 +231,7 @@ function editInvoice(ctx,type) {
         if (previous.unit && !c.uom.value) c.uom.setCustomValidity(tr('تغيّرت وحدات الصنف. اختر الوحدة من جديد.'));
       }
     } else configureLine(ctx,row,'init');
+    suggestTax(form, state, c);
     return c.product ?? c.item;
   }
   function restore(previous,dueEdited) {
@@ -257,6 +262,7 @@ function editInvoice(ctx,type) {
     const row = target.closest('[data-invoice-row]');
     if (row) {
       const key = target.name.split('_')[0];
+      if (['item','product','taxRate'].includes(key)) suggestTax(form, state, controls(row), key);
       if (['item','uom','product','pack'].includes(key)) {
         controls(row).uom.setCustomValidity('');
         configureLine(ctx,row,key);
@@ -271,7 +277,9 @@ function editInvoice(ctx,type) {
         }
       }
       lastCurrency = next;
-    } else if (['date','dueDate','termRef'].includes(target.name)) {
+    } else if (['date','party','dueDate','termRef'].includes(target.name)) {
+      if (target.name === 'party' || target.name === 'date')
+        for (const line of rowsOf(form)) suggestTax(form, state, controls(line));
       if (target.name === 'dueDate') target.dataset.edited = 'yes';
       templateInput(target,state);
       suggestDueDate(form,state.accountingSettings);
@@ -287,6 +295,7 @@ function readLine(row) {
   const c = controls(row);
   const line = { product:c.product?.value ?? 'item', qty:normalized(c.qty.value),
     price:normalized(c.price.value), taxRate:normalized(c.taxRate.value) };
+  if (c.taxRate.dataset.taxRevision) line.taxRevision = c.taxRate.dataset.taxRevision;
   if (c.freight) line.freight = normalized(c.freight.value || '0');
   if (line.product === 'item') {
     line.item = c.item.value;
@@ -310,7 +319,7 @@ export function payload(form, raw) {
   if (form.id === 'acc-lines-sale' || form.id === 'acc-lines-purchase') {
     event.type = form.dataset.type;
     event.party = raw.party;
-    for (const key of ['invoiceRateRef','dueDate','center','termRef']) if (raw[key]) event[key] = raw[key];
+    for (const key of ['partyRef','invoiceRateRef','dueDate','center','termRef']) if (raw[key]) event[key] = raw[key];
     event.lines = rowsOf(form).map(readLine);
   } else {
     event.invoice = form.dataset.invoice;

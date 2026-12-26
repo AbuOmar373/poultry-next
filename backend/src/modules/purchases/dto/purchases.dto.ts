@@ -9,6 +9,7 @@ type PurchaseLine = StockUnitFields & {
   price: string | number;
   freight?: string | number;
   taxRate?: string | number;
+  taxRevision?: string;
 };
 
 export class PurchaseDto extends StockEventDto {
@@ -24,6 +25,7 @@ export class PurchaseDto extends StockEventDto {
   price?: string | number;
   freight?: string | number;
   taxRate?: string | number;
+  taxRevision?: string;
   lines?: PurchaseLine[];
 }
 

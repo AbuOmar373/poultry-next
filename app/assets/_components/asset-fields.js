@@ -3,8 +3,9 @@ export function createAssetForm(ui) {
   const { tr } = ui.i18n;
   const { assetCategories, assetScopes } = ui.assets;
 
-  function assetFields(t, { choose, amount, party, pendingAssets, barn }) {
+  function assetFields(t, { choose, amount, party, pendingAssets, barn, itemOpts }) {
     const details = () => [
+      ...(t === 'asset_edit' ? [] : [sf('assetItem', tr('صنف الأصل الثابت'), itemOpts, '', false)]),
       { ...tf('code', tr('رمز الأصل')), readOnly: t === 'asset_edit' },
       tf('name', tr('اسم الأصل')),
       sf('category', tr('نوع الأصل'), Object.entries(assetCategories()), 'building'),

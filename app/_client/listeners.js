@@ -120,13 +120,6 @@ export function createListeners(ui) {
     }
     if (model.page === 'accounts' && (e.target.form?.id.startsWith('acc-') || e.target.id === 'f-statement'))
       accountingInput(e.target, accountingContext());
-    if (e.target.form?.id === 'acc-collections-advance' && e.target.name === 'partyRef') {
-      const fields = e.target.form.elements;
-      const bill = model.state.invoices.find(row => row.ref === e.target.value);
-      fields.party.value = bill?.party ?? '';
-      fields.party.readOnly = !!bill;
-      if (bill) fields.direction.value = bill.side;
-    }
     itemDesk.input(e.target);
     groupDesk.input(e.target);
     unitDesk.input(e.target);
@@ -140,10 +133,10 @@ export function createListeners(ui) {
       if (['date','termRef'].includes(e.target.name)) suggestDueDate(e.target.form, model.state.accountingSettings);
     }
     if (e.target.form?.elements.allocationScope &&
-        (e.target.closest('.asset-distribution') || ['allocationScope', 'category', 'amount'].includes(e.target.name))) {
+        (e.target.closest('.asset-distribution') || ['allocationScope', 'assetItem', 'category', 'amount'].includes(e.target.name))) {
       const form = e.target.form;
       if (!form.querySelector('button[type=submit]').disabled) form.querySelector('.form-error').textContent = '';
-      updateAssetForm(form);
+      updateAssetForm(form, e.target.name);
     }
     if (e.target.form?.id === 'login-form' && ['username', 'password'].includes(e.target.name))
       e.target.form.elements.accountType?.closest('.field').remove();

@@ -1,4 +1,5 @@
 import { setupMenu as menu } from '../extension-menus.js';
+import { suggestTax, taxDefinitions } from './professional-tax.js';
 export function types(tr) {
   return {
     cost_center:tr('مركز تكلفة'), finance_book:tr('دفتر مالي'), payment_mode:tr('طريقة دفع'),
@@ -39,6 +40,8 @@ export function templateInput(el,state) {
     else tax.value = state.accountingSettings?.[el.form.dataset.type+'Tax'] ?? '';
   }
   if (el === tax && elements.taxTemplate) elements.taxTemplate.value = '';
+  if (['item','party','date','product','taxTemplate','taxRate'].includes(el.name))
+    suggestTax(el.form, state, elements, el.name);
   if (el.name === 'dueDate' && elements.termRef) elements.termRef.value = '';
   if ((el.name === 'date' || el.name === 'termRef') && elements.termRef && elements.date.value) {
     const term = state.setup.find(row => row.ref === elements.termRef.value);
@@ -75,7 +78,11 @@ function statement(ctx, rows, exporting) {
 
 export function render(ctx, exporting) {
   const { tr, TYPE, state, view, btn, panel, table, link, E, csv, M } = ctx;
-  const type = definitions[view], rows = state.setup.filter(row => row.type === type);
+  const type = definitions[view];
+  const section = type === 'tax_template' ? ctx.params?.get('section') : null;
+  if (section === 'item-tax-template' || section === 'tax-rule')
+    return taxDefinitions(ctx, section === 'item-tax-template' ? 'item-tax' : 'tax-rule', exporting);
+  const rows = state.setup.filter(row => row.type === type);
   if (type === 'statement_template') return statement(ctx,rows,exporting);
   const tag = type === 'cost_center' ? 'center' : type === 'finance_book' ? 'book' : '';
   const journal = type === 'journal_template';
@@ -101,20 +108,23 @@ export function render(ctx, exporting) {
     return values;
   });
   if (exporting) return csv(view,heads,data.map(row => row.map(v => typeof v === 'number' ? v/100 : v)));
+  const links = type === 'tax_template' ?
+    link(view, tr('قالب ضريبة الصنف'), {desk:'professional', section:'item-tax-template'}, 'btn small') +
+    link(view, tr('القاعدة الضريبية'), {desk:'professional', section:'tax-rule'}, 'btn small') : '';
   const add = btn(TYPE[type],journal ? 'acc-journal' : 'acc-setup-'+type,journal ? 'template' : '','primary','plus');
   return panel(title,tag ? tr('تقتصر نتيجة الشهر على القيود المرتبطة بالتعريف. افتح الاسم لعرض حركته.') : '',
     table([...heads,''],data.map(row => [btn(row[0],'detail',row[0],'small ghost'),E(row[1]),
       tag ? link('general-ledger',row[2],{[tag]:row[0]}) : E(row[2]),E(row[3]),...row.slice(4).map(M),
-      journal ? btn(tr('إنشاء قيد'),'acc-journal','use:'+row[0],'small') : ''])),add);
+      journal ? btn(tr('إنشاء قيد'),'acc-journal','use:'+row[0],'small') : ''])),links + add);
 }
 
-export function open(ctx, action) {
+export function open(ctx, action, appliesTo = '') {
   const { state, tr, TYPE, sf, tf, df, nf, noteField, dialog, formHTML, defaultDate, newRef, E } = ctx;
   const type = action.slice('acc-setup-'.length);
   const fields = [df('date',tr('تاريخ الحركة'),defaultDate(type)),tf('ref',tr('المرجع'),newRef(type)),tf('name',tr('الاسم'))];
   let extra = '';
   if (type === 'payment_term') fields.push({ ...nf('days',tr('مهلة السداد بالأيام'),'30','1'), max:3650 });
-  if (type === 'tax_template') fields.push(sf('appliesTo',tr('العملية'),['sale','purchase','pay'].map(t => [t,TYPE[t]])),
+  if (type === 'tax_template') fields.push(sf('appliesTo',tr('العملية'),['sale','purchase','pay'].map(t => [t,TYPE[t]]),appliesTo),
     { ...nf('percent',tr('النسبة المئوية')), max:100 });
   if (type === 'statement_template') {
     extra = '<fieldset class="acc-choices"><legend>'+E(tr('الحسابات'))+'</legend>' +

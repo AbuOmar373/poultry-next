@@ -309,7 +309,18 @@ test('الفوترة والإشعارات والجدولة البنكية وال
     assert.match(await page.locator('[data-advance-preview]').innerText(),/7\.50/);
     await submit('event');
     await action('collections-advance').click();
-    await set({ref:'USD-ADV',partyRef:'MULTI-S',fxAccount:'USD-W',paymentRateRef:'USD-R',amount:'4'});
+    const selectSaleCustomer = async () => {
+      const party = page.locator('#dialog [name=party]');
+      await party.click();
+      await party.fill('طرف تجريبي');
+      const choices = page.locator('#choice-results [role=option]');
+      assert.equal(await choices.count(), 2);
+      await choices.filter({ hasText: 'MULTI-S' }).click();
+      assert.equal(await page.locator('#dialog [name=direction]').inputValue(), 'ar');
+      assert.equal(await party.inputValue(), 'طرف تجريبي');
+    };
+    await selectSaleCustomer();
+    await set({ref:'USD-ADV',fxAccount:'USD-W',paymentRateRef:'USD-R',amount:'4'});
     assert.match(await page.locator('[data-advance-preview]').innerText(),/15\.00/);
     assert(await page.locator('#dialog form').evaluate(f=>!new FormData(f).has('cashAccount')));
     await submit('event');
@@ -348,7 +359,8 @@ test('الفوترة والإشعارات والجدولة البنكية وال
     assert.equal(unlinked.collections.advances.find(a=>a.ref==='UNLINK-CHEQUE').foreign.balance,600);
     await jump('payment-reconciliation');
     await action('collections-advance').click();
-    await set({ref:'EUR-ADVANCE',partyRef:'MULTI-S',fxAccount:'EUR-W',paymentRateRef:'EUR-R',amount:'5'});
+    await selectSaleCustomer();
+    await set({ref:'EUR-ADVANCE',fxAccount:'EUR-W',paymentRateRef:'EUR-R',amount:'5'});
     await submit('event');
     await button('acc-collections-allocate_advance','EUR-ADVANCE').click();
     await set({ref:'EUR-APPLY',invoice:'MULTI-S',amount:'2.5'});

@@ -424,7 +424,7 @@ function bindAdvance(form,ctx,advance,accounts) {
     }
     const valid = allowed(wallet) && (!advance || advance.date<=date.value);
     fxAccount.setCustomValidity((f || fxAccount.value) && !valid ? invalid : '');
-    const reset = !event || ['fxAccount','direction','partyRef'].includes(name);
+    const reset = !event || ['fxAccount','direction'].includes(name);
     const rate = selectQuote(paymentRateRef,rates,wallet?.currency,reset ? '' : undefined,tr);
     hint.hidden = !f && !fxAccount.value;
     if (advance && allocation) parts.push(tr('القيمة الدفترية')+' '+sarValue(allocation.value));
@@ -519,17 +519,10 @@ export function open(ctx, action, source) {
   const advance = c.advances.find(row=>row.ref===source);
   let extra = '';
   if (source) fields.push({ ...tf('transactionRef',tr('مرجع الحركة'),source),readOnly:true });
-  if (type === 'advance') {
+  if (type === 'advance')
     fields.push(sf('direction',tr('النوع'),[['ar',tr('قبض من عميل')],['ap',tr('دفع لمورد')]]));
-    const parties = new Map();
-    for (const bill of state.invoices) {
-      const key = bill.side + ':' + (bill.partyKey ?? bill.party);
-      if (!parties.has(key)) parties.set(key, [bill.ref, bill.party + ' · ' + bill.ref]);
-    }
-    if (parties.size) fields.push(sf('partyRef',tr('طرف من فاتورة سابقة'),[...parties.values()],'',false));
-    fields.push(tf('party',tr('الطرف'),'',!parties.size,parties.size ? tr('اختر طرفًا مسجلاً أو أدخل اسمًا جديدًا.') : ''));
-  }
-  if (type === 'bank_guarantee') fields.push(tf('party',tr('الطرف')));
+  if (type === 'advance' || type === 'bank_guarantee')
+    fields.push({ ...tf('party', tr('الطرف')), partyType: type });
   if (['invoice_finance','allocate_advance','electronic_record',...Object.values(notices)].includes(type)) {
     const invoices = eligible(state,type,invoiceCutoff(ctx),source);
     if (!invoices.length) {

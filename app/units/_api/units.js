@@ -10,6 +10,13 @@ export function unitValue(form, data) {
   unit.categoryCode = categoryByName(data, unit.category)?.code;
   unit.enabled = form.elements.enabled?.checked ?? true;
   unit.wholeUnit = !!form.elements.wholeUnit?.checked;
+  const choice = form.elements.defaultForItems;
+  delete unit.defaultForItems;
+  // Editing the symbol or category must not replace another user's new default.
+  if (choice && !choice.disabled && choice.checked !== choice.defaultChecked) {
+    unit.defaultForItems = choice.checked;
+    unit.expectedDefaultItemUnitCode = choice.dataset.expected;
+  }
   if (form.unitBase) {
     unit.linkedConversion = { toCode: form.unitBase.code, value: normalizeNumber(unit.linkedFactor) };
     delete unit.linkedFactor;

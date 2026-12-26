@@ -4,13 +4,16 @@ type SaleLine = {
   qty: string | number;
   price: string | number;
   taxRate?: string | number;
+  taxRevision?: string;
 } & (
   | ({ product?: 'item'; item: string; location: string } & StockUnitFields)
   | { product: 'eggs' | 'manure'; flock: string; pack?: string | number; eggUom?: string }
 );
 
 export class SaleDto extends StockEventDto {
-  party!: string;
+  // An existing customer can be selected from a receivable or an advance.
+  party?: string;
+  partyRef?: string;
   declare dueDate?: string;
   declare invoiceRateRef?: string;
   // The original single-line editor and the line-based invoice share a route.
@@ -21,6 +24,7 @@ export class SaleDto extends StockEventDto {
   qty?: string | number;
   price?: string | number;
   taxRate?: string | number;
+  taxRevision?: string;
   pack?: string | number;
   eggUom?: string;
   lines?: SaleLine[];

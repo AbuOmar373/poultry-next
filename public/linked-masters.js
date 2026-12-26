@@ -6,7 +6,11 @@ export function linkedMasterKind(control) {
   if (control.id === 'item-variantOf' || (form === 'item-form' && control.name === 'variantOf')) return 'template';
   if (control.name === 'defaultLocation' && (form === 'group-form' || form === 'item-form')) return 'location';
   if (form === 'linked-asset-form' && control.name === 'barn') return 'barn';
+  if ((form === 'acc-lines-sale' || form === 'acc-lines-purchase') && /^item_[1-9]\d*$/.test(control.name)) return 'item';
+  if ((form === 'acc-ptax-item-tax' || form === 'acc-ptax-tax-rule') && control.name === 'item') return 'item';
   if (form !== 'event-form') return;
+  if (control.name === 'expenseItem' && control.form.dataset?.type === 'expense') return 'item';
+  if (control.name === 'assetItem' && ['asset', 'open_asset'].includes(control.form.dataset?.type)) return 'item';
   if (control.name === 'item' || control.name === 'barn') return control.name;
   if (control.name === 'location' || control.name === 'to') return 'location';
 }
@@ -14,7 +18,8 @@ export function linkedMasterKind(control) {
 function label(kind, control, record) {
   if (kind === 'location') return record.name;
   if (control.id === 'calculator-item') return record.name + ' · ' + record.code;
-  return record.code + ' · ' + record.name + (kind === 'item' ? ' (' + record.unit + ')' : '');
+  const showUnit = kind === 'item' && control.form?.id === 'event-form';
+  return record.code + ' · ' + record.name + (showUnit ? ' (' + record.unit + ')' : '');
 }
 
 export function createLinkedMasters({ tr, E, dialog, formHTML, tf, itemDesk, farm, onBarnAdded }) {
@@ -26,7 +31,7 @@ export function createLinkedMasters({ tr, E, dialog, formHTML, tf, itemDesk, far
     overlay.addEventListener('close', () => overlay.remove(), { once: true });
     document.getElementById('dialog').after(overlay);
     if (kind === 'item' || kind === 'template') {
-      itemDesk.quick(overlay, query.trim(), kind === 'template');
+      itemDesk.quick(overlay, query.trim(), kind === 'template', control);
     } else {
       const firstBarn = kind === 'barn' && !farm().barns.length;
       const fields = [
@@ -50,7 +55,7 @@ export function createLinkedMasters({ tr, E, dialog, formHTML, tf, itemDesk, far
     if (!data || !control?.isConnected || !form.isConnected) return;
     const key = { item: 'items', barn: 'barns', location: 'locations' }[kind];
     data[key] = [...data[key], record];
-    // Both ends of a transfer see the new location. Only the initiating
+    // All invoice lines or both ends of a transfer see the new record. Only the initiating
     // control changes selection. Reuse normal handlers for defaults and rates.
     const targetKind = kind === 'item' && record.hasVariants ? 'template' : kind;
     form.closest('dialog').close();

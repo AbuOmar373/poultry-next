@@ -6,6 +6,7 @@ import {
   SaveBudgetDto,
   ReconcilePaymentsDto,
   AccountingSettingsDto,
+  ProfessionalSettingsDto,
   VoidEventDto,
 } from './dto/accounting.dto.js';
 import { AccountingService } from './accounting.service.js';
@@ -34,6 +35,11 @@ export class AccountingController {
   @Post('accounting/settings')
   saveSettings(@Context() ctx: FarmContext, @Body() body: AccountingSettingsDto) {
     return this.accounting.saveSettings(ctx, body);
+  }
+
+  @Post('accounting/professional')
+  saveProfessional(@Context() ctx: FarmContext, @Body() body: ProfessionalSettingsDto) {
+    return this.accounting.saveProfessional(ctx, body);
   }
 
   @Post('void')

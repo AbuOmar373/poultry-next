@@ -22,7 +22,7 @@ export function createForms(ui) {
     const f = e.target;
     if (!(f instanceof HTMLFormElement) || !f.id) return;
     e.preventDefault();
-    if (model.loading) return;
+    if (model.loading || f.dataset.stale === 'yes') return;
     if (f.id === 'item-form' && !itemDesk.validate(f)) return;
     model.loading = true;
     const error = f.querySelector('.form-error'),
