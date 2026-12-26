@@ -2,13 +2,19 @@ import { EventDto } from '../../../common/event.js';
 import { StockEventDto, type StockUnitFields } from '../../inventory/dto/inventory.dto.js';
 
 type PurchaseLine = StockUnitFields & {
+  center?: string;
+  book?: string;
+  dimensions?: Record<string, string>;
   product?: 'item';
   item: string;
   location: string;
   qty: string | number;
   price: string | number;
   freight?: string | number;
+  listRate?: string;
+  discountRate?: string;
   taxRate?: string | number;
+  taxTemplate?: string;
   taxRevision?: string;
 };
 
@@ -16,6 +22,15 @@ export class PurchaseDto extends StockEventDto {
   // An existing supplier can be selected from a payable or an advance.
   party?: string;
   partyRef?: string;
+  amendedFrom?: string;
+  supplierBill?: string;
+  billDate?: string;
+  purchaseOrder?: string;
+  contactName?: string;
+  contactPhone?: string;
+  billingAddress?: string;
+  shippingAddress?: string;
+  terms?: string;
   declare dueDate?: string;
   declare invoiceRateRef?: string;
   // A single purchase uses header fields. Multi-line purchases use lines.
@@ -24,6 +39,8 @@ export class PurchaseDto extends StockEventDto {
   qty?: string | number;
   price?: string | number;
   freight?: string | number;
+  listRate?: string;
+  discountRate?: string;
   taxRate?: string | number;
   taxRevision?: string;
   lines?: PurchaseLine[];
@@ -36,4 +53,11 @@ export class ReturnItemDto extends EventDto {
   lineNo?: number | string;
   refundAmount?: string | number;
   declare cashAccount?: string;
+}
+
+export class PurchaseHoldDto {
+  action!: 'hold' | 'reschedule' | 'release';
+  invoices!: string[];
+  reason?: string;
+  releaseDate?: string;
 }

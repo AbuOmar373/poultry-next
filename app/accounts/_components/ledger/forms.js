@@ -1,19 +1,30 @@
-import { accountGroups, budgetRows, settingsLabels } from './books.js';
+import { adjustAccount, openChartForm } from './chart-dialog.js';
+import { baseCurrency, currencyPrecision, currencyStep, moneyScale } from '../../../../public/base-currency.js';
+import { accountLabel } from './account-scope.js';
+import { bankMovements, budgetRows, settingsLabels } from './books.js';
+import { allocationField } from '../banking/allocations.js';
 import { journalIndices as indices } from '../../_api/ledger.js';
 import { setupFields } from './templates.js';
+import { dimensionHeaders, rowDimensionFields, scopeLabel, updateRowDimensions } from './custom-dimensions.js';
+import { dimensionKey, rowPrefix } from '../../../../public/accounting-dimensions.js';
 import { cashSettlementAmounts, minorUnits, paymentAmounts, walletTransfer } from '../../../../public/invoice-currency.js';
 
 const foreignOptions = (type, state) => (state.fx?.rates ?? [])
   .filter(r => r.purpose === 'market' || r.purpose === (['sale','receive'].includes(type) ? 'sell' : 'buy'))
   .map(r => [r.ref, [r.currency,r.fxRate,r.date,r.ref].join(' · ')]).reverse();
 
-export function invoiceAmount(invoice) {
+export function invoiceAmount(invoice, state) {
   const f = invoice.foreign;
-  return f ? (f.balance / 10 ** f.precision).toFixed(f.precision) : (invoice.balance / 100).toFixed(2);
+  return f ? (f.balance / 10 ** f.precision).toFixed(f.precision) : (invoice.balance / moneyScale(state)).toFixed(currencyPrecision(state));
 }
 
 const walletHint = tr => tr('اختر حساب العملة للتسوية من رصيده أو إليه.');
 const helpFor = field => field.closest('.field').querySelector('small');
+
+export function baseOption(tr, base, settlement = false) {
+  const label = settlement ? tr('تسوية بالريال') : tr('ريال');
+  return label.includes(base) ? label : label + ' · ' + base;
+}
 
 function toggleField(field, visible) {
   if (!field) return;
@@ -21,7 +32,7 @@ function toggleField(field, visible) {
   if (!visible) field.setCustomValidity('');
 }
 
-export function selectQuote(field, rates, currency, initial, tr) {
+export function selectQuote(field, rates, currency, initial, tr, base = baseCurrency()) {
   if (!field) return;
   toggleField(field, !!currency);
   field.required = !!currency;
@@ -46,11 +57,11 @@ export function selectQuote(field, rates, currency, initial, tr) {
     return;
   }
   field.setCustomValidity('');
-  helpFor(field).textContent = '1 ' + currency + ' = ' + rate.fxRate + ' SAR';
+  helpFor(field).textContent = '1 ' + currency + ' = ' + rate.fxRate + ' ' + base;
   return minorUnits(rate.fxRate,6);
 }
 
-// Recompute on every invoice, date, wallet, rate or withholding change. SAR
+// Recompute on every invoice, date, wallet, rate or withholding change. Domestic
 // invoices only need a wallet quote, matching currencies share one quote.
 export function settlementInput(form, {state, tr, F}, changed) {
   const field = form?.elements.settlementRateRef;
@@ -60,8 +71,10 @@ export function settlementInput(form, {state, tr, F}, changed) {
   const f = bill?.foreign;
   const options = form.querySelector?.('details.acc-options');
   if (options && f && (!changed || changed==='invoice')) options.open = true;
-  const precision = f?.precision ?? 2;
-  const currency = f?.currency ?? 'SAR';
+  const basePrecision = currencyPrecision(state);
+  const precision = f?.precision ?? basePrecision;
+  const base = baseCurrency(state);
+  const currency = f?.currency ?? base;
   amount.step = String(10 ** -precision);
   amount.closest('.field').querySelector('label').textContent =
     (f ? tr('المبلغ') + ' · ' + currency : tr('المبلغ (ريال)')) + ' *';
@@ -71,7 +84,7 @@ export function settlementInput(form, {state, tr, F}, changed) {
   const rates = new Map(eligible.map(q => [q.ref,q]));
   const currencies = new Set(eligible.map(q => q.currency));
   const invoiceRate = selectQuote(field,rates,f?.currency,
-    f && (changed === 'invoice' || (!changed && !field.value)) ? f.rateRef : undefined,tr);
+    f && (changed === 'invoice' || (!changed && !field.value)) ? f.rateRef : undefined,tr,base);
   if (!bill || changed === 'invoice') fxAccount.value = '';
   toggleField(fxAccount,!!bill);
   fxAccount.setCustomValidity('');
@@ -79,7 +92,7 @@ export function settlementInput(form, {state, tr, F}, changed) {
   const available = a => a && a.date <= date.value && currencies.has(a.currency);
   for (const option of fxAccount.options) {
     if (!option.value) continue;
-    // A backdated voucher must never fall back to a SAR payment silently.
+    // A backdated voucher must never fall back to a domestic payment silently.
     option.hidden = option.disabled = !available(accounts.get(option.value)) && !option.selected;
   }
   const account = accounts.get(fxAccount.value);
@@ -88,7 +101,7 @@ export function settlementInput(form, {state, tr, F}, changed) {
   output.textContent = walletHint(tr);
   const cross = account && account.currency !== currency;
   const walletRate = selectQuote(paymentRateRef,rates,cross && account.currency,
-    changed === 'fxAccount' || (!changed && !paymentRateRef?.value) ? '' : undefined,tr);
+    changed === 'fxAccount' || (!changed && !paymentRateRef?.value) ? '' : undefined,tr,base);
   if (!bill) return;
   if (fxAccount.value && !available(account)) {
     output.textContent = tr('اختر حسابًا له سعر صرف صالح في تاريخ السند.');
@@ -100,8 +113,8 @@ export function settlementInput(form, {state, tr, F}, changed) {
   const withholding = minorUnits(withholdingRate?.value || '0',2);
   const amounts = minor && withholding != null && withholding < 10000 && (account
     ? paymentAmounts(bill, minor, invoiceRate ?? 1_000_000, account.precision,
-      walletRate ?? invoiceRate, withholding, !cross)
-    : cashSettlementAmounts(bill, minor, invoiceRate, withholding));
+      walletRate ?? invoiceRate, withholding, !cross, basePrecision)
+    : cashSettlementAmounts(bill, minor, invoiceRate, withholding, basePrecision));
   if (!amounts) {
     if (amount.value) {
       output.textContent = tr('راجع المبلغ ودقة العملة ونسبة الاستقطاع.');
@@ -109,16 +122,17 @@ export function settlementInput(form, {state, tr, F}, changed) {
     }
     return;
   }
-  const sar = n => F(n / 100,2) + ' SAR';
-  const format = n => F(n / 10 ** (account?.precision ?? 2),account?.precision ?? 2) + ' ' + (account?.currency ?? 'SAR');
+  const book = n => F(n / moneyScale(state),basePrecision) + ' ' + base;
+  const paymentPrecision = account?.precision ?? basePrecision;
+  const format = n => F(n / 10 ** paymentPrecision,paymentPrecision) + ' ' + (account?.currency ?? base);
   const parts = [tr('إجمالي السداد') + ' ' + format(amounts.paymentAmount)];
   if (bill.side === 'ap') parts.push(tr('الاستقطاع') + ' ' + format(amounts.paymentTax));
   parts.push(tr('صافي السداد') + ' ' + format(amounts.paymentNet));
   if (account) {
-    parts.push(tr('المقابل بالريال') + ' ' + sar(amounts.value - amounts.tax));
-    if (amounts.tax) parts.push(tr('الاستقطاع') + ' ' + sar(amounts.tax));
+    parts.push(tr('المقابل بالريال') + ' ' + book(amounts.value - amounts.tax));
+    if (amounts.tax) parts.push(tr('الاستقطاع') + ' ' + book(amounts.tax));
   }
-  parts.push(tr('فرق صرف الفاتورة') + ' ' + sar(amounts.realized));
+  parts.push(tr('فرق صرف الفاتورة') + ' ' + book(amounts.realized));
   if (account) {
     const last = state.fx.movements.findLast(m => m.fxAccount === account.ref && m.date <= date.value);
     const before = { units:last?.balance ?? 0, book:last?.book ?? 0, cost:last?.cost ?? 0 };
@@ -128,8 +142,8 @@ export function settlementInput(form, {state, tr, F}, changed) {
     parts.push(tr('رصيد العملة') + ' ' + walletBalance(before.units));
     if (after) {
       parts.push(tr('الرصيد بعد السند') + ' ' + walletBalance(after.units));
-      parts.push(tr('فرق صرف الحساب') + ' ' + sar(after.realized));
-      if (after.revaluation) parts.push(tr('تغير الفرق غير المحقق') + ' ' + sar(after.revaluation));
+      parts.push(tr('فرق صرف الحساب') + ' ' + book(after.realized));
+      if (after.revaluation) parts.push(tr('تغير الفرق غير المحقق') + ' ' + book(after.revaluation));
     } else {
       const message = tr('راجع المبلغ ورصيد حساب العملة.');
       fxAccount.setCustomValidity(message);
@@ -139,11 +153,13 @@ export function settlementInput(form, {state, tr, F}, changed) {
   output.textContent = parts.join(' · ');
 }
 
-export function suggestDueDate(form, settings) {
-  const days = settings?.[form.dataset.type + 'Days'];
-  const { date, dueDate } = form.elements;
-  if (!days || !date?.value || !dueDate || dueDate.dataset.edited) return;
-  dueDate.value = new Date(Date.parse(date.value + 'T00:00:00Z') + days * 86400000).toISOString().slice(0,10);
+export function suggestDueDate(form, settings, setup = []) {
+  const term = form.elements.termRef?.value;
+  const days = term ? setup.find(row => row.ref === term)?.days : settings?.[form.dataset.type + 'Days'];
+  const { date, dueDate, billDate } = form.elements;
+  const origin = billDate?.value || date?.value;
+  if ((!days && !(term && days === 0)) || !origin || !dueDate || dueDate.dataset.edited) return;
+  dueDate.value = new Date(Date.parse(origin + 'T00:00:00Z') + days * 86400000).toISOString().slice(0,10);
 }
 
 export function extraAccountingFields(type, { state, tr, df, nf, sf }) {
@@ -151,15 +167,16 @@ export function extraAccountingFields(type, { state, tr, df, nf, sf }) {
   const settings = state.accountingSettings;
   if (['sale','purchase','pay','receive'].includes(type)) {
     const rates = foreignOptions(type,state);
+    const base = baseCurrency(state);
     if (rates.length && ['sale','purchase'].includes(type)) {
       fields.push({ ...sf('invoiceRateRef', tr('عملة الفاتورة وسعر الصرف'), rates, '', false,
         tr('أدخل سعر الوحدة والنقل بعملة الفاتورة. تُرحّل القيود بالريال.')),
-        emptyLabel:tr('ريال') + ' · SAR' });
+        emptyLabel:baseOption(tr,base) });
     } else if (rates.length && state.invoices.some(i => i.balance)) {
       fields.push(sf('settlementRateRef',tr('سعر صرف السداد'),rates,'',false,tr('أدخل مبلغًا بعملة الفاتورة.')));
       const accounts = state.fx.accounts.map(a => [a.ref,[a.currency,a.fxName,a.ref].join(' · ')]);
       fields.push({ ...sf('fxAccount',tr('حساب العملة'),accounts,'',false,walletHint(tr)),
-        emptyLabel:tr('تسوية بالريال') + ' · SAR' });
+        emptyLabel:baseOption(tr,base,true) });
       fields.push(sf('paymentRateRef',tr('سعر صرف حساب السداد'),rates,'',false,tr('ريال لكل وحدة')));
     }
   }
@@ -167,32 +184,36 @@ export function extraAccountingFields(type, { state, tr, df, nf, sf }) {
     fields.push({ ...df('dueDate', tr('تاريخ الاستحقاق'), '', false),
       help: tr('إذا تُرك فارغًا يُستخدم تاريخ المستند.') });
   if (['sale', 'purchase'].includes(type))
-    fields.push({ ...nf('taxRate', tr('ضريبة القيمة المضافة (%)'), settings?.[type + 'Tax'] ?? ''), max: 100, required: false,
+    fields.push({ ...nf('taxRate', tr('ضريبة القيمة المضافة (%)'), settings?.[type + 'Tax'] ?? '', '0.01'), max: 100, required: false,
       help: tr('تضاف إلى المبلغ قبل الضريبة، شاملًا نقل المشتريات.') });
-  if (type === 'pay') fields.push({ ...nf('withholdingRate', tr('نسبة الاستقطاع')), max:99.99, required:false,
+  if (type === 'pay') fields.push({ ...nf('withholdingRate', tr('نسبة الاستقطاع'), '', '0.01'), max:99.99, required:false,
     help: tr('للموردين فقط. أدخل مبلغ السداد قبل الاستقطاع. يُدفع الصافي ويُثبت الفرق كمستحق.') });
   if (['capital','draw','open_cash','receive','pay'].includes(type)) {
-    const cash = state.chartOfAccounts.filter(a => a.cash).map(a => [a.code, a.code + ' · ' + a.name]);
-    if (cash.length > 1) fields.push(sf('cashAccount', tr('حساب نقدي'), cash, settings.cashAccount));
+    const cash = state.chartOfAccounts.filter(a => a.cash).map(a => [a.code, accountLabel(a)]);
+    const ref = ['receive','pay'].includes(type) && state.professional?.find(r => r.kind === 'policy')?.paymentMode;
+    const selected = ref && state.setup.find(r => r.ref === ref)?.defaultAccount;
+    if (cash.length > 1) fields.push(sf('cashAccount', tr('حساب نقدي'), cash, selected || settings.cashAccount));
   }
   return fields.concat(setupFields(type,{state,tr,sf}));
 }
 
 function journalRow({ field, sf, nf, btn, tr, state }, index) {
-  const choices = state.chartOfAccounts.filter(a => a.manual).map(a => [a.code, a.code + ' · ' + a.name]);
+  const choices = state.chartOfAccounts.filter(a => a.manual).map(a => [a.code, accountLabel(a)]);
   const amount = (name, label) => field({ ...nf(name + index, label), required: false, max: '10000000000' });
   return `<div class="acc-line" data-line="${index}">
     ${field(sf('account' + index, tr('الحساب'), choices))}
     ${amount('debit', tr('مدين'))}${amount('credit', tr('دائن'))}
-    ${btn(tr('حذف'), 'acc-remove', '', 'small ghost danger')}</div>`;
+    ${btn(tr('حذف'), 'acc-remove', '', 'small ghost danger')}
+    ${rowDimensionFields({ state, field, sf, tr },index)}</div>`;
 }
 
-function updateLines(form, { M, tr, E }) {
+function updateLines(form, { M, tr, E, state }) {
+  updateRowDimensions(form, { state, tr });
   let debit = 0, credit = 0;
   const lines = indices(form);
   for (const index of lines) {
-    debit += Math.round(Number(form.elements['debit' + index].value) * 100);
-    credit += Math.round(Number(form.elements['credit' + index].value) * 100);
+    debit += Math.round(Number(form.elements['debit' + index].value) * moneyScale(state));
+    credit += Math.round(Number(form.elements['credit' + index].value) * moneyScale(state));
   }
   for (const button of form.querySelectorAll('[data-action="acc-remove"]')) button.disabled = lines.length <= 2;
   form.querySelector('[data-action="acc-add"]').disabled = lines.length >= 100;
@@ -201,25 +222,21 @@ function updateLines(form, { M, tr, E }) {
     <strong class="${debit !== credit ? 'bad' : 'good'}">${E(tr('الفرق'))} ${M(debit-credit)}</strong>`;
 }
 
-function adjustAccount(form, ctx) {
-  const { group, parentCode, kind } = form.elements;
-  const account = ctx.state.chartOfAccounts.find(a => a.code === parentCode.value);
-  if (account) group.value = account.group;
-  group.disabled = Boolean(account);
-  const cash = kind.querySelector('[value="cash"]');
-  if (group.value !== 'asset' && kind.value === 'cash') kind.value = 'ledger';
-  cash.disabled = group.value !== 'asset';
-}
-
 export function accountingInput(el, ctx) {
   if (el.id === 'f-statement') {
     const output = el.closest('.acc-check').querySelector('[data-acc-difference]');
-    const diff = Math.round(Number(el.value) * 100) - Number(output.dataset.accDifference);
+    const diff = Math.round(Number(el.value) * moneyScale(ctx.state)) - Number(output.dataset.accDifference);
     output.innerHTML = el.value && el.validity.valid ? ctx.M(diff) : '—';
     output.className = diff && el.value ? 'bad' : 'good';
   }
-  if (el.form?.id === 'acc-account') adjustAccount(el.form, ctx);
+  if (el.form?.id === 'acc-account') adjustAccount(el.form, ctx, el.name);
   if (el.form?.id === 'acc-journal') updateLines(el.form, ctx);
+  if (el.form?.id === 'acc-transfer') {
+    const { source, destination } = el.form.elements;
+    if (source.value === destination.value) destination.value = '';
+    for (const option of destination.options)
+      option.disabled = Boolean(source.value) && option.value === source.value;
+  }
 }
 
 export function accountingDialog(context, action, value, previous) {
@@ -237,43 +254,31 @@ export function accountingDialog(context, action, value, previous) {
     return;
   }
   const d = document.getElementById('dialog');
-  let fields = [], extra = '', title, subtitle = state.name + ' · ' + monthName(month);
+  let fields = [], extra = '', attrs = '', title, subtitle = state.name + ' · ' + monthName(month);
   if (action === 'acc-settings') {
     title = tr('إعدادات المحاسبة');
     const values = state.accountingSettings;
-    const cash = state.chartOfAccounts.filter(a => a.cash).map(a => [a.code, a.code + ' · ' + a.name]);
+    const cash = state.chartOfAccounts.filter(a => a.cash).map(a => [a.code, accountLabel(a)]);
     const labels = settingsLabels(tr);
     fields = [
       { ...sf('cashAccount', labels.cashAccount, cash, values.cashAccount), full: true },
       ...['saleDays','purchaseDays'].map(name => ({ ...nf(name, labels[name], values[name], '1'), max: 3650 })),
-      ...['saleTax','purchaseTax'].map(name => ({ ...nf(name, labels[name], values[name]), max: 100, required: false })),
+      ...['saleTax','purchaseTax'].map(name => ({ ...nf(name, labels[name], values[name], '0.01'), max: 100, required: false })),
     ];
   } else if (action === 'acc-account') {
-    title = tr('إضافة حساب');
-    const groups = accountGroups(tr);
-    const parent = value.startsWith('parent:') ? value.slice(7) : '';
-    const parents = state.chartOfAccounts.filter(a => a.isGroup)
-      .map(a => [a.code, groups[a.group] + ' · ' + a.code + ' · ' + a.name]);
-    fields = [
-      { ...tf('code', tr('رمز الحساب')), inputMode: 'numeric', maxLength: 12 },
-      tf('name', tr('اسم الحساب')),
-      sf('parentCode', tr('المجموعة الرئيسية'), parents, parent, false),
-      sf('group', tr('التصنيف'), Object.entries(groups), Object.hasOwn(groups, value) ? value : 'asset'),
-      sf('kind', tr('النوع'), [['ledger', tr('حساب فرعي')], ['group', tr('مجموعة')], ['cash', tr('حساب نقدي')]],
-        value === 'cash' ? 'cash' : 'ledger'),
-    ];
+    return openChartForm(ctx,action,value);
   } else if (action === 'acc-budget') {
     title = tr('تعديل الموازنة');
     fields = budgetRows(state).map(row => ({
       ...nf('target-' + row.account, row.account + ' · ' + row.name,
-        row.target == null ? '' : (row.target / 100).toFixed(2)), required: false,
+        row.target == null ? '' : (row.target / moneyScale(state)).toFixed(currencyPrecision(state))), required: false,
     }));
     extra = `<p class="callout">${tr('اترك الحساب بلا قيمة لاستبعاده من الموازنة. الصفر هدف صريح.')}</p>`;
   } else {
     const type = { 'acc-journal': 'journal', 'acc-reverse': 'reverse_journal', 'acc-clear': 'clearance',
       'acc-transfer': 'journal', 'acc-return': 'return_item' }[action];
     if (!type) return;
-    const [account, ref] = action === 'acc-clear' ? JSON.parse(value) : ['', value];
+    const [account, ref, lineNo] = action === 'acc-clear' ? JSON.parse(value) : ['', value];
     const source = state.events.find(e => e.ref === ref);
     title = ctx.TYPE[type];
     const date = defaultDate(type);
@@ -287,18 +292,22 @@ export function accountingDialog(context, action, value, previous) {
       if (value === 'template') {
         title = ctx.TYPE.journal_template;
         fields.push(tf('name',tr('الاسم')));
-      } else fields.push(...setupFields(type,ctx));
+      } else fields.push(...dimensionHeaders(setupFields(type,ctx),tr));
       if (template) subtitle += ' · ' + template.name;
       const lines = previous ? indices(previous) : template ? template.lines.map((_,i) => i) : [0,1];
+      const tagged = state.setup?.some(row => row.type === 'finance_book' || row.type === 'cost_center' && !row.isGroup) ||
+        state.professional?.some(row => row.kind === 'custom-dimension' && !row.disabled);
       extra = `<div class="acc-lines">${lines.map(i => journalRow(ctx, i)).join('')}</div>
         ${btn(tr('إضافة سطر'), 'acc-add', '', 'small', 'plus')}
         <div class="acc-line-totals" aria-live="polite"></div>
-        <p class="caption">${tr('اختر حسابًا مختلفًا لكل سطر وأدخل المبلغ في أحد الجانبين. يجب أن يتساوى المجموعان.')}</p>`;
+        <p class="caption">${tr('يمكن تكرار الحساب النقدي ومطابقة كل بند على حدة. يجب أن يتساوى مجموع المدين والدائن.')}
+          ${tagged ? tr('لتكرار حساب غير نقدي، اختر دفترًا ماليًا أو أبعادًا مختلفة لكل بند.') : ''}</p>`;
     } else if (action === 'acc-transfer') {
       title = tr('تحويل داخلي');
-      const cash = state.chartOfAccounts.filter(a => a.cash).map(a => [a.code, a.code + ' · ' + a.name]);
+      fields.push(...setupFields(type, ctx));
+      const cash = state.chartOfAccounts.filter(a => a.cash).map(a => [a.code, accountLabel(a)]);
       fields.push(sf('source', tr('من حساب'), cash), sf('destination', tr('إلى حساب'), cash),
-        nf('amount', tr('المبلغ (ريال)'), '', '0.01', 0.01));
+        nf('amount', tr('المبلغ (ريال)'), '', currencyStep(state), 1 / moneyScale(state)));
     } else if (action === 'acc-return') {
       const invoice = state.invoices.find(i => i.ref === ref);
       if (!source || !invoice || invoice.lines?.length) return;
@@ -308,36 +317,59 @@ export function accountingDialog(context, action, value, previous) {
         help: tr('يُخصم المرتجع من الرصيد غير المسدد للفاتورة.') });
       if (invoice.paid) {
         const f = invoice.foreign;
-        const scale = 10 ** (f?.precision ?? 2);
+        const scale = 10 ** (f?.precision ?? currencyPrecision(state));
         fields.push({ ...nf('refundAmount', tr('المبلغ المسترد') + (f ? ' · ' + f.currency : '')),
           required:false, step:1/scale, min:1/scale, max:(f?.paid ?? invoice.paid) / scale,
           help: f ? tr('يُرد المبلغ بالريال على أساس سعر الفاتورة الأصلي.') :
             tr('أدخل الجزء المردود نقدًا فقط. سينخفض صافي المسدد بهذا المبلغ.') },
           sf('cashAccount', tr('حساب نقدي'), state.chartOfAccounts.filter(a => a.cash)
-            .map(a => [a.code, a.code + ' · ' + a.name]), state.accountingSettings.cashAccount));
+            .map(a => [a.code, accountLabel(a)]), state.accountingSettings.cashAccount));
       }
       const remaining = invoice.foreign
-        ? E(invoiceAmount(invoice) + ' ' + invoice.foreign.currency) + ' · ' + M(invoice.balance) + ' ' + tr('ر.س')
+        ? E(invoiceAmount(invoice, state) + ' ' + invoice.foreign.currency) + ' · ' + M(invoice.balance) + ' ' + tr('ر.س')
         : M(invoice.balance);
       extra = `<div class="callout">${tr('المتبقي')} ${remaining}</div>`;
     } else {
       if (!source) return;
       subtitle += ' · ' + ref;
-      const journal = state.journal.find(j => j.ref === ref && j.date === source.date);
-      const rows = journal?.lines.filter(l => !account || l.account === account) || [];
-      extra = ctx.table([tr('الحساب'), tr('مدين'), tr('دائن')], rows.map(l =>
-        [E(state.accounts[l.account][0]), M(l.debit), M(l.credit)]), { compact: true });
+      const rows = state.journal.filter(j => j.ref === ref && j.date === source.date).flatMap(j =>
+        j.lines.filter(l => !account || (l.account === account && l.lineNo === lineNo)).map(l => [
+          E([l.lineNo && tr('رقم البند') + ' ' + l.lineNo, state.accounts[l.account][0],
+            scopeLabel(state,j,l)].filter(Boolean).join(' · ')), M(l.debit), M(l.credit),
+        ]));
+      if (account && rows.length !== 1) return;
+      extra = ctx.table([tr('الحساب'), tr('مدين'), tr('دائن')], rows, { compact: true });
       if (!account) extra += `<div class="callout">${tr('سيُرحّل قيد معاكس بهذه المبالغ مع الاحتفاظ بالقيد الأصلي.')}</div>`;
+      else {
+        const movement = bankMovements(state).find(row =>
+          row.account === account && row.ref === ref && row.lineNo === lineNo);
+        if (!movement || movement.clearance) return;
+        const cheque = state.banking?.cheques?.find(c => c.paymentRef === ref && c.cashAccount === account);
+        if (cheque?.chequeDate > fields[0].min) {
+          fields[0].min = cheque.chequeDate;
+          if (fields[0].value < cheque.chequeDate) fields[0].value = cheque.chequeDate;
+        }
+        if (state.mode === 'live') fields[0].max = ctx.today();
+        attrs = allocationField(ctx, fields, movement, movement.debit + movement.credit,
+          currencyPrecision(state), baseCurrency(state));
+      }
     }
     fields.push(ctx.noteField(action !== 'acc-clear' && !(action === 'acc-journal' && value === 'template')));
   }
-  dialog(title, subtitle, formHTML(action, fields, extra));
+  dialog(title, subtitle, formHTML(action, fields, extra, attrs));
   const form = d.querySelector('form');
   form.dataset.value = value;
   if (!previous && action === 'acc-journal' && value.startsWith('use:')) {
     const template = state.setup.find(r => r.type === 'journal_template' && r.ref === value.slice(4));
     template.lines.forEach((line,i) => {
       for (const key of ['account','debit','credit']) form.elements[key+i].value = line[key];
+      const prefix = rowPrefix(i);
+      for (const key of ['center','book'])
+        if (line[key] && form.elements[prefix+key]) form.elements[prefix+key].value = line[key];
+      for (const [code, value] of Object.entries(line.dimensions ?? {})) {
+        const select = form.elements.namedItem(prefix + dimensionKey(code));
+        if (select) select.value = value;
+      }
     });
     form.elements.note.value = template.note || template.name;
   }

@@ -1,10 +1,16 @@
 import { StockEventDto, type StockUnitFields } from '../../inventory/dto/inventory.dto.js';
 
 type SaleLine = {
+  center?: string;
+  book?: string;
+  dimensions?: Record<string, string>;
   qty: string | number;
   price: string | number;
   taxRate?: string | number;
+  taxTemplate?: string;
   taxRevision?: string;
+  listRate?: string;
+  discountRate?: string;
 } & (
   | ({ product?: 'item'; item: string; location: string } & StockUnitFields)
   | { product: 'eggs' | 'manure'; flock: string; pack?: string | number; eggUom?: string }
@@ -14,6 +20,13 @@ export class SaleDto extends StockEventDto {
   // An existing customer can be selected from a receivable or an advance.
   party?: string;
   partyRef?: string;
+  amendedFrom?: string;
+  customerOrder?: string;
+  contactName?: string;
+  contactPhone?: string;
+  billingAddress?: string;
+  shippingAddress?: string;
+  terms?: string;
   declare dueDate?: string;
   declare invoiceRateRef?: string;
   // The original single-line editor and the line-based invoice share a route.

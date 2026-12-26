@@ -73,6 +73,8 @@ test('تستعيد الروابط السجل والتبويب وفترة الت�
   for (const url of [
     href, '/settings?view=translations', '/reports?tab=journal&flock=F01&account=111&month=2026-06',
     '/accounts/general-ledger?account=111&from=2026-04&mode=demo&month=2026-06',
+    '/accounts/settings?desk=professional&section=fiscal-year&mode=demo&month=2026-06',
+    '/accounts/trial-balance?desk=professional',
     '/accounts/purchase-invoices?party=xyz&status=unpaid&period=all',
     '/unit-conversions?category=mass&from=kg&to=gram', '/units?new=1&category=mass',
   ]) assert.equal(farmRoute(url).url, url);
@@ -92,6 +94,8 @@ test('ترفض وجهات العودة الخارجية والمسارات ال�
   assert.equal(farmRoute('/settings?view=secret&password=secret&email=a&code=123#x').url, '/settings');
   assert.equal(farmRoute('/reports?tab=constructor&month=2026-13&mode=other').url, '/reports');
   assert.equal(farmRoute('/accounts/general-ledger?from=2026-13&account=bad&token=test').url, '/accounts/general-ledger');
+  assert.equal(farmRoute('/accounts/settings?desk=other&section=company').url, '/accounts/settings');
+  assert.equal(farmRoute('/accounts/budget?desk=professional&section=company').url, '/accounts/budget?desk=professional');
   assert.equal(farmRoute('/accounts/constructor'), null);
   assert.equal(farmRoute('/accounts/general-ledger/more'), null);
   assert.equal(adminReturnURL('/admin/email-log?recipient=email&status=failed&page=0'), '/admin/email-log?status=failed');

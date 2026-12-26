@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { mountFarm } from '../_client/mount-farm.js';
+import Startup from './Startup.js';
 
 // Section renderers own the escaped markup inside these boundaries. Editors
 // restore focus, dialogs and unsaved fields immediately after each redraw.
@@ -37,7 +38,7 @@ export default function FarmClient({ section, view, loading, entry }) {
   return (
     <div id="app" ref={root} data-section={screen?.page ?? section}>
       {!screen ? (
-        <main className="loading">{loading}</main>
+        <Startup label={loading} />
       ) : screen.kind === 'workspace' ? (
         <Workspace key={screen.generation} {...screen} />
       ) : (

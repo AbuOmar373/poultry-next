@@ -15,6 +15,7 @@ export class FxRateDto extends EventDto {
 export class FxClearanceDto extends EventDto {
   fxAccount!: string;
   transactionRef!: string;
+  allocatedAmount?: number;
 }
 
 export class FxBuyDto extends EventDto {

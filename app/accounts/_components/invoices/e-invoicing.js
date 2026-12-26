@@ -1,4 +1,5 @@
 import { readTaxDocument, taxRequest } from '../../_api/tax.js';
+import { baseCurrency } from '../../../../public/base-currency.js';
 
 // The server derives quantities, totals, taxes, exchange rates and references
 // from the posted document. This screen collects only missing fiscal data.
@@ -42,6 +43,12 @@ const sourceRows = state => {
 
 export function render(ctx,exporting) {
   const {state,tr,view,btn,link,E,M,table,panel,csv,pill} = ctx;
+  if (baseCurrency(state) !== 'SAR') {
+    const reason = tr('تتطلب الفوترة الإلكترونية السعودية أن تكون العملة الأساسية للشركة {currency}.', {currency:'SAR'});
+    if (exporting) throw Error(reason);
+    return panel(tr('الفوترة الإلكترونية السعودية'), reason, '',
+      link('electronic-invoice-register',tr('سجل الفواتير الإلكترونية'),{},'btn'));
+  }
   const {rows,configured,issuer} = state.taxDocuments;
   const title = labels(tr);
   const show = row => btn(tr('معاينة'),'acc-tax-view',row.uuid,'small');
@@ -195,6 +202,7 @@ async function preview(ctx,uuid) {
 }
 
 export function open(ctx,action,ref) {
+  if (baseCurrency(ctx.state) !== 'SAR') return;
   if (action==='acc-tax-view') return preview(ctx,ref);
   if (['acc-tax-standard','acc-tax-simplified','acc-tax-credit','acc-tax-debit'].includes(action)) return draft(ctx,action,ref);
   const {tr,state,E,dialog,formHTML} = ctx;

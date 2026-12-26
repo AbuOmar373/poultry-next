@@ -1,14 +1,18 @@
 import type { FarmUser, Mode, Translate } from '../common/context.js';
 import type { FarmStore } from '../database/farm-store.js';
+import type { CancelDeliveryDto, CancelInvoicesDto, OrganizeInvoicesDto, InvoiceDeliveryDto, InvoicePaymentDto } from './accounting/dto/invoice.dto.js';
+import type { PurchaseHoldDto } from './purchases/dto/purchases.dto.js';
 import type {
   AccountingSettingsDto,
   ProfessionalSettingsDto,
   ImportAccountingDto,
   ReconcilePaymentsDto,
   SaveBudgetDto,
+  InvoiceDraftDto,
 } from './accounting/dto/accounting.dto.js';
 import type {
   AutoMatchBankDto,
+  BankStatementDto,
   MatchBankDto,
   SaveClearancesDto,
   ScheduleBankDto,
@@ -47,12 +51,13 @@ interface MonthlyArchive {
 }
 
 interface BankFeed {
-  status(mode: Mode, month: string, accounts: unknown[]): Promise<unknown>;
+  localStatement(mode: Mode, body: BankStatementDto, actor: string): Promise<{ count: number }>;
+  status(mode: Mode, month: string, accounts: unknown[], baseCurrency: string): Promise<unknown>;
   schedules(mode: Mode): Promise<unknown[]>;
   auto(mode: Mode, body: AutoMatchBankDto, actor: string, lang: string): Promise<unknown>;
   schedule(mode: Mode, body: ScheduleBankDto, actor: string): Promise<unknown>;
   sync(mode: Mode, body: SyncBankDto, lang: string): Promise<ProviderJob>;
-  match(mode: Mode, body: MatchBankDto, actor: string, lang: string): Promise<{ ref: string }>;
+  match(mode: Mode, body: MatchBankDto, actor: string, lang: string): Promise<{ ref: string } | { count: number }>;
   statement(mode: Mode, body: SaveClearancesDto, actor: string, lang: string): Promise<{ count: number }>;
 }
 
@@ -63,7 +68,7 @@ interface ExchangeRates {
 }
 
 interface TaxDocuments {
-  status(mode: Mode, month: string): Promise<unknown>;
+  status(mode: Mode, month: string, baseCurrency: string): Promise<unknown>;
   details(mode: Mode, uuid: string | null): Promise<unknown>;
   prepare(mode: Mode, body: PrepareTaxDocumentDto, actor: string): Promise<{ uuid: string; status: 'draft' }>;
   discard(mode: Mode, body: DiscardTaxDraftDto, actor: string): Promise<{ ok: true }>;
@@ -72,6 +77,20 @@ interface TaxDocuments {
 }
 
 export interface FinanceStore {
+  purchasePayment(mode: Mode, body: InvoicePaymentDto, actor: string, lang: string): Promise<object>;
+  purchaseReceipt(mode: Mode, body: InvoiceDeliveryDto, actor: string): Promise<object>;
+  cancelPurchaseReceipt(mode: Mode, body: CancelDeliveryDto, actor: string): Promise<object>;
+  cancelPurchases(mode: Mode, body: CancelInvoicesDto, actor: string, lang: string): Promise<{ count: number }>;
+  organizePurchases(mode: Mode, body: OrganizeInvoicesDto, actor: string): Promise<{ count: number } | null>;
+  purchaseDraft(mode: Mode, body: InvoiceDraftDto, actor: string, lang: string): Promise<object | null>;
+  cancelledPurchases(mode: Mode, month: string): Promise<object[]>;
+  purchaseHold(mode: Mode, body: PurchaseHoldDto, actor: string): Promise<{ count: number }>;
+  salesPayment(mode: Mode, body: InvoicePaymentDto, actor: string, lang: string): Promise<object>;
+  salesDelivery(mode: Mode, body: InvoiceDeliveryDto, actor: string): Promise<object>;
+  cancelSalesDelivery(mode: Mode, body: CancelDeliveryDto, actor: string): Promise<object>;
+  cancelSales(mode: Mode, body: CancelInvoicesDto, actor: string, lang: string): Promise<{ count: number }>;
+  organizeSales(mode: Mode, body: OrganizeInvoicesDto, actor: string): Promise<{ count: number } | null>;
+  salesAssignees(language: string): Promise<{ username: string; name: string }[]>;
   monthly: MonthlyArchive;
   rates: ExchangeRates;
   bank: BankFeed;
@@ -80,9 +99,11 @@ export interface FinanceStore {
   saveBudget(mode: Mode, body: SaveBudgetDto, actor: string): Promise<object | null>;
   reconcilePayments(mode: Mode, body: ReconcilePaymentsDto, actor: string, lang: string): Promise<{ count: number }>;
   saveClearances(mode: Mode, body: SaveClearancesDto, actor: string, lang: string): Promise<{ count: number }>;
-  saveProfessional(mode: Mode, body: ProfessionalSettingsDto, actor: string): Promise<object | null>;
   saveAccountingSettings(mode: Mode, body: AccountingSettingsDto, actor: string): Promise<object | null>;
+  saveProfessional(mode: Mode, body: ProfessionalSettingsDto, actor: string): Promise<object | null>;
   settings(mode: Mode, body: FarmSettingsDto, actor: string, lang: string, t: Translate): Promise<FarmSettingsDto>;
+  salesDraft(mode: Mode, body: InvoiceDraftDto, actor: string, lang: string): Promise<object | null>;
+  cancelledSales(mode: Mode, month: string): Promise<object[]>;
   voidEvent(mode: Mode, ref: string, reason: string, actor: string, lang: string): Promise<{ ref: string }>;
   getAudit(mode: Mode): Promise<unknown[]>;
   load(mode: Mode, includeVoided?: boolean): Promise<unknown>;

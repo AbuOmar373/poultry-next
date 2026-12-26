@@ -3,10 +3,11 @@ class BankAccountDto {
   fxAccount?: string;
 }
 
-export class AutoMatchBankDto {
-  fxAccount!: string;
+export class AutoMatchBankDto extends BankAccountDto {
   from!: string;
   to!: string;
+  manual?: boolean;
+  autoPartial?: boolean;
 }
 
 export class ScheduleBankDto extends BankAccountDto {
@@ -15,18 +16,40 @@ export class ScheduleBankDto extends BankAccountDto {
   time?: string;
   lookback?: number;
   autoMatch?: boolean;
+  autoPartial?: boolean;
 }
 
 export class SyncBankDto extends BankAccountDto {
   from!: string;
   to!: string;
   autoMatch?: boolean;
+  autoPartial?: boolean;
+}
+
+interface BankAllocation {
+  id: string;
+  transactionRef: string;
+  lineNo?: number;
+  ref: string;
+  allocatedAmount: number;
 }
 
 export class MatchBankDto extends BankAccountDto {
-  id!: string;
-  transactionRef!: string;
-  ref!: string;
+  manual?: boolean;
+  id?: string;
+  transactionRef?: string;
+  lineNo?: number;
+  ref?: string;
+  allocatedAmount?: number;
+  allocations?: BankAllocation[];
+}
+
+export class BankStatementDto extends BankAccountDto {
+  currency!: string;
+  precision!: number;
+  rows?: {reference: string; date: string; amount: number}[];
+  removeId?: string;
+  reason?: string;
 }
 
 export class SaveClearancesDto extends BankAccountDto {
@@ -35,7 +58,9 @@ export class SaveClearancesDto extends BankAccountDto {
   entries!: {
     ref: string;
     transactionRef: string;
+    lineNo?: number;
     date: string;
     amount: number;
+    allocatedAmount?: number;
   }[];
 }

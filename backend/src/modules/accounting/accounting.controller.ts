@@ -3,6 +3,7 @@ import { Context, type FarmContext } from '../../common/context.js';
 import { FarmData, TranslatedInput } from '../../common/route.js';
 import {
   ImportAccountingDto,
+  InvoiceDraftDto,
   SaveBudgetDto,
   ReconcilePaymentsDto,
   AccountingSettingsDto,
@@ -40,6 +41,18 @@ export class AccountingController {
   @Post('accounting/professional')
   saveProfessional(@Context() ctx: FarmContext, @Body() body: ProfessionalSettingsDto) {
     return this.accounting.saveProfessional(ctx, body);
+  }
+
+  @Post('accounting/sales-draft')
+  @TranslatedInput()
+  salesDraft(@Context() ctx: FarmContext, @Body() body: InvoiceDraftDto) {
+    return this.accounting.invoiceDraft(ctx, body, 'salesDraft');
+  }
+
+  @Post('accounting/purchase-draft')
+  @TranslatedInput()
+  purchaseDraft(@Context() ctx: FarmContext, @Body() body: InvoiceDraftDto) {
+    return this.accounting.invoiceDraft(ctx, body, 'purchaseDraft');
   }
 
   @Post('void')

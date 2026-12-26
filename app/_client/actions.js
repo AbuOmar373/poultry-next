@@ -22,6 +22,9 @@ export function createActions(ui) {
   const { toast } = ui.widgets;
 
   async function action(e) {
+    for (const open of root.querySelectorAll('[data-dash-menu][open]')) {
+      if (!open.contains(e.target)) open.open = false;
+    }
     const menu = root.querySelector('.item-add details[open]');
     if (menu && !menu.contains(e.target)) menu.open = false;
     const b = e.target.closest('[data-action]');
@@ -146,6 +149,7 @@ export function createActions(ui) {
           return;
         }
       }
+      if (a === 'nav' && v === 'professional') return await navigate('accounts', 'professional');
       if (a === 'nav') return await navigate(v);
 
       if (a === 'reopen') return openDialog(a, model.state.closedThrough, model.state.closedVersion);
@@ -160,7 +164,7 @@ export function createActions(ui) {
           const t = i.side === 'ar' ? 'receive' : 'pay';
           openDialog('event', t, {
             invoice: i.ref,
-            amount: invoiceAmount(i),
+            amount: invoiceAmount(i, model.state),
             date: defaultDate(t) < i.date ? i.date : defaultDate(t),
           });
         }

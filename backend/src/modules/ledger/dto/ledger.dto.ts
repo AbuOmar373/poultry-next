@@ -32,7 +32,9 @@ export class OpenDueDto extends EventDto {
 
 export class JournalDto extends EventDto {
   declare note: string;
-  lines!: { account: string; debit?: string | number; credit?: string | number }[];
+  transfer?: boolean;
+  lines!: { account: string; debit?: string | number; credit?: string | number;
+    center?: string; book?: string; dimensions?: Record<string, string> }[];
 }
 
 export class ReverseJournalDto extends EventDto {
@@ -64,5 +66,7 @@ export class ExpenseDto extends EventDto {
 
 export class ClearanceDto extends EventDto {
   transactionRef!: string;
+  allocatedAmount?: number;
+  lineNo?: number;
   declare cashAccount: string;
 }

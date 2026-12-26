@@ -1,3 +1,5 @@
+import { currencyPrecision } from '../../../../public/base-currency.js';
+import { minorUnits } from '../../../../public/invoice-currency.js';
 import { importEntries } from '../../_api/ledger.js';
 import { accountGroups } from './books.js';
 
@@ -51,7 +53,7 @@ export function previewImport(source, kind, { state, tr }) {
     const refs = new Set(state.events.map(e => e.ref));
     return data.map(([ref, party, direction, amount, dueDate, note], index) => {
       if (!ref || ref.length > 80 || refs.has(ref) || !party || party.length > 160 ||
-          !['ar', 'ap', 'wages'].includes(direction) || !/^\d{1,11}(\.\d{1,2})?$/.test(amount) ||
+          !['ar', 'ap', 'wages'].includes(direction) || !/^\d{1,11}(\.\d{1,3})?$/.test(amount) || minorUnits(amount, currencyPrecision(state)) == null ||
           Number(amount) <= 0 || Number(amount) > 10_000_000_000 || (dueDate && !validDate(dueDate)) ||
           note.length > 500) throw invalidRow(tr, index + 2);
       refs.add(ref);
@@ -90,7 +92,7 @@ export function previewImport(source, kind, { state, tr }) {
   return rows;
 }
 
-function grid({ tr, E, table, M }, kind, rows) {
+function grid({ tr, E, table, M, state }, kind, rows) {
   if (kind === 'account') {
     const groups = accountGroups(tr);
     return table([tr('الرمز'), tr('اسم الحساب'), tr('التصنيف'), tr('المجموعة الرئيسية'), tr('النوع')],
@@ -99,7 +101,7 @@ function grid({ tr, E, table, M }, kind, rows) {
   }
   const labels = directions(tr);
   return table([tr('المرجع'), tr('الطرف'), tr('نوع الذمة'), tr('المبلغ'), tr('تاريخ الاستحقاق'), tr('ملاحظة')],
-    rows.map(r => [E(r.ref), E(r.party), E(labels[r.direction]), M(Math.round(Number(r.amount) * 100)),
+    rows.map(r => [E(r.ref), E(r.party), E(labels[r.direction]), M(minorUnits(r.amount, currencyPrecision(state))),
       E(r.dueDate || '—'), E(r.note || '—')]));
 }
 

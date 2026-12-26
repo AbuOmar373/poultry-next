@@ -7,6 +7,7 @@ export function importItemRow(api, value) {
 export function saveLinkedItem(save, form) {
   const value = itemValue(form);
   if (form.linkedControl?.name === 'assetItem') Object.assign(value, { isFixedAsset: true, isStockItem: false });
+  if (form.linkedControl?.name === 'expenseItem') Object.assign(value, { isStockItem: false, isPurchaseItem: true });
   return save('master', { kind: 'item', value });
 }
 

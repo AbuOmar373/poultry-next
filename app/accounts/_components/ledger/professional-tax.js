@@ -18,13 +18,12 @@ export function taxDefinitions(ctx, kind, exporting) {
   if (exporting) return csv(kind, heads, rows);
   const hint = byItem ? tr('تسري نسبة الصنف على بنود الفواتير الجديدة قبل قواعد الضريبة. يمكن تعديلها عند إدخال الفاتورة.') :
     tr('تُطبّق القاعدة الأكثر تحديدًا للصنف والطرف، ثم الأعلى أولوية. اترك الشرط فارغًا ليشمل الجميع.');
-  const back = link('tax-templates', tr('قوالب الضرائب والاستقطاع'), {}, 'btn small');
   const actions = !byItem && !sources.size ?
     btn(tr('قالب ضريبة المبيعات'), 'acc-setup-tax_template', 'sale', 'small', 'plus') +
     btn(tr('قالب ضريبة المشتريات'), 'acc-setup-tax_template', 'purchase', 'small', 'plus') :
     btn(tr('إضافة'), 'acc-ptax-' + kind, '', 'primary', 'plus');
   return panel(title(kind, tr), hint, table([...heads, ''], rows.map(row =>
-    [...row.map(E), btn(tr('تعديل'), 'acc-ptax-' + kind, row[0], 'small', 'edit')])), back + actions);
+    [...row.map(E), btn(tr('تعديل'), 'acc-ptax-' + kind, row[0], 'small', 'edit')])), actions);
 }
 
 export function open(ctx, action, code) {

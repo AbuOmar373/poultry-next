@@ -1,3 +1,4 @@
+import { currencyStep } from '../../public/base-currency.js';
 import { flockEvents } from '../flocks/_api/flocks.js';
 import { assetEvents } from '../assets/_api/assets.js';
 import { productionEvents } from '../daily/_api/daily.js';
@@ -5,8 +6,10 @@ import { stockEvents } from '../inventory/_api/inventory.js';
 import { saleEvents } from '../sales/_api/sales.js';
 import { financeEvents } from '../accounts/_api/events.js';
 import { findUnit } from '../units/_components/units.js';
+import { isExpenseItem } from '../../public/expense-items.js';
 import { extraAccountingFields, settlementInput, suggestDueDate } from '../accounts/_components/index.js';
 import { suggestTax } from '../accounts/_components/ledger/professional-tax.js';
+import { collectDimensions, dimensionPrefix } from '../../public/accounting-dimensions.js';
 
 export function createEvents(ui) {
   const { model } = ui;
@@ -39,18 +42,41 @@ export function createEvents(ui) {
     for (const [type, submit] of Object.entries(actions)) eventForms.set(type, { fields, submit });
   }
 
+  function itemOptions(t, date) {
+    return model.state.items.filter((x) => {
+      if (t === 'expense') return isExpenseItem(x, date);
+      if (x.disabled || x.hasVariants) return false;
+      if (t === 'asset' || t === 'open_asset') return x.isFixedAsset;
+      return x.isStockItem !== false && !x.isFixedAsset &&
+        findUnit(model.state, x.unit, x.unitCode)?.enabled !== false &&
+        (t !== 'purchase' || x.isPurchaseItem !== false) && (t !== 'sale' || x.isSalesItem !== false);
+    }).map((x) => [x.code, x.code + ' · ' + x.name + ' (' + x.unit + ')']);
+  }
+
+  function watchExpenseDate(form) {
+    let date = form.elements.date.value;
+    function update() {
+      const { date: input, expenseItem } = form.elements;
+      if (!input.value || input.value === date) return;
+      date = input.value;
+      const selected = expenseItem.value;
+      const options = document.createDocumentFragment();
+      for (const [code, label] of itemOptions('expense', date)) {
+        options.append(new Option(label, code, false, code === selected));
+      }
+      expenseItem.replaceChildren(expenseItem.options[0], options);
+    }
+    const changed = ({ target }) => { if (target.name === 'date') update(); };
+    form.addEventListener('input', changed);
+    form.addEventListener('change', changed);
+    form.addEventListener('draft-restored', update);
+  }
+
   function eventFields(t, preset = {}) {
+    const date = preset.date ?? defaultDate(t);
     const barnOpts = model.state.barns.map((x) => [x.code, x.code + ' · ' + x.name]),
       locOpts = model.state.locations.map((x) => [x.code, x.name]),
-      itemOpts = model.state.items.filter((x) => {
-        if (x.disabled || x.hasVariants) return false;
-        if (t === 'expense') return true;
-        if (t === 'asset' || t === 'open_asset') return x.isFixedAsset;
-        return x.isStockItem !== false && !x.isFixedAsset &&
-          findUnit(model.state, x.unit, x.unitCode)?.enabled !== false &&
-          (t !== 'purchase' || x.isPurchaseItem !== false) && (t !== 'sale' || x.isSalesItem !== false);
-      })
-        .map((x) => [x.code, x.code + ' · ' + x.name + ' (' + x.unit + ')']),
+      itemOpts = itemOptions(t, date),
       active = model.state.flocks.filter((f) => !f.disposed),
       fo = (fs) =>
         fs.map((f) => [f.code, f.code + ' · ' + barnName(f.barn) + (f.disposed ? ' ' + tr('(مستبعد)') : '')]),
@@ -92,7 +118,7 @@ export function createEvents(ui) {
       locOpts, itemOpts, flockOpts, raising, producing, pendingAssets,
     });
     const common = customFields ?? [
-      df('date', tr('تاريخ الحركة'), defaultDate(t)),
+      df('date', tr('تاريخ الحركة'), date),
       tf('ref', tr('رقم المستند'), newRef(t), true, tr('يمكن استبداله برقم الفاتورة الفعلي؛ لا تكرر المرجع.')),
     ];
     // Keep defaults active on everyday forms even when options are collapsed.
@@ -100,7 +126,8 @@ export function createEvents(ui) {
     const full = model.page === 'accounts' && model.accountingPath.startsWith('/accounts/');
     const optional = new Set(['invoiceRateRef','paymentRateRef','fxAccount','settlementRateRef',
       'withholdingRate','termRef','paymentMode','center','book','taxTemplate','dueDate']);
-    const advanced = full ? [] : accounting.filter(f=>optional.has(f.name) && !f.required && !Object.hasOwn(preset,f.name));
+    const advanced = full ? [] : accounting.filter(f=>(optional.has(f.name) || f.name.startsWith(dimensionPrefix)) &&
+      !f.required && !Object.hasOwn(preset,f.name));
     const fields = [
       ...common,
       ...specific,
@@ -130,6 +157,7 @@ export function createEvents(ui) {
       target,
     );
     const form = document.getElementById(formId);
+    if (t === 'expense') watchExpenseDate(form);
     if (t === 'asset' || t === 'open_asset' || t === 'asset_edit') {
       form.elements.barn.closest('.field').insertAdjacentHTML('afterend', assetAllocationFields(asset));
       if (asset) {
@@ -137,7 +165,7 @@ export function createEvents(ui) {
         const message = opening
           ? tr('يُسجّل فرق التكلفة فقط في حقوق الملكية الافتتاحية بتاريخ السريان.')
           : tr('يُضاف فرق التكلفة إلى الرصيد غير المسدد لفاتورة الشراء الأصلية أو يُخصم منه بتاريخ السريان.');
-        form.elements.amount.min = '0.01';
+        form.elements.amount.min = currencyStep(model.state);
         // Any depreciation before this month rules out conversion to land.
         // The server also checks days earlier in the chosen month.
         if (!asset.ready || asset.accumulated > assetPeriod(asset))
@@ -154,13 +182,15 @@ export function createEvents(ui) {
     stockUnits.mount(form);
     if (!Object.hasOwn(preset, 'taxRate')) suggestTax(form, model.state);
     settlementInput(form, accountingContext());
-    suggestDueDate(form, model.state.accountingSettings);
+    suggestDueDate(form, model.state.accountingSettings, model.state.setup);
     if (t === 'daily') dailyPreview();
   }
   async function submitEvent(f, raw, save, saved) {
     const t = f.dataset.type;
     f.partyPicker?.prepare(raw);
     stockUnits.prepare(f, raw);
+    Object.assign(raw, collectDimensions(raw));
+    for (const key of Object.keys(raw)) if (key.startsWith(dimensionPrefix)) delete raw[key];
     if (f.elements.taxRate?.dataset.taxRevision) raw.taxRevision = f.elements.taxRate.dataset.taxRevision;
     if (t === 'asset' || t === 'open_asset' || t === 'asset_edit') collectAssetAllocation(f, raw);
     const r = await eventForms.get(t).submit(save, raw);

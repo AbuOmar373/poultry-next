@@ -1,3 +1,4 @@
+import { currencyPrecision, moneyScale } from '../../../public/base-currency.js';
 export function createAllocation(ui) {
   const { model } = ui;
   const { finance } = ui.permissions;
@@ -18,8 +19,8 @@ export function createAllocation(ui) {
       code,
       name: asset.name,
       category: asset.category,
-      amount: (asset.cost / 100).toFixed(2),
-      residual: (asset.residual / 100).toFixed(2),
+      amount: (asset.cost / moneyScale(model.state)).toFixed(currencyPrecision(model.state)),
+      residual: (asset.residual / moneyScale(model.state)).toFixed(currencyPrecision(model.state)),
       lifeMonths: asset.lifeMonths,
       allocationScope: asset.allocationScope,
       barn: asset.barn ?? '',

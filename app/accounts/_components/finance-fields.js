@@ -1,3 +1,4 @@
+import { currencyPrecision, moneyScale } from '../../../public/base-currency.js';
 import { invoiceAmount } from './index.js';
 
 export function createFinanceForm(ui) {
@@ -19,7 +20,8 @@ export function createFinanceForm(ui) {
         break;
       case 'expense':
         specific = [
-          sf('expenseItem', tr('بند المصروف'), itemOpts),
+          sf('expenseItem', tr('بند المصروف'), itemOpts, '', true,
+            tr('تظهر الخدمات المسموح بشرائها والسارية في تاريخ الحركة فقط.')),
           party(),
           fl(flockOpts, false),
           flag('admin', tr('هل المصروف إداري / توزيع؟')),
@@ -35,7 +37,7 @@ export function createFinanceForm(ui) {
           .map((i) => [
             i.ref,
             i.ref + ' · ' + i.party + ' ' + tr('· باقي') + ' ' +
-              (i.foreign ? invoiceAmount(i) + ' ' + i.foreign.currency : F(i.balance / 100, 2) + ' ' + tr('ريال')),
+              (i.foreign ? invoiceAmount(i, model.state) + ' ' + i.foreign.currency : F(i.balance / moneyScale(model.state), currencyPrecision(model.state)) + ' ' + tr('ريال')),
           ]);
         specific = [sf('invoice', tr('الفاتورة المستحقة'), opts, choose(opts)), amount()];
         help = tr('القبض أو السداد يخفض الذمة فقط، ويمكن أن يكون جزئيًا.');

@@ -86,3 +86,12 @@ test('Aging and gross/net profit subtotals match GL balances, escapes user text'
   for (const view of Object.keys(menu(String)[2]))
     assert.doesNotMatch(run(view, { period: 'all' }, false), /<Store>|undefined|NaN/);
 });
+
+test('اختيار حسابات مجمل الربح يغيّر التصنيف ويحفظ صافي النتيجة ومردودات الفترة', () => {
+  const exclude = code => ({...state,chartOfAccounts:state.chartOfAccounts.map(a=>
+    a.code===code ? {...a,includeInGross:false} : a)});
+  const gross = (data,params={})=>run('gross-net-profit',params,true,data).at(-1).slice(1);
+  assert.deepEqual(gross(exclude('518')),[140,0,140,0,70,state.earnings/100]);
+  assert.deepEqual(gross(exclude('405')),[0,70,-70,140,0,state.earnings/100]);
+  assert.deepEqual(gross(exclude('518'),{from:'2026-03'}),[-20,0,-20,0,-10,-10]);
+});

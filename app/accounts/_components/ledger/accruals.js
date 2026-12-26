@@ -1,3 +1,4 @@
+import { currencyStep, moneyScale } from '../../../../public/base-currency.js';
 import { accrualsMenu as menu } from '../extension-menus.js';
 export function types(tr) {
   return {
@@ -25,7 +26,8 @@ export function render(ctx, exporting) {
       <option value="month" ${all ? '' : 'selected'}>${E(ctx.monthName(month))}</option>
     </select></label>`;
   const today = state.mode === 'live' ? ctx.today() : '2099-12-31';
-  const cutoff = today < month + '-31' ? today : month + '-31';
+  const end = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5), 0)).toISOString().slice(0, 10);
+  const cutoff = today < end ? today : end;
   const addPlan = btn(tr('إضافة خطة'), 'acc-accruals-plan', '', 'primary', 'plus');
   const addSub = plans.length ? btn(tr('إضافة اشتراك'), 'acc-accruals-subscribe', '', 'primary', 'plus') : addPlan;
 
@@ -33,7 +35,7 @@ export function render(ctx, exporting) {
   // require special presentation, and action controls never enter a CSV file.
   function show(subtitle, headers, rows, moneyCols, refs, controls, action) {
     if (exporting) return csv(view, headers, rows.map(row =>
-      headers.map((_, i) => moneyCols.includes(i) ? row[i] / 100 : row[i])));
+      headers.map((_, i) => moneyCols.includes(i) ? row[i] / moneyScale(state) : row[i])));
     const format = (v, i) => moneyCols.includes(i) ? M(v) : refs.includes(i) ? detail(v) : E(v);
     const body = rows.map(row => {
       const cells = row.slice(0, headers.length).map(format);
@@ -75,16 +77,18 @@ export function render(ctx, exporting) {
     const rows = subscriptions.map(s => {
       const plan = planByRef.get(s.planRef);
       const pending = s.schedule.filter(r => !r.ref && !r.cancelled);
-      const outstanding = pending.filter(r => r.dueDate <= cutoff).length;
-      const status = s.stopDate ? tr('متوقف') : !pending.length ? tr('مكتمل') : tr('نشط');
+      const outstanding = pending.filter(r => r.dueDate <= cutoff).reduce((sum, r) => sum + (r.amount ?? plan.amount), 0);
+      const overdue = s.policy && pending.length && Date.parse(pending[0].dueDate) + s.policy.graceDays * 86400000 < Date.parse(cutoff);
+      const status = s.autoStopped ? tr('متوقف بعد فترة السماح') : s.stopDate ? tr('متوقف') :
+        !pending.length ? tr('مكتمل') : overdue ? tr('متأخر') : tr('نشط');
       return [s.ref, s.party, plan.name, side(tr, plan.flow), s.serviceStart, s.schedule.length,
-        pending[0]?.dueDate || '—', plan.amount * outstanding, status, s];
+        pending[0]?.dueDate || '—', outstanding, status, s];
     });
     return show(tr('تشمل القيمة المستحقة الدورات التي حلّ موعدها ولم تُسوَّ بعد.'),
       [tr('المرجع'), tr('الطرف'), tr('الخطة'), tr('النوع'), tr('بداية الخدمة'), tr('عدد الدورات'),
         tr('أقرب استحقاق مفتوح'), tr('المستحق'), tr('الحالة')], rows, [7], [0],
       link('subscription-schedule', tr('دورات القبض والصرف')) + addSub,
-      s => s.stopRef ? detail(s.stopRef) : s.schedule.at(-1).dueDate > cutoff
+      s => s.stopRef ? detail(s.stopRef) : !s.stopDate && s.schedule.at(-1).dueDate > cutoff
         ? btn(tr('إيقاف'), 'acc-accruals-stop', s.ref, 'small danger') : '');
   }
   const rows = [];
@@ -95,7 +99,7 @@ export function render(ctx, exporting) {
       const due = r.dueDate <= cutoff;
       const status = r.cancelled ? tr('ملغاة') : r.ref ? tr('مسددة') : due ? tr('مستحقة') : tr('مجدولة');
       rows.push([r.dueDate, sub.ref, sub.party, plan.name, r.cycle, booking(tr, plan.flow),
-        plan.amount, status, r.date || '—', r.ref || '', !r.cancelled && !r.ref && due ?
+        r.amount ?? plan.amount, status, r.date || '—', r.ref || '', !r.cancelled && !r.ref && due ?
           { ref: sub.ref, cycle: r.cycle, flow: plan.flow } : null]);
     }
   }
@@ -128,7 +132,7 @@ export function open(ctx, action, value) {
   if (type === 'deferred_contract' || type === 'subscription_plan') {
     fields.push(tf('name', type === 'deferred_contract' ? tr('العقد') : tr('الخطة')),
       sf('flow', tr('النوع'), ['income', 'expense'].map(k => [k, side(tr, k)])),
-      nf('amount', type === 'deferred_contract' ? tr('المبلغ (ريال)') : tr('مبلغ الدورة'), '', '0.01', 0.01));
+      nf('amount', type === 'deferred_contract' ? tr('المبلغ (ريال)') : tr('مبلغ الدورة'), '', currencyStep(state), 1 / moneyScale(state)));
   }
   if (type === 'subscription')
     fields.push(sf('planRef', tr('الخطة'), plans.map(p => [p.ref, p.ref + ' · ' + p.name + ' · ' + side(tr, p.flow)]), value));
@@ -141,7 +145,7 @@ export function open(ctx, action, value) {
   } else if (type === 'subscription_plan') {
     fields.push({ ...nf('interval', tr('الفاصل بالأشهر'), 1, '1', 1), max: 12 });
   } else if (type === 'subscription') {
-    fields.push({ ...nf('cycles', tr('عدد الدورات'), 12, '1', 1), max: 120 });
+    fields.push({ ...nf('cycles', tr('عدد الدورات'), state.professional?.find(r => r.kind === 'subscriptions')?.cycles ?? 12, '1', 1), max: 120 });
   } else {
     const [ref, cycle] = type === 'subscription_stop' ? [value] : JSON.parse(value);
     const sub = subscriptions.find(s => s.ref === ref);
@@ -157,7 +161,7 @@ export function open(ctx, action, value) {
       dateField.min = row.dueDate;
       fields.push({ ...tf('cycle', tr('رقم الدورة'), cycle), readOnly: true });
       extra = ctx.list([[tr('الطرف'), E(sub.party)], [tr('الخطة'), E(plan.name)],
-        [tr('تاريخ الاستحقاق'), row.dueDate], [booking(tr, plan.flow), M(plan.amount)]]);
+        [tr('تاريخ الاستحقاق'), row.dueDate], [booking(tr, plan.flow), M(row.amount ?? plan.amount)]]);
     }
     if (dateField.value < dateField.min) dateField.value = dateField.min;
   }

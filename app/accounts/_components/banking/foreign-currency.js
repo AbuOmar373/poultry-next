@@ -1,5 +1,9 @@
+import { minorUnits, toHalalas } from '../../../../public/invoice-currency.js';
+import { baseCurrency, currencyPrecision, moneyScale } from '../../../../public/base-currency.js';
 import { currencyRequest } from '../../_api/banking.js';
-import { invoiceSide } from '../parties/statements.js';
+import { invoiceCutoff, invoiceSide } from '../parties/statements.js';
+import { activePurchaseHolds } from '../parties/matching.js';
+import { allocationCells, allocationEvent, allocationField, allocationHeads } from './allocations.js';
 
 export function types(tr) {
   return {
@@ -24,10 +28,9 @@ const amount = (ctx, units, precision) =>
 
 // This is only a preview. The server recomputes the value from the linked
 // quote and history, including backdated sales, before committing a journal.
-function equivalent(units, rate) {
-  const [whole, part = ''] = rate.split('.');
-  const micros = BigInt(whole + part.padEnd(6, '0'));
-  return Number((BigInt(units) * micros + 5_000_000n) / 10_000_000n);
+function equivalent(units, rate, state) {
+  const micros = minorUnits(rate, 6);
+  return micros && toHalalas(units, 3, micros, currencyPrecision(state));
 }
 
 function syncWindow({state,month,today}) {
@@ -61,6 +64,26 @@ function syncStatus({state,tr,E}) {
     '">' + text.map(E).join('<br>') + '</div>';
 }
 
+function syncActions(ctx) {
+  const { state, tr, btn } = ctx;
+  return (syncWindow(ctx) ? btn(tr('مزامنة أسعار الصرف'),'acc-fx-sync','','primary') : '') +
+    (state.exchangeRates ? btn(tr('المزامنة اليومية'),'acc-fx-schedule','','small') : '');
+}
+
+export function exchangeSettings(ctx) {
+  const { state, tr, panel, link, list, btn } = ctx;
+  const policy = state.professional?.find(row => row.kind === 'policy');
+  const currencies = [...new Set(state.fx.accounts.map(a => a.currency))].join(' · ');
+  const heading = [tr('العملة الأساسية') + ' · ' + baseCurrency(state), currencies].filter(Boolean).join(' — ');
+  return panel(tr('المزامنة اليومية'), heading,
+    syncStatus(ctx) || ctx.E(tr('تُدخل الأسعار يدويًا. يحتفظ كل مستند بمرجع السعر الذي اختير عند تسجيله.')),
+    syncActions(ctx) + link('exchange-rates', tr('أسعار الصرف'), {}, 'btn small') +
+      link('currencies', tr('حسابات العملات الأجنبية'), {}, 'btn small')) +
+    panel(tr('منع الترحيل بأسعار صرف قديمة'), '',
+      list([[tr('أقصى عمر لسعر الصرف بالأيام'), policy?.enforceFreshRates ? policy.staleDays : tr('غير مفعّل')]]),
+      btn(tr('تعديل'), 'acc-policy-policy', '', 'small', 'edit'));
+}
+
 function rateList(ctx, exporting) {
   const { state, view, tr, csv, table, panel, btn, E, refText, link } = ctx;
   const purpose = purposes(tr);
@@ -76,8 +99,7 @@ function rateList(ctx, exporting) {
     syncStatus(ctx) + table(heads, rows.map(r => [refText(r.date), btn(r.ref, 'detail', r.ref, 'small ghost'),
       refText(r.currency), E(purpose[r.purpose]), refText(r.fxRate),
       ...(sources ? [E(r.provider || tr('إدخال يدوي')),r.sourceDate ? refText(r.sourceDate) : '—'] : [])])),
-    (syncWindow(ctx) ? btn(tr('مزامنة أسعار الصرف'),'acc-fx-sync','','primary') : '') +
-      (state.exchangeRates ? btn(tr('المزامنة اليومية'),'acc-fx-schedule','','small') : '') +
+    syncActions(ctx) +
     (state.fx.accounts.length ? btn(tr('تسجيل سعر صرف'), 'acc-fx-rate', '', 'primary', 'plus') : '') +
       link('currencies', tr('حسابات العملات الأجنبية'), {}, 'btn small'));
 }
@@ -89,12 +111,13 @@ function holdings(ctx, exporting) {
   const heads = [tr('حساب العملة'), tr('المرجع'), tr('رمز العملة'), tr('رصيد العملة'),
     hasReceipts ? tr('تكلفة الرصيد') : tr('تكلفة الشراء'), tr('القيمة الدفترية'), tr('فرق محقق'), tr('فرق غير محقق')];
   if (exporting) return csv(view, heads, accounts.map(a => [a.fxName, a.ref, a.currency, a.units / 1000,
-    a.cost / 100, a.book / 100, a.realized / 100, a.unrealized / 100]));
+    a.cost / moneyScale(state), a.book / moneyScale(state), a.realized / moneyScale(state), a.unrealized / moneyScale(state)]));
   const rows = accounts.map(a => {
     let tools = btn(tr('سعر الصرف'), 'acc-fx-rate', a.currency, 'small');
     if (rates.some(r => compatible(r, a, 'fx_buy'))) tools += btn(tr('شراء'), 'acc-fx-buy', a.ref, 'small');
     if (a.units && rates.some(r => compatible(r, a, 'fx_sell'))) tools += btn(tr('بيع'), 'acc-fx-sell', a.ref, 'small');
     tools += btn(tr('استيراد كشف البنك'),'acc-statement','fx:' + a.ref,'small','upload');
+    tools += btn(tr('إضافة حركات كشف البنك'),'acc-feed-statement','fx:' + a.ref,'small','plus');
     return [link('currency-ledger', a.fxName, { fxAccount: a.ref }), btn(a.ref, 'detail', a.ref, 'small ghost'),
       refText(a.currency), amount(ctx, a.units, a.precision), M(a.cost), M(a.book), M(a.realized),
       M(a.unrealized), `<div class="actions">${tools}</div>`];
@@ -134,7 +157,7 @@ function ledger(ctx, exporting) {
   function details(row) {
     const cells = [];
     const blank = exporting ? '' : '—';
-    const money = value => value == null ? blank : exporting ? value / 100 : M(value);
+    const money = value => value == null ? blank : exporting ? value / moneyScale(state) : M(value);
     const units = (n, digits) => exporting ? n / 10 ** digits : E(ctx.F(n / 10 ** digits,digits));
     const text = value => exporting ? value : E(value);
     if (equivalents) cells.push(money(row.equivalent));
@@ -155,32 +178,49 @@ function ledger(ctx, exporting) {
       units(s.paymentAmount,s.paymentPrecision),units(s.paymentTax,s.paymentPrecision),units(s.paymentNet,s.paymentPrecision),
     ]);
   }
-  const clearanceHeads = [tr('تاريخ المطابقة'),tr('مرجع المطابقة')];
+  const cheques = new Map((state.banking?.cheques ?? []).filter(c => c.fxAccount).map(c => [c.paymentRef, c]));
+  const withParts = rows.some(row => row.allocations?.length);
+  const clearanceHeads = [...(withParts ? allocationHeads(tr) : []), tr('تاريخ المطابقة'),tr('مرجع المطابقة')];
+  function cells(row) {
+    if (!withParts) return [];
+    const precision = accounts.get(row.fxAccount).precision;
+    return allocationCells(ctx, row, Math.abs(row.units) / 10 ** (3 - precision), precision, exporting);
+  }
+  function action(row) {
+    const clearance = row.clearance;
+    if (clearance) return '<div class="actions">' + btn(clearance.ref,'detail',clearance.ref,'small ghost') +
+      (!row.allocations?.length && clearance.date > (state.closedThrough || '')
+        ? btn(tr('إلغاء المطابقة'),'void',clearance.ref,'small danger') : '') + '</div>';
+    if (!row.units) return '—';
+    const cheque = cheques.get(row.ref);
+    if (cheque && state.mode === 'live' && ctx.today?.() < cheque.chequeDate) return E(tr('قيد المطابقة'));
+    return cheque ? btn(tr('مطابقة'),'acc-banking-clear',cheque.ref,'small')
+      : btn(tr('مطابقة'),'acc-fx-clear',row.ref,'small');
+  }
   if (exporting) return csv(view, [...heads, tr('مرجع سعر الصرف'), tr('حساب نقدي'), ...clearanceHeads], rows.map(row => [
     row.date, row.ref, label(accounts.get(row.fxAccount)), TYPE[row.type], rates.get(row.rateRef).fxRate,
-    row.units / 1000, row.balance / 1000, row.cash / 100, row.book / 100, row.realized / 100, row.revaluation / 100,
+    row.units / 1000, row.balance / 1000, row.cash / moneyScale(state), row.book / moneyScale(state), row.realized / moneyScale(state), row.revaluation / moneyScale(state),
     ...details(row),
-    row.rateRef, row.cashAccount || '',row.clearance?.date ?? '',row.clearance?.ref ?? '',
+    row.rateRef, row.cashAccount || '',...cells(row),row.clearance?.date ?? '',row.clearance?.ref ?? '',
   ]));
   const picker = `<label class="caption">${E(tr('حساب العملة'))}
     <select class="select-top" data-acc-filter="fxAccount"><option value="">${E(tr('جميع الحسابات'))}</option>
     ${selected && !accounts.has(selected) ? `<option selected value="${E(selected)}">${E(tr('غير متاح'))}</option>` : ''}
     ${[...accounts.values()].map(a => `<option value="${E(a.ref)}" ${a.ref === selected ? 'selected' : ''}>${E(label(a) + ' · ' + a.ref)}</option>`).join('')}
     </select></label>`;
+  const wallet = selected ? accounts.get(selected) : accounts.size === 1 ? state.fx.accounts[0] : null;
   return panel(tr('دفتر العملات'), tr('من بداية التسجيل حتى نهاية الشهر'),
     table([...heads,...clearanceHeads], rows.map(row => {
       const a = accounts.get(row.fxAccount);
       const clearance = row.clearance;
-      const action = clearance ? '<div class="actions">' + btn(clearance.ref,'detail',clearance.ref,'small ghost') +
-        (clearance.date > (state.closedThrough || '') ? btn(tr('إلغاء المطابقة'),'void',clearance.ref,'small danger') : '') +
-        '</div>' : row.units ? E(tr('قيد المطابقة')) : '—';
       return [refText(row.date), btn(row.ref, 'detail', row.ref, 'small ghost'), E(label(a)), E(TYPE[row.type]),
         btn(rates.get(row.rateRef).fxRate, 'detail', row.rateRef, 'small ghost'),
         amount(ctx, row.units, a.precision), amount(ctx, row.balance, a.precision),
         M(row.cash), M(row.book), M(row.realized), M(row.revaluation),...details(row),
-        clearance ? refText(clearance.date) : '—', action];
+        ...cells(row), clearance ? refText(clearance.date) : '—', action(row)];
     })), picker + link('currencies', tr('حسابات العملات الأجنبية'), {}, 'btn small') +
-      link('bank-feed',tr('مزامنة الحركات البنكية ومطابقتها'),selected ? {fxAccount:selected} : {},'btn small'));
+      (wallet ? btn(tr('إضافة حركات كشف البنك'),'acc-feed-statement','fx:' + wallet.ref,'small','plus') : '') +
+      link('bank-feed',tr('مزامنة الحركات البنكية ومطابقتها'),wallet ? {fxAccount:wallet.ref} : {},'btn small'));
 }
 
 function valuations(ctx, exporting) {
@@ -191,12 +231,12 @@ function valuations(ctx, exporting) {
     tr('سعر الصرف'), tr('القيمة الجديدة'), tr('فرق التقييم')];
   const rows = state.fx.accounts.filter(a => a.units).map(a => {
     const rate = rates.get(a.currency);
-    const value = rate ? equivalent(a.units, rate.fxRate) : null;
+    const value = rate ? equivalent(a.units, rate.fxRate, state) : null;
     return { a, rate, value, difference: value == null ? null : value - a.book };
   });
   if (exporting) return csv(view, heads, rows.map(({ a, rate, value, difference }) => [
-    label(a), a.units / 1000, a.book / 100, rate?.date, rate?.fxRate, value == null ? null : value / 100,
-    difference == null ? null : difference / 100,
+    label(a), a.units / 1000, a.book / moneyScale(state), rate?.date, rate?.fxRate, value == null ? null : value / moneyScale(state),
+    difference == null ? null : difference / moneyScale(state),
   ]));
   return panel(tr('إعادة تقييم العملات'), tr('تظهر المعاينة بأحدث سعر عام. لا يتغير رصيد العملة أو النقدية عند ترحيل فرق التقييم.'),
     table([...heads, ''], rows.map(({ a, rate, value, difference }) => [
@@ -210,6 +250,8 @@ function valuations(ctx, exporting) {
 
 function invoices(ctx, exporting) {
   const { state, view, tr, F, M, E, csv, table, panel, btn, link, TYPE } = ctx;
+  const holds = activePurchaseHolds(state,state.purchaseHolds?.length ? invoiceCutoff(ctx) : undefined);
+  const base = baseCurrency(state);
   const types = new Map((state.events ?? []).map(e => [e.ref, e.type]));
   const taxes = new Map((state.collections?.withheld ?? []).map(w => [w.ref,w.tax]));
   const settlements = new Map();
@@ -234,19 +276,19 @@ function invoices(ctx, exporting) {
     }).join(' · ');
   }
   // An invoice may be paid from several accounts. Sum only like currencies
-  // and keep foreign wallet net amounts separate from the SAR equivalents.
+  // and keep foreign wallet net amounts separate from the book values.
   for (const s of state.fx.settlements) {
     const group = groupFor(s.invoice);
     if (detached.has(s.ref)) {
       showPaid = true;
       continue;
     }
-    addAmount(group.net,s.paymentCurrency ?? 'SAR',s.paymentPrecision ?? 2,s.paymentNet ?? s.value - (taxes.get(s.ref) || 0));
+    addAmount(group.net,s.paymentCurrency ?? base,s.paymentPrecision ?? currencyPrecision(state),s.paymentNet ?? s.value - (taxes.get(s.ref) || 0));
     group.realized += s.realized;
     group.wallet += s.walletRealized ?? 0;
   }
   const allocations = state.collections?.allocations ?? [];
-  // A SAR invoice may have had a SAR allocation before the foreign one.
+  // A base-currency invoice may have had a domestic allocation before the foreign one.
   // Mark it first to include both without depending on allocation order.
   for (const a of allocations) if (a.invoice && a.cross) groupFor(a.invoice);
   for (const a of allocations) {
@@ -258,7 +300,7 @@ function invoices(ctx, exporting) {
     group.matched += a.invoiceAmount ?? a.foreign?.amount ?? a.applied ?? a.value;
     const source = a.cross ? a.advanceForeign : a.foreign;
     hasCross ||= !!a.cross;
-    addAmount(group.advances,source?.currency ?? 'SAR',source?.precision ?? 2,a.advanceAmount ?? source?.amount ?? a.value);
+    addAmount(group.advances,source?.currency ?? base,source?.precision ?? currencyPrecision(state),a.advanceAmount ?? source?.amount ?? a.value);
   }
   const rows = state.invoices.filter(i => i.foreign || settlements.has(i.ref)).reverse();
   const heads = [tr('التاريخ'),tr('الفاتورة'),tr('العملية'),tr('الطرف'),tr('رمز العملة'),tr('سعر الصرف'),
@@ -267,7 +309,7 @@ function invoices(ctx, exporting) {
   if (showPaid) heads.push(tr('المسدد بعملة الفاتورة'),tr('الدفعات المطابقة بعملة الفاتورة'));
   if (hasCross) heads.push(tr('الدفعات المطابقة بعملاتها'));
   const cells = rows.map(bill => {
-    const f = bill.foreign ?? {currency:'SAR',precision:2,fxRate:'1',total:bill.total,balance:bill.balance};
+    const f = bill.foreign ?? {currency:base,precision:currencyPrecision(state),fxRate:'1',total:bill.total,balance:bill.balance};
     const type = types.get(bill.ref) ?? (bill.side === 'ar' ? 'sale' : 'purchase');
     const description = type === 'sale' ? tr('فاتورة بيع') : type === 'purchase' ? tr('فاتورة شراء') : TYPE[type];
     const group = settlements.get(bill.ref);
@@ -283,8 +325,9 @@ function invoices(ctx, exporting) {
       paid.push(exporting ? text : E(text || '—'));
     }
     if (exporting) return [bill.date,bill.ref,description,bill.party,f.currency,f.fxRate,total,balance,
-      bill.total / 100,bill.balance / 100,realized / 100,...(hasWallet ? [net,wallet / 100] : []),...paid];
-    const settle = bill.balance ? btn(bill.side === 'ar' ? tr('قبض') : tr('سداد'),'settle',bill.ref,'small') : '';
+      bill.total / moneyScale(state),bill.balance / moneyScale(state),realized / moneyScale(state),...(hasWallet ? [net,wallet / moneyScale(state)] : []),...paid];
+    const settle = bill.balance && holds.has(bill.ref) ? tr('معلّقة') :
+      bill.balance ? btn(bill.side === 'ar' ? tr('قبض') : tr('سداد'),'settle',bill.ref,'small') : '';
     const print = invoiceSide(type) ? btn(tr('طباعة الفاتورة'),'acc-invoice',bill.ref,'small') : '';
     return [E(bill.date),btn(bill.ref,'detail',bill.ref,'small ghost'),E(description),E(bill.party),E(f.currency),
       f.rateRef ? btn(f.fxRate,'detail',f.rateRef,'small ghost') : E(f.fxRate),E(F(total,f.precision)),E(F(balance,f.precision)),
@@ -312,7 +355,7 @@ export function render(ctx, exporting) {
 
 const actions = {
   'acc-fx-account': 'fx_account', 'acc-fx-rate': 'fx_rate', 'acc-fx-buy': 'fx_buy',
-  'acc-fx-sell': 'fx_sell', 'acc-fx-revalue': 'fx_revalue',
+  'acc-fx-sell': 'fx_sell', 'acc-fx-revalue': 'fx_revalue', 'acc-fx-clear':'fx_clearance',
 };
 
 export function open(ctx, action, value) {
@@ -342,11 +385,33 @@ export function open(ctx, action, value) {
     { ...df('date', tr('تاريخ الحركة'), date), min: state.start },
     { ...tf('ref', tr('رقم المستند'), newRef(type)), maxLength: 80 },
   ];
+  if (type === 'fx_clearance') {
+    const movement = movements.find(row => row.ref === value);
+    if (!movement?.units || movement.clearance ||
+        state.banking?.cheques?.some(c => c.fxAccount && c.paymentRef === value)) return;
+    const wallet = accounts.find(a => a.ref === movement.fxAccount);
+    if (!wallet) return;
+    const total = Math.abs(movement.units) / 10 ** (3 - wallet.precision);
+    const first = movement.date;
+    fields[0] = { ...df('date',tr('تاريخ المطابقة'),date < first ? first : date),
+      min:first, max:state.mode === 'live' ? ctx.today() : undefined };
+    fields.push({ ...tf('transactionRef', tr('مرجع الحركة'), value), readOnly:true },
+      { ...tf('fxAccount', tr('حساب العملة'), wallet.ref), readOnly:true });
+    const attrs = allocationField(ctx, fields, movement, total, wallet.precision, wallet.currency);
+    fields.push(noteField());
+    const summary = '<div class="callout">' + E(movement.units > 0 ? tr('قبض') : tr('دفع')) + ' ' +
+      amount(ctx, Math.abs(movement.units), wallet.precision) + ' ' + E(wallet.currency) + '</div>';
+    dialog(types(tr)[type], label(wallet), formHTML(action, fields, summary, attrs));
+    return;
+  }
   const account = accounts.find(a => a.ref === value);
   let preview = '';
   if (type === 'fx_account') {
+    const currency = baseCurrency(state);
+    const hint = currency === 'SAR' ? tr('ثلاثة أحرف مثل USD أو EUR') :
+      tr('أدخل رمزًا من ثلاثة أحرف يختلف عن عملة الشركة {currency}.', {currency});
     fields.push({ ...tf('fxName', tr('اسم الحساب')), full: true, maxLength: 80 },
-      { ...tf('currency', tr('رمز العملة'), '', true, tr('ثلاثة أحرف مثل USD أو EUR')), maxLength: 3 },
+      { ...tf('currency', tr('رمز العملة'), '', true, hint), maxLength: 3 },
       { ...nf('precision', tr('منازل العملة العشرية'), 2, '1'), max: 3 });
   } else if (type === 'fx_rate') {
     const currencies = [...new Set(accounts.map(a => a.currency))];
@@ -372,6 +437,15 @@ export function open(ctx, action, value) {
   }
   fields.push(noteField());
   dialog(types(tr)[type], subtitle, formHTML(action, fields, preview));
+  if (type === 'fx_account') {
+    const field = document.getElementById(action).elements.currency;
+    const currency = baseCurrency(state);
+    const validate = () => field.setCustomValidity(field.value.trim().toUpperCase() === currency
+      ? tr('أدخل رمزًا من ثلاثة أحرف يختلف عن عملة الشركة {currency}.', {currency}) : '');
+    field.addEventListener('input',validate);
+    field.form.addEventListener('draft-restored',validate);
+    return;
+  }
   if (!preview) return;
   const form = document.getElementById(action);
   form.dataset.fxAccount = account.ref;
@@ -397,9 +471,9 @@ export function open(ctx, action, value) {
       output.textContent = tr('راجع المبلغ ورصيد حساب العملة.');
       return;
     }
-    const sar = equivalent(units, rate.fxRate);
-    output.innerHTML = summary + ' · ' + E(tr('المقابل بالريال')) + ' ' + M(sar) +
-      (type === 'fx_revalue' ? ' · ' + E(tr('فرق التقييم')) + ' ' + M(sar - last.book) : '');
+    const book = equivalent(units, rate.fxRate, state);
+    output.innerHTML = summary + ' · ' + E(tr('المقابل بالريال')) + ' ' + M(book) +
+      (type === 'fx_revalue' ? ' · ' + E(tr('فرق التقييم')) + ' ' + M(book - last.book) : '');
   }
   form.addEventListener('input', update);
   form.addEventListener('change', update);
@@ -408,6 +482,7 @@ export function open(ctx, action, value) {
 }
 
 export function payload(form, raw) {
+  if (form.id === 'acc-fx-clear') return ['event', {event:allocationEvent(form, {...raw, type:'fx_clearance'})}];
   return currencyRequest(form, raw, actions[form.id]);
 }
 

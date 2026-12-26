@@ -73,6 +73,73 @@ test('الفوترة والإشعارات والجدولة البنكية وال
       await previous.dispose();
       return result;
     };
+    const nextMonth = new Date(date);
+    nextMonth.setUTCMonth(nextMonth.getUTCMonth()+1);
+    const period = '?mode=demo&month='+nextMonth.toISOString().slice(0,7);
+    for (const [width,menu] of [[1280,'.sidebar .nav'],[390,'.mobile-nav']]) {
+      await page.setViewportSize({width,height:844});
+      await page.goto(origin+'/'+period,{waitUntil:'domcontentloaded'});
+      const advanced = page.locator(menu+' a:last-child');
+      assert.equal(await advanced.innerText(),'متقدم');
+      assert.equal(await advanced.getAttribute('href'),'/accounts/professional'+period);
+      await advanced.click();
+      await page.locator('.acc-professional').waitFor();
+      assert.equal(page.url(),origin+'/accounts/professional'+period);
+      const pro = page.locator(width===390 ? '.mobile-nav .professional-nav' : '.sidebar .professional-nav');
+      const toggle = page.locator('.acc-nav-toggle > summary');
+      if (width===390) await toggle.click();
+      assert.equal(await pro.locator('[aria-current=page]').innerText(),'الصفحة الرئيسية');
+      assert.equal(await pro.locator('a[data-action=acc-link]').count(),41);
+      assert.equal(await pro.locator('a:last-child.acc-nav-back').innerText(),'العودة للنظام العادي');
+      assert.deepEqual(await pro.locator('.acc-nav-group summary').allTextContents(),
+        ['تقارير','الخدمات المصرفية','الضرائب','الميزانية','الإعدادات']);
+      await pro.locator('summary').last().click();
+      await pro.getByRole('link',{name:'السنة المالية',exact:true}).click();
+      assert.equal(await page.locator('.acc-detail h1').innerText(),'السنة المالية');
+      assert.equal(new URL(page.url()).searchParams.get('section'),'fiscal-year');
+      await page.reload({waitUntil:'domcontentloaded'});
+      if (width===390) await toggle.click();
+      const selected = pro.locator('details[open] [aria-current=page]');
+      assert.equal(await selected.innerText(),'السنة المالية');
+      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      await pro.locator('.acc-nav-back').click();
+      await advanced.waitFor();
+      assert.equal(page.url(),origin+'/'+period);
+      await page.goBack();
+      await page.locator('.acc-detail h1').waitFor();
+      assert.equal(await selected.textContent(),'السنة المالية');
+      await page.goForward();
+      await advanced.waitFor();
+      await page.locator(menu+' [data-value=accounts]').click();
+      await page.locator('.acc-professional-link').waitFor();
+      assert.equal(page.url(),origin+'/accounts'+period);
+      assert.equal(await page.locator('.professional-nav').count(),0);
+      await page.locator('.acc-figure[href^="/accounts/sales-invoices"]').click();
+      await page.locator('.acc-detail h1').waitFor();
+      assert.equal(await page.locator('.professional-nav').count(),0);
+      await page.locator('.acc-crumbs a').first().click();
+      await page.locator('.acc-professional-link').click();
+      await page.locator('.acc-professional').waitFor();
+      // Each destination must render its own view and remain selected in the professional menu.
+      const destinations = await page.evaluate(() => {
+        const selector = '.sidebar .professional-nav a[data-action=acc-link]';
+        return Array.from(document.querySelectorAll(selector), (item,index) => {
+          document.querySelectorAll(selector)[index].click();
+          const active = document.querySelectorAll('.sidebar .professional-nav [aria-current=page]');
+          return {
+            label:item.textContent, href:location.href, active:active.length===1 && active[0].textContent,
+            rendered:!!document.querySelector('.accounting .panel') && !/NaN|undefined|Infinity/.test(document.querySelector('.accounting').innerText),
+            overflow:document.documentElement.scrollWidth>innerWidth,
+          };
+        });
+      });
+      assert.equal(new Set(destinations.map(row=>row.href)).size,41);
+      for (const row of destinations) {
+        assert.equal(row.active,row.label);
+        assert(row.rendered && !row.overflow,row.label+' '+width);
+        assert(row.href.endsWith(period.slice(1)),row.href);
+      }
+    }
     await page.goto(origin+'/accounts/bank-feed?mode=demo',{waitUntil:'domcontentloaded'});
     await action('feed-sync').and(page.locator('[data-value="111"]')).click();
     assert.equal((await submit('bank-sync')).count,1);
@@ -257,6 +324,7 @@ test('الفوترة والإشعارات والجدولة البنكية وال
     await button('acc-feed-sync','fx:EUR-W').click();
     const auto = page.locator('#acc-feed-sync [name=autoMatch]');
     assert(await auto.isChecked());
+    assert.equal(await page.locator('#acc-feed-sync [name=autoPartial]').isChecked(),false);
     await auto.uncheck();
     assert.equal((await submit('bank-sync')).count,3);
     await button('acc-feed-auto','fx:EUR-W').click();
@@ -294,8 +362,11 @@ test('الفوترة والإشعارات والجدولة البنكية وال
     assert.equal(await automatic.isChecked(),false);
     await set({time:'23:59',lookback:'5'});
     await automatic.check();
+    const partialSchedule = page.locator('#acc-feed-schedule [name=autoPartial]');
+    assert.equal(await partialSchedule.isChecked(),false);
+    await partialSchedule.check();
     const schedule = await submit('bank-schedule');
-    assert.deepEqual([schedule.time,schedule.lookback,schedule.autoMatch],['23:59',5,true]);
+    assert.deepEqual([schedule.time,schedule.lookback,schedule.autoMatch,schedule.autoPartial],['23:59',5,true,true]);
     await button('acc-feed-disable',account.id).click();
     assert.equal((await submit('bank-schedule')).enabled,false);
 
@@ -385,6 +456,65 @@ test('الفوترة والإشعارات والجدولة البنكية وال
     assert.equal(undo.collections.advances.find(a=>a.ref==='EUR-ADVANCE').foreign.balance,250);
     assert.equal(undo.invoices.find(i=>i.ref==='MULTI-S').foreign.balance,
       matched.invoices.find(i=>i.ref==='MULTI-S').foreign.balance);
+    // Reuse the sandbox bank row with two equal deposits and a single receipt.
+    // Date and signed amount alone cannot identify its journal line.
+    const row = undo.bankFeed.rows.find(r=>r.clearanceRef===match.ref);
+    assert(row);
+    await post('void?mode=demo',{ref:match.ref,reason:'إعادة مطابقة الكشف'});
+    await post('event?mode=demo',{event:{date:row.date,type:'journal',ref:'J-CASH',note:'إيداعان',lines:[
+      {account:'111',debit:46},{account:'213',credit:92},{account:'111',debit:46},
+    ]}});
+    await page.goto(origin+'/accounts/bank-feed?mode=demo',{waitUntil:'domcontentloaded'});
+    await button('acc-feed-auto','111').click();
+    assert.deepEqual(await submit('bank-auto'),{matched:0,remaining:1});
+    await button('acc-feed-match',row.id).click();
+    const options = page.locator('#acc-feed-match [name=transactionRef]');
+    const values = await options.locator('option').evaluateAll(opts=>opts.map(o=>o.value).filter(Boolean));
+    for (const id of [['TEST-RECEIPT'],['J-CASH',1],['J-CASH',3]]) assert(values.includes(JSON.stringify(id)));
+    await options.selectOption(JSON.stringify(['J-CASH',3]));
+    const linked = await submit('bank-match');
+    const checked = await stateNow();
+    assert.deepEqual(checked.clearances.filter(c=>c.transactionRef==='J-CASH').map(c=>[c.ref,c.lineNo]),[[linked.ref,3]]);
+    assert.equal(checked.bankFeed.rows.find(r=>r.id===row.id).clearanceRef,linked.ref);
+    await post('void?mode=demo',{ref:linked.ref,reason:'تصحيح البند'});
+    const released = await stateNow();
+    assert(!released.bankFeed.rows.find(r=>r.id===row.id).clearanceRef);
+    assert.deepEqual(released.balances,checked.balances);
+    await page.setViewportSize({width:390,height:844});
+    await page.reload({waitUntil:'domcontentloaded'});
+    await button('acc-feed-sync','111').click();
+    assert.equal((await submit('bank-sync')).count,1);
+    const otherDeposit = (await stateNow()).bankFeed.rows.find(r=>r.cashAccount==='111' && r.id!==row.id);
+    await button('acc-feed-allocate',row.id).click();
+    const editor = page.locator('#acc-feed-allocate');
+    const allocation = name => editor.locator('[name="'+name+'"]');
+    assert.equal(await allocation('bankRow0').inputValue(),row.id);
+    await allocation('voucher0').selectOption(JSON.stringify(['TEST-RECEIPT']));
+    assert.equal(Number(await allocation('portion0').inputValue()),46);
+    await allocation('portion0').fill('16');
+    await editor.locator('[data-bank-add]').click();
+    await allocation('voucher1').selectOption(JSON.stringify(['J-CASH',3]));
+    assert.equal(Number(await allocation('portion1').inputValue()),30);
+    await editor.locator('[data-bank-add]').click();
+    await allocation('bankRow2').selectOption(otherDeposit.id);
+    await allocation('voucher2').selectOption(JSON.stringify(['J-CASH',3]));
+    assert.equal(Number(await allocation('portion2').inputValue()),16);
+    await allocation('portion2').fill('17');
+    assert(await editor.locator('[type=submit]').isDisabled());
+    await allocation('portion2').fill('16');
+    assert(await page.locator('#dialog').evaluate(d=>d.scrollWidth<=d.clientWidth+1));
+    assert.deepEqual(await submit('bank-match'),{count:3});
+    const distributed = await stateNow();
+    const splitBank = distributed.bankFeed.rows.find(r=>r.id===row.id);
+    assert.deepEqual(splitBank.allocations.map(a=>[a.transactionRef,a.lineNo,a.allocatedAmount]),
+      [['TEST-RECEIPT',undefined,1600],['J-CASH',3,3000]]);
+    assert.equal(splitBank.remainingAmount,0);
+    assert.equal(distributed.bankFeed.rows.find(r=>r.id===otherDeposit.id).remainingAmount,400);
+    assert.deepEqual(distributed.balances,released.balances);
+    await button('acc-feed-allocate',otherDeposit.id).click();
+    await allocation('voucher0').selectOption(JSON.stringify(['TEST-RECEIPT']));
+    assert.equal(Number(await allocation('portion0').inputValue()),4);
+    assert.equal(await allocation('voucher0').locator('option[value=\'["J-CASH",3]\']').count(),0);
     assert.deepEqual(errors,[]);
   } finally {
     await browser?.close();

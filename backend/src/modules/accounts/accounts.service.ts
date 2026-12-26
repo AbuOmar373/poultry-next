@@ -9,6 +9,7 @@ export class AccountsService {
     requireRole(finance(ctx.u));
     const { originalCode, ...value } = body;
     const record = await ctx.store.saveMaster(ctx.mode, 'account', value, ctx.u.username, ctx.lang, originalCode);
-    return ctx.json(record, 201);
+    if (!record) return ctx.error('تغيّرت بيانات الحساب. أعد فتحه لمراجعة التعديلات قبل الحفظ.', 409);
+    return ctx.json(record, originalCode === undefined ? 201 : 200);
   }
 }

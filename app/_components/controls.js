@@ -1,3 +1,4 @@
+import { currencyPrecision, moneyScale } from '../../public/base-currency.js';
 import { createStockUnits } from '../../public/stock-units.js';
 
 export function createWidgets(ui) {
@@ -70,7 +71,7 @@ export function createWidgets(ui) {
       .sort((a, b) => b[1] - a[1]);
     const total = pairs.reduce((s, x) => s + x[1], 0);
     return total
-      ? `${pairs.map(([k, v], i) => `<div class="barline"><span>${E(model.COST[k] ?? k)}</span><div class="track"><span ${i === 0 ? 'class="accent"' : ''} style="width:${Math.max(1, (v / total) * 100)}%"></span></div><span class="num">${F(v / 100, 2)}</span></div>`).join('')}<div class="total-row"><span>${tr('إجمالي تكلفة الإنتاج')}</span><span>${SR(total)}</span></div>`
+      ? `${pairs.map(([k, v], i) => `<div class="barline"><span>${E(model.COST[k] ?? k)}</span><div class="track"><span ${i === 0 ? 'class="accent"' : ''} style="width:${Math.max(1, (v / total) * 100)}%"></span></div><span class="num">${F(v / moneyScale(model.state), currencyPrecision(model.state))}</span></div>`).join('')}<div class="total-row"><span>${tr('إجمالي تكلفة الإنتاج')}</span><span>${SR(total)}</span></div>`
       : empty(tr('لا توجد تكاليف إنتاج'), tr('تظهر التكاليف بعد تسجيل الاستهلاك والمصروفات.'));
   }
   function trend() {

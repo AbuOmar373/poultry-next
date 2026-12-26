@@ -1,5 +1,6 @@
 import { findUnit } from './units.js';
 import { priceForeignInvoice } from './invoice-currency.js';
+import { currencyPrecision } from './base-currency.js';
 import { formulaNeedsRounding, stockRule } from './conversion-formulas.js';
 import { isExact, parts, stockByRatio } from './conversion-ratios.js';
 import {
@@ -280,7 +281,8 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
     const ratio = stock && ratioOf(f.uom);
     const { result, stockPart, enteredPart, rounded } = movementAmounts(qty.value, factor, formula, type === 'adjust', ratio);
     const quote = f.invoiceRateRef?.value && farm().fx.rates.find(row => row.ref === f.invoiceRateRef.value);
-    const precision = quote ? farm().fx.accounts.find(a => a.currency === quote.currency).precision : 2;
+    const basePrecision = currencyPrecision(farm());
+    const precision = quote ? farm().fx.accounts.find(a => a.currency === quote.currency).precision : basePrecision;
     if (f.invoiceRateRef) {
       f.invoiceRateRef.setCustomValidity(quote && quote.date > f.date.value ?
         tr('اختر سعر صرف صالحًا للعملة ونوع الحركة وتاريخها.') : '');
@@ -297,7 +299,7 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
       if (changed === 'price') manualPrices.add(f.price);
       if (resetPrice || (!manualPrices.has(f.price) &&
           (changed === 'invoiceRateRef' || (formula && type === 'sale' && changed === 'qty')))) {
-        // A suggested inventory price is denominated in SAR. Never reuse
+        // Inventory suggestions are in the company currency. Never reuse
         // that number as a foreign-currency quote.
         const rate = !quote && type === 'sale' && item?.standardRate;
         f.price.value = type === 'adjust' ? '0' : rateAtRatio(rate, stockPart, enteredPart);
@@ -358,7 +360,7 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
     if ((type === 'purchase' || type === 'sale') && (!stock || (item && (factor || result != null)))) {
       const values = { quantity:scaled(qty.value,3), price:scaled(f.price.value,4),
         freight:scaled(f.freight?.value || '0',precision), vat:scaled(f.taxRate?.value || '0',2),
-        rate:scaled(quote?.fxRate ?? '1',6), precision };
+        rate:scaled(quote?.fxRate ?? '1',6), precision, basePrecision };
       const total = Object.values(values).every(v => v != null) && priceForeignInvoice(values);
       if (total) {
         if (quote) content += line(tr('إجمالي الفاتورة'), amount(total.total / 10 ** precision, quote.currency));

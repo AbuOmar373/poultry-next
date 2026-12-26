@@ -31,4 +31,5 @@ export class ChequeIssueDto extends EventDto {
 
 export class ChequeClearanceDto extends EventDto {
   transactionRef!: string;
+  allocatedAmount?: number;
 }

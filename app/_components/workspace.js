@@ -1,5 +1,7 @@
 import { farmPage, syncWorkspaceLinks } from '../../public/farm-routes.js';
 import { mountPartyPicker } from './party-picker.js';
+import { isProfessional } from '../accounts/_components/professional-menu.js';
+import { professionalNavigation } from '../accounts/_components/professional-navigation.js';
 
 export function createShell(ui) {
   const { model, root } = ui;
@@ -19,6 +21,18 @@ export function createShell(ui) {
         ? owner()
         : finance() || ['dashboard', 'flocks', 'inventory', 'daily', 'settings'].includes(id),
     );
+  }
+  function regularNavigation(nav, jumpButton) {
+    function navLink(id, label, icon, href = navURL(id)) {
+      const active = model.page === id;
+      return `<a href="${E(href)}" class="${active ? 'active' : ''}" data-action="nav" data-value="${id}" ${active ? 'aria-current="page"' : ''}>${I(icon)}${E(label)}</a>`;
+    }
+    let navButtons = nav.map(([id, label, icon]) => navLink(id, label, icon)).join('');
+    if (finance()) navButtons += navLink('professional', tr('متقدم'), 'calculator', navURL('accounts', 'professional'));
+    return {
+      desktop: `<div class="nav-label">${tr('مساحة العمل')}</div><nav class="nav">${navButtons}</nav>`,
+      mobile: `<nav class="mobile-nav">${jumpButton}${navButtons}</nav>`,
+    };
   }
   // Native month inputs follow the browser's language instead of the app's.
   function periodPicker() {
@@ -50,12 +64,8 @@ export function createShell(ui) {
     writeURL(ui.masters.masterDesks[model.page] && farmPage(location.pathname) === model.page ? withPeriod(address()) : currentURL());
     const jumpButton = `<button type="button" data-jump class="jump-search" aria-label="${tr('البحث السريع')}"
       aria-keyshortcuts="Control+k Meta+k">${I('search')}<span>${tr('البحث السريع')}</span><kbd dir="ltr">${/Mac/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</kbd></button>`;
-    const navButtons = nav
-      .map(
-        ([id, l, ic]) =>
-          `<a href="${E(navURL(id))}" class="${model.page === id ? 'active' : ''}" data-action="nav" data-value="${id}" ${model.page === id ? 'aria-current="page"' : ''}>${I(ic)}${E(l)}</a>`,
-      )
-      .join('');
+    const professional = model.page === 'accounts' && isProfessional(model.accountingPath);
+    const navigation = professional ? professionalNavigation(ui, jumpButton) : regularNavigation(nav, jumpButton);
     if (model.page !== 'subscription') model.renewalLog = null;
     const decision = model.page !== 'subscription' && owner() ? ui.subscription.latestRenewal(model.state.subscription, false) : '';
     const sectionView = ui.masters.masterDesks[model.page] ?? ui[model.page];
@@ -67,8 +77,8 @@ export function createShell(ui) {
     ui.render({
       kind: 'workspace',
       page: model.page,
-      sidebar: `<div class="brand"><div class="brandmark">${I('egg')}</div><div><b>${tr('بيّاض')}</b><small>${tr('إدارة وتكاليف المزرعة')}</small></div></div>${jumpButton}<div class="nav-label">${tr('مساحة العمل')}</div><nav class="nav">${navButtons}</nav><div class="side-bottom"><strong>${tr('رمز المزرعة')} <bdi id="tenant-code" dir="ltr">${E(model.user.tenant)}</bdi></strong><bdi>${E(model.user.name)}</bdi> · ${E(model.ROLE[model.user.role])}</div>`,
-      controls: `<div class="topbar"><div class="titleline"><div class="brandmark" style="display:none">${I('egg')}</div>${E(model.state.name)}</div><div class="top-actions">${languagePicker()}${farmControls}<bdi class="mobile-tenant" dir="ltr" title="${tr('رمز المزرعة')} · ${E(model.user.tenant)}">${E(model.user.tenant)}</bdi><div class="userbox"><div class="avatar">${E(initialLetter(model.user.name))}</div><span class="caption">${E(model.ROLE[model.user.role])}</span></div>${btn('', 'logout', '', 'icon-only ghost', 'logout')}</div></div><nav class="mobile-nav">${jumpButton}${navButtons}</nav>`,
+      sidebar: `<div class="brand"><div class="brandmark">${I('egg')}</div><div><b>${tr('بيّاض')}</b><small>${tr('إدارة وتكاليف المزرعة')}</small></div></div>${jumpButton}${navigation.desktop}<div class="side-bottom"><strong>${tr('رمز المزرعة')} <bdi id="tenant-code" dir="ltr">${E(model.user.tenant)}</bdi></strong><bdi>${E(model.user.name)}</bdi> · ${E(model.ROLE[model.user.role])}</div>`,
+      controls: `<div class="topbar"><div class="titleline"><div class="brandmark" style="display:none">${I('egg')}</div>${E(model.state.name)}</div><div class="top-actions">${languagePicker()}${farmControls}<bdi class="mobile-tenant" dir="ltr" title="${tr('رمز المزرعة')} · ${E(model.user.tenant)}">${E(model.user.tenant)}</bdi><div class="userbox"><div class="avatar">${E(initialLetter(model.user.name))}</div><span class="caption">${E(model.ROLE[model.user.role])}</span></div>${btn('', 'logout', '', 'icon-only ghost', 'logout')}</div></div>${navigation.mobile}`,
       content: `${ui.subscription.subscriptionAlert()}${body}<footer class="footer">${tr('بيّاض · التقارير إدارية وليست قوائم نظامية معتمدة.')}</footer>`,
     });
     if (ui.masters.masterDesks[model.page]) {
@@ -78,11 +88,17 @@ export function createShell(ui) {
     }
     const mobileNav = root.querySelector('.mobile-nav');
     const current = mobileNav.querySelector('.active');
-    if (mobileNav.clientWidth) mobileNav.scrollLeft = current.offsetLeft - mobileNav.offsetLeft -
+    if (professional) {
+      const sidebar = root.querySelector('.sidebar');
+      const selected = sidebar.querySelector('[aria-current="page"]');
+      if (sidebar.clientHeight && selected) {
+        sidebar.scrollTop = Math.max(0, selected.offsetTop + selected.offsetHeight + 12 - sidebar.clientHeight);
+      }
+    } else if (mobileNav.clientWidth) mobileNav.scrollLeft = current.offsetLeft - mobileNav.offsetLeft -
       (mobileNav.clientWidth - current.offsetWidth) / 2;
     const title = nav.find(([id]) => id === model.page)[1];
     const section = root.querySelector('.workspace .tabs [data-action="report-tab"].active, .workspace .item-crumbs h1, .workspace .translations h1, .workspace .acc-detail h1');
-    const detail = model.translationView ? tr('إدارة ترجمات المدخلات') : section?.textContent.trim();
+    const detail = model.translationView ? tr('إدارة ترجمات المدخلات') : section?.textContent.trim() || navigation.title;
     document.title = [detail, title, tr('بيّاض')].filter(Boolean).join(' | ');
     if (root.querySelector('.monthly-edition') && model.state.monthlyReports.some(r => r.pdfStatus === 'pending'))
       ui.monthly.watchMonthlyFiles(model.state, root.querySelector('.workspace'));

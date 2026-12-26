@@ -1,3 +1,4 @@
+import { currencyPrecision, moneyScale } from '../../public/base-currency.js';
 export function createFormat(ui) {
   const { locale, tr } = ui.i18n;
 
@@ -9,7 +10,7 @@ export function createFormat(ui) {
   const F = (v, d = 0) =>
     v == null ? '—' : Number(v).toLocaleString(locale(), { minimumFractionDigits: d, maximumFractionDigits: d });
   const N = (v, d = 0) => `<span class="num">${E(F(v, d))}</span>`;
-  const M = (v) => (v == null ? '—' : N(v / 100, 2)),
+  const M = (v) => (v == null ? '—' : N(v / moneyScale(ui.model?.state), currencyPrecision(ui.model?.state))),
     Q = (v) => (v == null ? '—' : N(v / 1000, Number(v) % 1000 ? 3 : 0)),
     SR = (v) => `${M(v)} <span class="caption">${tr('ر.س')}</span>`;
   const today = () =>
@@ -37,6 +38,14 @@ export function createFormat(ui) {
     refresh: 'M20 10a8 8 0 0 0-14-3L3 10m0-6v6h6m-5 4a8 8 0 0 0 14 3l3-3m0 6v-6h-6',
     egg: 'M12 3c-4 0-8 7-8 12a8 8 0 1 0 16 0c0-5-4-12-8-12Z M8 15l3-3 3 2 3-4',
     dashboard: 'M3 3h8v8H3z M14 3h7v5h-7z M3 14h8v7H3z M14 11h7v10h-7z',
+    home: 'M3 10 12 2l9 8v10a1 1 0 0 1-1 1h-5v-8H9v8H4a1 1 0 0 1-1-1Z',
+    journal: 'M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h13a1 1 0 0 0 1-1v-7 M2 7h4 M2 12h4 M2 17h4 M11 11l8-8a2 2 0 0 1 3 3l-8 8-4 1z',
+    table: 'M3 4h18v16H3z M3 10h18 M3 15h18 M9 10v10 M15 10v10',
+    bank: 'M2 8 12 3l10 5H2z M5 11v6 M10 11v6 M14 11v6 M19 11v6 M2 21h20',
+    percent: 'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20 M8 16l8-8 M9 8a1 1 0 1 0 0 2 1 1 0 1 0 0-2 M15 14a1 1 0 1 0 0 2 1 1 0 1 0 0-2',
+    database: 'M3 6a9 4 0 1 0 18 0 9 4 0 1 0-18 0 M3 6v12a9 4 0 0 0 18 0V6 M3 12a9 4 0 0 0 18 0',
+    back: 'M10 5 3 12l7 7 M3 12h12a6 6 0 0 1 6 6',
+    menu: 'M3 6h18 M3 12h18 M3 18h18',
     barn: 'M3 10 12 3l9 7v11H3z M9 21v-8h6v8 M8 8h8',
     bird: 'M16 7h3l2 2-3 1c0 5-3 9-8 9H4l3-4-3-4 6 1 2-5c1-2 3-2 4 0Z M9 19l-1 2 M13 19l1 2',
     stock: 'M3 6 12 2l9 4v12l-9 4-9-4z M3 6l9 4 9-4 M12 10v12 M7 4l10 4',

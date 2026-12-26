@@ -1,4 +1,5 @@
 import { loginStep, farmRoute } from '../../public/farm-routes.js';
+import { revealProfessionalLink } from '../accounts/_components/professional-navigation.js';
 import { matchesSearch } from '../../public/search-text.js';
 import { accountingInput, templateInput, settlementInput, suggestDueDate } from '../accounts/_components/index.js';
 
@@ -81,7 +82,9 @@ export function createListeners(ui) {
     if (e.persisted) watchLanguage();
   });
   listen(root, 'click', action);
+  listen(root, 'toggle', revealProfessionalLink, true);
   listen(root, 'keydown', itemDesk.keydown);
+  listen(root, 'keydown', ui.accounts.chart.keydown);
   listen(root, 'cancel', (e) => {
     if (model.loading && e.target.querySelector('.item-quick')) e.preventDefault();
   }, true);
@@ -104,6 +107,8 @@ export function createListeners(ui) {
   );
   listen(root, 'input', (e) => {
     e.target.setCustomValidity?.('');
+    if (e.target.matches('input[data-sales-filter]')) return ui.accounts.sales.filter(e.target);
+    if (e.target.id==='coa-search') return ui.accounts.chart.filter(e.target);
     if (e.target.id === 'acc-search') {
       let count = 0;
       for (const section of root.querySelectorAll('.acc-group')) {
@@ -130,7 +135,7 @@ export function createListeners(ui) {
       stockUnits.input(e.target);
       settlementInput(e.target.form, accountingContext(), e.target.name);
       if (e.target.name === 'dueDate') e.target.dataset.edited = 'yes';
-      if (['date','termRef'].includes(e.target.name)) suggestDueDate(e.target.form, model.state.accountingSettings);
+      if (['date','termRef'].includes(e.target.name)) suggestDueDate(e.target.form, model.state.accountingSettings, model.state.setup);
     }
     if (e.target.form?.elements.allocationScope &&
         (e.target.closest('.asset-distribution') || ['allocationScope', 'assetItem', 'category', 'amount'].includes(e.target.name))) {

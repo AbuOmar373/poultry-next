@@ -16,6 +16,7 @@ process.env.FARM_BANK_CONNECTIONS = JSON.stringify([{...plaid,cashAccount:'111',
   {...plaid,fxAccount:'EUR-W',currency:'EUR',precision:2,accountId:'test-eur'}]);
 
 const original = globalThis.fetch;
+let cashReads = 0;
 globalThis.fetch = async (input,options) => {
   const url = new URL(input.url ?? input);
   if (url.hostname === '127.0.0.1' || url.hostname === 'localhost') return original(input,options);
@@ -32,8 +33,11 @@ globalThis.fetch = async (input,options) => {
         iso_currency_code:'EUR',date:body.end_date,name,
       }))});
     }
-    return Response.json({total_transactions:1,transactions:[{account_id:'test-account',transaction_id:'test-movement',
-      pending:false,amount:-46,iso_currency_code:'SAR',date:body.end_date,name:'متحصلات التجربة'}]});
+    const receipt = {account_id:'test-account',transaction_id:'test-movement',
+      pending:false,amount:-46,iso_currency_code:'SAR',date:body.end_date,name:'متحصلات التجربة'};
+    const transactions = [receipt];
+    if (++cashReads > 1) transactions.push({...receipt,transaction_id:'additional',amount:-20,name:'إيداع آخر'});
+    return Response.json({total_transactions:transactions.length,transactions});
   }
   if (url.href === 'https://gw-fatoora.zatca.gov.sa/e-invoicing/simulation/invoices/reporting/single')
     return Response.json({validationResults:{status:'PASS',errorMessages:[]},reportingStatus:'REPORTED'});

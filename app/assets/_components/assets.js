@@ -1,3 +1,4 @@
+import { currencyPrecision, moneyScale } from '../../../public/base-currency.js';
 export function createAssets(ui) {
   const { model } = ui;
   const { tr, locale } = ui.i18n;
@@ -54,10 +55,10 @@ export function createAssets(ui) {
           eventBtn('asset', tr('أصل جديد'), 'primary'),
       ) +
       metrics([
-        [tr('إجمالي تكلفة الأصول'), F(rows.reduce((s, a) => s + a.cost, 0) / 100, 2), tr('ريال'), 'barn'],
-        [tr('مجمع الإهلاك'), F(rows.reduce((s, a) => s + a.accumulated, 0) / 100, 2), tr('ريال'), 'calculator'],
-        [tr('صافي قيمة الأصول'), F(rows.reduce((s, a) => s + a.cost - a.accumulated, 0) / 100, 2), tr('ريال'), 'wallet'],
-        [tr('إهلاك الشهر'), F(rows.reduce((s, a) => s + assetPeriod(a), 0) / 100, 2), monthName(model.month), 'calendar'],
+        [tr('إجمالي تكلفة الأصول'), F(rows.reduce((s, a) => s + a.cost, 0) / moneyScale(model.state), currencyPrecision(model.state)), tr('ريال'), 'barn'],
+        [tr('مجمع الإهلاك'), F(rows.reduce((s, a) => s + a.accumulated, 0) / moneyScale(model.state), currencyPrecision(model.state)), tr('ريال'), 'calculator'],
+        [tr('صافي قيمة الأصول'), F(rows.reduce((s, a) => s + a.cost - a.accumulated, 0) / moneyScale(model.state), currencyPrecision(model.state)), tr('ريال'), 'wallet'],
+        [tr('إهلاك الشهر'), F(rows.reduce((s, a) => s + assetPeriod(a), 0) / moneyScale(model.state), currencyPrecision(model.state)), monthName(model.month), 'calendar'],
       ]) +
       panel(
         tr('الحظائر') + ' · ' + F(model.state.barns.length),

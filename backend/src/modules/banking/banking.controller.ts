@@ -3,6 +3,7 @@ import { Context, type FarmContext } from '../../common/context.js';
 import { FarmData } from '../../common/route.js';
 import {
   AutoMatchBankDto,
+  BankStatementDto,
   ScheduleBankDto,
   SyncBankDto,
   MatchBankDto,
@@ -33,6 +34,11 @@ export class BankingController {
   @Post('accounting/bank-match')
   match(@Context() ctx: FarmContext, @Body() body: MatchBankDto) {
     return this.banking.match(ctx, body);
+  }
+
+  @Post('accounting/bank-statement')
+  statement(@Context() ctx: FarmContext, @Body() body: BankStatementDto) {
+    return this.banking.statement(ctx, body);
   }
 
   @Post('accounting/clearances')

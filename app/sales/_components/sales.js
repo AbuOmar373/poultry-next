@@ -1,3 +1,4 @@
+import { currencyPrecision, moneyScale } from '../../../public/base-currency.js';
 import { formulaText } from '../../../public/conversion-factors.js';
 
 export function createSales(ui) {
@@ -21,10 +22,10 @@ export function createSales(ui) {
           eventBtn('open_egg', tr('بيض افتتاحي')),
       ) +
       metrics([
-        [tr('مبيعات بيض القطيع'), F(model.state.report.sales / 100, 2), tr('ريال'), 'sale'],
-        [tr('مبيعات الأصناف'), F(model.state.report.itemSales / 100, 2), tr('ريال'), 'box'],
+        [tr('مبيعات بيض القطيع'), F(model.state.report.sales / moneyScale(model.state), currencyPrecision(model.state)), tr('ريال'), 'sale'],
+        [tr('مبيعات الأصناف'), F(model.state.report.itemSales / moneyScale(model.state), currencyPrecision(model.state)), tr('ريال'), 'box'],
         [tr('عدد بيض القطيع المباع'), F(model.state.report.flocks.reduce((s, r) => s + r.sold, 0)), tr('بيضة'), 'egg'],
-        [tr('ذمم العملاء'), F(model.state.report.receivables / 100, 2), tr('ريال'), 'wallet'],
+        [tr('ذمم العملاء'), F(model.state.report.receivables / moneyScale(model.state), currencyPrecision(model.state)), tr('ريال'), 'wallet'],
         [tr('مخزون بيض القطيع'), F(model.state.report.eggQty), tr('بيضة'), 'stock'],
       ]) +
       panel(
@@ -116,9 +117,9 @@ export function createSales(ui) {
           eggs ? e.eggUom || stockUnits.packName(e.pack) : e.uom || stock,
           eggs ? e.pack : e.formula ? formulaText(e.formula) : e.factor,
           eggs ? e.qty * e.pack : e.stockQty, eggs ? tr('بيضة') : stock,
-          e.price, (invoice?.lines?.[e.lineNo-1]?.total ?? invoice?.total ?? 0) / 100,
-          e.lineNo > 1 ? '' : (invoice?.balance ?? 0) / 100, e.ratio,
-          invoice?.foreign?.currency ?? 'SAR', invoice?.foreign?.fxRate ?? 1,
+          e.price, (invoice?.lines?.[e.lineNo-1]?.total ?? invoice?.total ?? 0) / moneyScale(model.state),
+          e.lineNo > 1 ? '' : (invoice?.balance ?? 0) / moneyScale(model.state), e.ratio,
+          invoice?.foreign?.currency ?? model.state.baseCurrency ?? 'SAR', invoice?.foreign?.fxRate ?? 1,
         ];
       }),
     );

@@ -1,6 +1,7 @@
 import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { shell } from '../lib/shell.mjs';
+import { startupMark } from '../lib/startup-mark.mjs';
 import { farmPage } from '../public/farm-routes.js';
 import { adminPaths } from '../public/admin-routes.js';
 
@@ -39,7 +40,8 @@ function html(req, admin) {
   const extra = admin
     ? '<meta name="robots" content="noindex,nofollow"><link rel="stylesheet" href="/admin.css">'
     : '<link rel="stylesheet" href="/item-units.css"><link rel="stylesheet" href="/accounting.css"><link rel="stylesheet" href="/accounting-lines.css">';
-  return `<!doctype html><html lang="${lang}" dir="${dir}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><meta name="description" content="${description}"><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/farm.css">${extra}<link rel="stylesheet" href="/choice-search.css"></head><body><div id="${admin ? 'admin-app' : 'app'}"><main class="loading">${loading}</main></div><noscript>${noscript}</noscript><script src="/${admin ? 'admin' : 'farm'}.js" type="module"></script></body></html>`;
+  const startup = `<div class="startup" role="status" aria-label="${loading}">${startupMark}</div>`;
+  return `<!doctype html><html lang="${lang}" dir="${dir}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><meta name="description" content="${description}"><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/farm.css">${extra}<link rel="stylesheet" href="/choice-search.css"></head><body><div id="${admin ? 'admin-app' : 'app'}">${startup}</div><noscript>${noscript}</noscript><script src="/${admin ? 'admin' : 'farm'}.js" type="module"></script></body></html>`;
 }
 export async function servePreview(req, res) {
   if (req.method !== 'GET') {

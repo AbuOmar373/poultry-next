@@ -4,6 +4,8 @@ import test from 'node:test';
 import { compute, TYPES } from '../lib/engine.mjs';
 import { accountingReport, exportAccountingReport } from '../public/accounting-reports.js';
 import { analyticsView } from '../public/accounting-analytics.js';
+import { bookView } from '../public/accounting-books.js';
+import { render as setupView } from '../public/accounting-setup.js';
 
 const demo = JSON.parse(readFileSync(new URL('./fixtures/demo.json', import.meta.url), 'utf8'));
 const stateOf = (data) => ({ ...compute(data, '2026-06'), events: data.events, items: data.items });
@@ -16,6 +18,37 @@ const context = (state, filters) => ({
 });
 const csv = (view, state, filters) => exportAccountingReport(view, context(state, filters));
 const analysis = (view, state, filters) => analyticsView({ ...context(state, filters), view }, true);
+
+test('تصدير روابط الضرائب يقتصر على قوالب العملية المحددة ويحافظ على العرض الشامل', () => {
+  const operations = ['sale', 'purchase', 'pay'];
+  const state = { setup: operations.map(appliesTo => ({
+    type: 'tax_template', ref: appliesTo, name: appliesTo, appliesTo, percent: '5', date: '2026-06-01',
+  })) };
+  const rows = section => setupView({ ...context(state, section ? { section } : {}), view: 'tax-templates' }, true)
+    .map(row => row[0]);
+  assert.deepEqual(rows(), operations);
+  assert.deepEqual(rows('sales-tax-template'), ['sale']);
+  assert.deepEqual(rows('purchase-tax-template'), ['purchase']);
+  assert.deepEqual(rows('tax-withholding-category'), ['pay']);
+});
+
+test('تفصل روابط الميزانية أهداف السنة عن حركة مراكز التكلفة الفعلية في الشهر', () => {
+  const state = {
+    accounts: { 401: ['بيع', 'income'], 501: ['تكلفة', 'expense'] },
+    setup: [{ type: 'cost_center', ref: 'C1', name: 'المزرعة' }],
+    budgets: ['2025-12', '2026-06'].map(code => ({
+      code, lines: [{ account: '401', amount: 15000 }, { account: '501', amount: 8000 }],
+    })),
+    journal: [
+      { date: '2026-05-01', center: 'C1', lines: [{ account: '401', debit: 0, credit: 9000 }] },
+      { date: '2026-06-01', center: 'C1', lines: [{ account: '401', debit: 0, credit: 12000 }] },
+      { date: '2026-06-05', lines: [{ account: '501', debit: 3500, credit: 0 }] },
+    ],
+  };
+  const rows = section => bookView({ ...context(state, { section }), month: '2026-06', view: 'budget' }, true);
+  assert.deepEqual(rows('monthly-distribution'), [['2026-06', 150, 80, 70]]);
+  assert.deepEqual(rows('cost-center-allocation'), [['C1 · المزرعة', 120, 0, 120], ['غير موزع', 0, 35, -35]]);
+});
 
 test('Trial balance, general ledger and financial statements reconcile with the cost engine', () => {
   const state = stateOf(demo);

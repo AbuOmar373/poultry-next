@@ -1,8 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import type { FarmContext } from '../../common/context.js';
-import { finance, requireRole } from '../../common/permissions.js';
+import { finance, owner, requireRole } from '../../common/permissions.js';
 import type {
   ImportAccountingDto,
+  InvoiceDraftDto,
   SaveBudgetDto,
   ReconcilePaymentsDto,
   AccountingSettingsDto,
@@ -35,9 +36,18 @@ export class AccountingService {
   }
 
   async saveProfessional({ store, u, mode, json, error }: FarmContext, body: ProfessionalSettingsDto) {
-    requireRole(finance(u));
+    requireRole(finance(u) && (body?.kind !== 'company' || owner(u)));
     const result = await store.saveProfessional(mode, body, u.username);
     return result ? json(result) : error('تغيّرت إعدادات المحاسبة. حدّث الصفحة قبل التعديل.', 409);
+  }
+
+  async invoiceDraft({ store, u, mode, lang, json, error }: FarmContext, body: InvoiceDraftDto,
+                     method: 'salesDraft' | 'purchaseDraft') {
+    requireRole(finance(u));
+    const result = await store[method](mode, body, u.username, lang);
+    if (!result) return error('تغيّرت مسودة الفاتورة. حدّث القائمة وأعد فتحها.', 409);
+    const created = !body.drafts && (body.action === 'submit' || (body.action === 'save' && !body.originalRef));
+    return json(result, created ? 201 : 200);
   }
 
   async voidEvent({ store, u, mode, lang, json }: FarmContext, body: VoidEventDto) {

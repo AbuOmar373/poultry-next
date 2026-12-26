@@ -1,9 +1,10 @@
+import { baseCurrency, currencyPrecision, moneyScale } from '../../../../public/base-currency.js';
 import { collectionsMenu as menu } from '../extension-menus.js';
 import { reconcilePayments } from '../../_api/ledger.js';
 import { invoiceCutoff } from './statements.js';
 import { setupFields } from '../ledger/templates.js';
-import { selectQuote } from '../ledger/forms.js';
-import { matchableAdvances, matchesAdvance, priceMatches, proposedMatches } from './matching.js';
+import { baseOption, selectQuote } from '../ledger/forms.js';
+import { activePurchaseHolds, matchableAdvances, matchesAdvance, priceMatches, proposedMatches } from './matching.js';
 import {
   advanceAllocation, advanceRate, crossAdvanceAllocation, maxAdvanceAllocation, minorUnits,
   remittanceAllocation, toHalalas, walletTransfer,
@@ -25,11 +26,9 @@ const paymentCell = (ctx,row,value) => {
   return {text,html:'<bdi class="num">'+ctx.E(ctx.F(text,row.paymentPrecision))+' '+ctx.E(row.paymentCurrency)+'</bdi>'};
 };
 const denomination = (ctx,row,value) => paymentCell(ctx,{
-  paymentCurrency:row?.currency ?? 'SAR',paymentPrecision:row?.precision ?? 2,
+  paymentCurrency:row?.currency ?? baseCurrency(ctx.state),paymentPrecision:row?.precision ?? currencyPrecision(ctx.state),
 },value);
-const sar = title => title+' · SAR';
 const pricingLabels = tr => [tr('القيمة الدفترية'),tr('المبلغ المطبق'),tr('فرق محقق')];
-const pricingTitles = tr => pricingLabels(tr).map(sar);
 const pricing = (row,format) => [row.value,row.applied ?? row.value,row.realized ?? 0].map(format);
 const invoiceCell = (ctx,r) => denomination(ctx,r.invoiceCurrency
   ? {currency:r.invoiceCurrency,precision:r.invoicePrecision} : r,r.invoiceAmount ?? r.amount);
@@ -52,6 +51,7 @@ function linkedPayments(state) {
   });
 }
 function eligible(state, type, cutoff, source) {
+  const holds = activePurchaseHolds(state,cutoff);
   const { electronic, loans, advances } = state.collections;
   const advance = advances.find(r => r.ref === source);
   const documents = new Map(state.events.map(e => [e.ref, e.type]));
@@ -59,7 +59,7 @@ function eligible(state, type, cutoff, source) {
     if (type === 'electronic_record') return ['sale','purchase'].includes(documents.get(bill.ref)) &&
       !state.taxDocuments?.rows.some(row => row.ref === bill.ref) &&
       !electronic.some(row => row.invoice === bill.ref);
-    if (!bill.balance) return false;
+    if (!bill.balance || holds.has(bill.ref)) return false;
     if (type === 'allocate_advance')
       return advance && matchesAdvance(advance,bill) && advance.date<=cutoff && bill.date<=cutoff;
     if (type === 'payment_order') return bill.side === 'ap';
@@ -72,10 +72,13 @@ function eligible(state, type, cutoff, source) {
 // Presentation cells carry a separate plain value for CSV, including links.
 export function render(ctx, exporting) {
   const { state, tr, E, M, btn, table, panel, csv, view, link, TYPE } = ctx;
+  const base = baseCurrency(state);
+  const bookTitle = label => label+' · '+base;
+  const pricingTitles = pricingLabels(tr).map(bookTitle);
   const { advances, allocations, loans, reminders, guarantees, withheld, detached, electronic } = state.collections;
   const docs = new Map(state.invoices.map(doc => [doc.ref, doc]));
   const cutoff = invoiceCutoff(ctx);
-  const money = value => ({ text:value / 100, html:M(value) });
+  const money = value => ({ text:value / moneyScale(state), html:M(value) });
   const ref = text => text ? { text, html:btn(text,'detail',text,'small ghost') } : '—';
   const issue = (type, source='', label=TYPE[type]) => btn(label, 'acc-collections-' + type, source, source ? 'small' : 'primary','plus');
   const side = key => key === 'ar' ? tr('عميل') : tr('مورد');
@@ -98,10 +101,10 @@ export function render(ctx, exporting) {
     const rates = new Map((state.fx?.rates ?? []).map(q=>[q.ref,q.fxRate]));
     return report([party,tr('دفعة مقدمة'),invoice,due,...(mixed ? [tr('رمز العملة'),amount] : [amount]),
       ...(cross ? [tr('عملة الفاتورة'),tr('المبلغ بعملة الفاتورة'),tr('سعر صرف الدفعة'),tr('سعر صرف الفاتورة')] : []),
-      ...(mixed ? pricingTitles(tr) : [])],
+      ...(mixed ? pricingTitles : [])],
       proposals.map(r => [r.party,ref(r.transactionRef),ref(r.invoice),r.dueDate,
-        ...(mixed ? [r.currency ?? 'SAR',denomination(ctx,r,r.amount)] : [money(r.amount)]),
-        ...(cross ? [r.invoiceCurrency ?? r.currency ?? 'SAR',invoiceCell(ctx,r),
+        ...(mixed ? [r.currency ?? base,denomination(ctx,r,r.amount)] : [money(r.amount)]),
+        ...(cross ? [r.invoiceCurrency ?? r.currency ?? base,invoiceCell(ctx,r),
           quoteLabel(rates,r.paymentRateRef),quoteLabel(rates,r.settlementRateRef)] : []),
         ...(mixed ? pricing(r,money) : [])]),
       (proposals.length && cutoff > state.closedThrough ? issue('batch','',tr('مراجعة المطابقات')) : '') +
@@ -112,13 +115,13 @@ export function render(ctx, exporting) {
     const mixed = advances.some(a=>a.foreign);
     const titles = [amount,tr('المستخدم أو المردود'),remaining];
     const heads = [date,reference,tr('النوع'),party,...(mixed ?
-      [tr('رمز العملة'),...titles,tr('سعر الصرف'),...titles.map(sar)] : titles)];
+      [tr('رمز العملة'),...titles,tr('سعر الصرف'),...titles.map(bookTitle)] : titles)];
     const available = matchableAdvances(state,cutoff);
     const rows = advances.map(a => {
       const f = a.foreign ?? a;
       const canMatch = available.has(a.ref);
       return [a.date,ref(a.ref),side(a.side),a.party,
-        ...(mixed ? [f.currency ?? 'SAR',...[f.total,f.total-f.balance,f.balance].map(n=>denomination(ctx,a.foreign,n)),f.fxRate ?? '—'] : []),
+        ...(mixed ? [f.currency ?? base,...[f.total,f.total-f.balance,f.balance].map(n=>denomination(ctx,a.foreign,n)),f.fxRate ?? '—'] : []),
         money(a.total),money(a.total-a.balance),money(a.balance),
         a.balance ? (canMatch ? issue('allocate_advance',a.ref) : '') + issue('refund_advance',a.ref) : ''];
     });
@@ -130,7 +133,7 @@ export function render(ctx, exporting) {
     const undone = new Set(detached);
     const cross = allocations.some(a=>a.cross);
     return main + panel(tr('حركات المطابقة والرد'),'',table([date,reference,tr('دفعة مقدمة'),invoice,amount,
-      ...(cross ? [tr('المبلغ بعملة الفاتورة')] : []),...(mixed || cross ? pricingTitles(tr) : []),''],
+      ...(cross ? [tr('المبلغ بعملة الفاتورة')] : []),...(mixed || cross ? pricingTitles : []),''],
       allocations.map(a => [E(a.date),ref(a.ref).html,ref(a.source).html,a.invoice ? ref(a.invoice).html : E(tr('رد دفعة مقدمة')),
         ...(mixed || cross ? [denomination(ctx,a.cross ? a.advanceForeign : a.foreign,
           a.advanceAmount ?? a.foreign?.amount ?? a.value).html,
@@ -148,16 +151,16 @@ export function render(ctx, exporting) {
       const {e,bill,blocked} = r;
       const undo = unlinks.get(e.ref);
       return [e.date,ref(e.ref),TYPE[e.type],ref(bill.ref),bill.party,
-        ...(mixed ? [bill.foreign?.currency ?? 'SAR',denomination(ctx,bill.foreign,r.amount),...pricing(r,money)] : [money(r.value)]),
+        ...(mixed ? [bill.foreign?.currency ?? base,denomination(ctx,bill.foreign,r.amount),...pricing(r,money)] : [money(r.value)]),
         ...(instruments ? [ref(r.cheque?.ref),money(r.withholding?.tax ?? 0)] : []),
         r.detached ? tr('فُك الارتباط') : blocked ? tr('غير متاح') : tr('مرتبط'),
         ...(unlinks.size ? [ref(undo?.ref),ref(undo?.advance),money(undo?.realized ?? 0)] : []),
         !blocked && !r.detached ? issue('unlink_payment',e.ref) : ''];
     });
     return report([date,reference,tr('النوع'),invoice,party,...(mixed ?
-      [tr('عملة الفاتورة'),tr('المبلغ بعملة الفاتورة'),...pricingTitles(tr)] : [amount]),
-      ...(instruments ? [tr('مرجع الشيك'),sar(tr('الاستقطاع'))] : []),tr('الحالة'),
-      ...(unlinks.size ? [tr('فك ارتباط سند'),tr('دفعة مقدمة'),sar(tr('عكس فرق صرف الفاتورة'))] : [])], rows,
+      [tr('عملة الفاتورة'),tr('المبلغ بعملة الفاتورة'),...pricingTitles] : [amount]),
+      ...(instruments ? [tr('مرجع الشيك'),bookTitle(tr('الاستقطاع'))] : []),tr('الحالة'),
+      ...(unlinks.size ? [tr('فك ارتباط سند'),tr('دفعة مقدمة'),bookTitle(tr('عكس فرق صرف الفاتورة'))] : [])], rows,
       link('payment-reconciliation',tr('الدفعات المقدمة والمطابقة'),{},'btn'),
       tr('فك السند ينشئ دفعة مقدمة بعملة الفاتورة. فك المطابقة يعيد المبلغ إلى الدفعة الأصلية. تبقى حركة البنك ومطابقتها كما هي.'));
   }
@@ -177,8 +180,8 @@ export function render(ctx, exporting) {
     const showStatus = withheld.some(w=>undone.has(w.ref));
     const headers = [date,reference,invoice,party];
     if (mixed) headers.push(tr('رمز العملة'),amount,tr('الاستقطاع'),tr('صافي المدفوع للمورد'),remaining,tr('سعر الصرف'));
-    const sar = label => mixed ? label+' · SAR' : label;
-    headers.push(sar(amount),tr('نسبة الاستقطاع'),sar(tr('الاستقطاع')),sar(remaining));
+    const column = label => mixed ? bookTitle(label) : label;
+    headers.push(column(amount),tr('نسبة الاستقطاع'),column(tr('الاستقطاع')),column(remaining));
     if (showStatus) headers.push(tr('الحالة'));
     const body = report(headers,withheld.map(w => {
       const row = [w.date,ref(w.ref),ref(w.invoice),docs.get(w.invoice).party];
@@ -198,9 +201,9 @@ export function render(ctx, exporting) {
         [E(r.date),ref(r.ref).html,ref(r.transactionRef).html,paymentCell(ctx,r,r.paymentAmount).html,
           E(r.paymentFxRate ?? '—'),M(r.value),M(r.applied),M(r.realized),
           r.date > state.closedThrough ? btn(tr('إلغاء'),'void',r.ref,'small danger') : '']))) : '';
-    return ctx.metrics([[tr('الاستقطاع'),ctx.F(total('tax')/100,2),tr('ريال'),'wallet'],
-      [tr('تم التوريد'),ctx.F((total('tax')-total('balance'))/100,2),tr('ريال'),'cash'],
-      [remaining,ctx.F(total('balance')/100,2),tr('ريال'),'chart']]) + body + vouchers;
+    return ctx.metrics([[tr('الاستقطاع'),ctx.F(total('tax')/moneyScale(state),currencyPrecision(state)),tr('ريال'),'wallet'],
+      [tr('تم التوريد'),ctx.F((total('tax')-total('balance'))/moneyScale(state),currencyPrecision(state)),tr('ريال'),'cash'],
+      [remaining,ctx.F(total('balance')/moneyScale(state),currencyPrecision(state)),tr('ريال'),'chart']]) + body + vouchers;
   }
   if (view === 'electronic-invoice-register') return report([date,reference,invoice,party,tr('المرجع الإلكتروني'),amount],
     electronic.map(r => [r.date,ref(r.ref),ref(r.invoice),docs.get(r.invoice).party,r.externalRef,money(docs.get(r.invoice).total),
@@ -208,11 +211,12 @@ export function render(ctx, exporting) {
         link('e-invoicing',tr('الفوترة الإلكترونية السعودية'),{},'btn'),
     tr('اربط الفاتورة بمعرّفها الصادر من النظام الخارجي. لا تُرسل بيانات إلى جهة خارجية.'));
   const type = notices[view];
+  const holds = activePurchaseHolds(state,cutoff);
   const rows = reminders.filter(r => r.type === type).map(r => {
     const bill = docs.get(r.invoice);
     return [r.date,ref(r.ref),ref(r.invoice),bill.party,bill.dueDate,money(r.amount),money(bill.balance),
       btn(tr('معاينة'),'acc-collections-preview',r.ref,'small') +
-      (bill.balance ? btn(bill.side === 'ar' ? tr('قبض') : tr('سداد'),'settle',bill.ref,'small') : '')];
+      (bill.balance && !holds.has(bill.ref) ? btn(bill.side === 'ar' ? tr('قبض') : tr('سداد'),'settle',bill.ref,'small') : '')];
   });
   return report([date,reference,invoice,party,due,tr('عند الإصدار'),remaining],rows,issue(type),
     tr('يحفظ المستند للمراجعة والطباعة. يُسجّل القبض أو السداد من السند المرتبط بالفاتورة.'));
@@ -225,7 +229,8 @@ function certificate(ctx,w) {
   const fields = [[tr('المورد'),E(bill.party)],[tr('الفاتورة'),E(w.invoice)],
     [tr('المرجع'),E(w.ref)],[tr('التاريخ'),E(w.date)],[tr('نسبة الاستقطاع'),E(w.rate+'%')]];
   if (state.collections.detached.includes(w.ref)) fields.push([tr('الحالة'),E(tr('فُك الارتباط'))]);
-  const amounts = [['SAR',...[w.amount,w.tax,w.net,w.tax-w.balance,w.balance].map(M)]];
+  const base = baseCurrency(state);
+  const amounts = [[base,...[w.amount,w.tax,w.net,w.tax-w.balance,w.balance].map(M)]];
   if (w.fxAccount) {
     fields.push([tr('حساب العملة'),E(w.fxAccount)],[tr('سعر الصرف'),E(w.paymentFxRate+' · '+w.paymentRateRef)]);
     amounts.unshift([E(w.paymentCurrency),...[w.paymentAmount,w.paymentTax,w.paymentNet,w.paymentTax-w.paymentBalance,
@@ -238,14 +243,15 @@ function certificate(ctx,w) {
     ${state.mode==='demo' ? '<p class="callout warning">'+E(tr('وضع التدريب'))+'</p>' : ''}
     <h2>${E(title)}</h2>${list(fields)}
     ${table([tr('رمز العملة'),tr('المدفوعات الخاضعة'),tr('الاستقطاع'),tr('صافي المدفوع للمورد'),tr('تم التوريد'),tr('الباقي')],amounts)}
-    ${entries.length ? table([tr('التاريخ'),tr('مرجع الحركة'),tr('توريد الاستقطاع'),tr('القيمة الدفترية')+' · SAR',
-      tr('فرق صرف الاستقطاع')+' · SAR'],entries) : ''}
+    ${entries.length ? table([tr('التاريخ'),tr('مرجع الحركة'),tr('توريد الاستقطاع'),tr('القيمة الدفترية')+' · '+base,
+      tr('فرق صرف الاستقطاع')+' · '+base],entries) : ''}
     <p class="caption">${E(tr('الأرصدة حتى {date}',{date:invoiceCutoff(ctx)}))}</p></article>
     <div class="form-foot">${btn(tr('طباعة'),'acc-print','','primary')}</div>`);
 }
 
 function bindRemittance(form,ctx,w,accounts,rates) {
   const {tr,F} = ctx;
+  const base = baseCurrency(ctx.state);
   const hint = form.querySelector('[data-remit-preview]');
   const wallets = new Map(accounts.map(a=>[a.ref,a]));
   const quotes = new Map(rates.map(r=>[r.ref,r]));
@@ -269,8 +275,8 @@ function bindRemittance(form,ctx,w,accounts,rates) {
     show(paymentRateRef,wallet);
     const account = dated(fxAccount,wallets,date);
     const rate = dated(paymentRateRef,quotes,date);
-    const currency = wallet ? w.paymentCurrency : 'SAR';
-    const precision = wallet ? w.paymentPrecision : 2;
+    const currency = wallet ? w.paymentCurrency : base;
+    const precision = wallet ? w.paymentPrecision : currencyPrecision(base);
     const limit = wallet ? w.paymentBalance : w.balance;
     amount.step = amount.min = String(10 ** -precision);
     amount.max = (limit / 10 ** precision).toFixed(precision);
@@ -287,21 +293,21 @@ function bindRemittance(form,ctx,w,accounts,rates) {
     amount.setCustomValidity(amount.value && !allocation ?
       tr('راجع دقة مبلغ التوريد والرصيد المتبقي بعملة الاستقطاع.') : '');
     const parts = [tr('الباقي')+' '+F(w.paymentBalance / 10 ** w.paymentPrecision,w.paymentPrecision)+' '+w.paymentCurrency,
-      F(w.balance/100,2)+' SAR'];
-    const sar = n => F(n/100,2)+' SAR';
-    if (allocation) parts.push(tr('القيمة الدفترية')+' '+sar(allocation.applied));
+      F(w.balance/moneyScale(base),currencyPrecision(base))+' '+base];
+    const bookValue = n => F(n/moneyScale(base),currencyPrecision(base))+' '+base;
+    if (allocation) parts.push(tr('القيمة الدفترية')+' '+bookValue(allocation.applied));
     if (account) {
       const last = ctx.state.fx.movements.findLast(r=>r.fxAccount===account.ref && r.date<=date.value);
       const before = last?.balance ?? 0;
       parts.push(tr('رصيد العملة')+' '+F(before/1000,precision)+' '+currency);
       if (rate && allocation) {
-        const converted = toHalalas(minor,precision,minorUnits(rate.fxRate,6));
+        const converted = toHalalas(minor,precision,minorUnits(rate.fxRate,6),currencyPrecision(base));
         const after = converted && walletTransfer({units:before,book:last?.book ?? 0,cost:last?.cost ?? 0},
           -minor * 10 ** (3-precision),converted);
         if (!after) amount.setCustomValidity(tr('راجع المبلغ ورصيد حساب العملة.'));
-        else parts.push(tr('المقابل بالريال')+' '+sar(converted),
-          tr('فرق صرف الاستقطاع')+' '+sar(allocation.applied - converted),
-          tr('فرق صرف الحساب')+' '+sar(after.realized),
+        else parts.push(tr('المقابل بالريال')+' '+bookValue(converted),
+          tr('فرق صرف الاستقطاع')+' '+bookValue(allocation.applied - converted),
+          tr('فرق صرف الحساب')+' '+bookValue(after.realized),
           tr('الرصيد بعد السند')+' '+F(after.units/1000,precision)+' '+currency);
       }
     }
@@ -313,8 +319,8 @@ function bindRemittance(form,ctx,w,accounts,rates) {
   update();
 }
 
-function describePrice({tr,F},price) {
-  const values = pricing(price,n=>F(n/100,2)+' SAR');
+function describePrice({tr,F,state},price) {
+  const values = pricing(price,n=>F(n/moneyScale(state),currencyPrecision(state))+' '+baseCurrency(state));
   return pricingLabels(tr).map((title,i)=>title+' '+values[i]).join(' · ');
 }
 
@@ -327,9 +333,10 @@ function decimal(minor,precision) {
 // conversion and the two book values determine what the invoice can absorb.
 function bindAllocation(form,{state,tr,F},advance) {
   const hint = form.querySelector('[data-advance-preview]');
+  const base = baseCurrency(state);
   const source = advance.foreign;
-  const precision = source?.precision ?? 2, balance = source?.balance ?? advance.balance;
-  const currency = source?.currency ?? 'SAR', quotes = state.fx?.rates ?? [];
+  const precision = source?.precision ?? currencyPrecision(base), balance = source?.balance ?? advance.balance;
+  const currency = source?.currency ?? base, quotes = state.fx?.rates ?? [];
   const side = advance.side==='ar' ? 'sell' : 'buy';
   const invalid = tr('راجع دقة المبلغ ورصيد الدفعة والفاتورة.');
   const changed = new Set();
@@ -338,7 +345,7 @@ function bindAllocation(form,{state,tr,F},advance) {
     // Restoring a draft can replace the edited input nodes after rendering.
     const {date,invoice,amount,invoiceAmount,paymentRateRef,settlementRateRef} = form.elements;
     const bill = state.invoices.find(row=>row.ref===invoice.value);
-    const target = bill?.foreign, cross = bill && currency!==(target?.currency ?? 'SAR');
+    const target = bill?.foreign, cross = bill && currency!==(target?.currency ?? base);
     const name = event?.target?.name;
     if (name==='invoice') changed.clear();
     if (event?.type==='draft-restored')
@@ -350,29 +357,29 @@ function bindAllocation(form,{state,tr,F},advance) {
     function select(field, foreign) {
       const code = cross && foreign?.currency;
       const reset = !event || name==='invoice' || (name==='date' && !changed.has(field.name));
-      const initial = reset && code ? advanceRate(quotes,code,advance.side,date.value)?.ref ?? '' : undefined;
-      return !!selectQuote(field,dated,code,initial,tr) || !code;
+      const initial = reset && code ? advanceRate(quotes,code,advance.side,date.value,undefined,base)?.ref ?? '' : undefined;
+      return !!selectQuote(field,dated,code,initial,tr,base) || !code;
     }
     const from = select(paymentRateRef,source);
     const to = select(settlementRateRef,target);
     const valid = bill && matchesAdvance(advance,bill) && bill.date<=date.value && advance.date<=date.value;
     invoice.setCustomValidity(invoice.value && !valid ? tr('راجع تاريخ الفاتورة والطرف والرصيد.') : '');
     const refs = {paymentRateRef:paymentRateRef.value,settlementRateRef:settlementRateRef.value};
-    const max = valid && from && to && maxAdvanceAllocation(advance,bill,quotes,date.value,refs);
+    const max = valid && from && to && maxAdvanceAllocation(advance,bill,quotes,date.value,refs,base);
     amount.max = decimal(max?.amount ?? balance,precision);
     if (name!=='amount' && event?.type!=='draft-restored' && (!amount.value || amount.value===suggested))
       amount.value = suggested = max ? amount.max : '';
     const minor = minorUnits(amount.value,precision);
-    const price = valid && from && to && minor && crossAdvanceAllocation(advance,bill,minor,quotes,date.value,refs);
+    const price = valid && from && to && minor && crossAdvanceAllocation(advance,bill,minor,quotes,date.value,refs,base);
     amount.setCustomValidity(amount.value && !price ? invalid : '');
     invoiceAmount.closest('.field').hidden = invoiceAmount.disabled = !cross;
-    invoiceAmount.value = cross && price ? decimal(price.invoiceAmount,target?.precision ?? 2) : '';
+    invoiceAmount.value = cross && price ? decimal(price.invoiceAmount,target?.precision ?? currencyPrecision(base)) : '';
     if (cross) {
-      const code = target?.currency ?? 'SAR';
+      const code = target?.currency ?? base;
       invoiceAmount.closest('.field').querySelector('label').textContent = tr('المبلغ بعملة الفاتورة')+' · '+code;
       if (price) parts.push(tr('المبلغ بعملة الفاتورة')+' '+invoiceAmount.value+' '+code);
     }
-    if (price) parts.push(describePrice({tr,F},price));
+    if (price) parts.push(describePrice({tr,F,state},price));
     else if (valid && (!from || !to)) parts.push(tr('اختر سعر صرف صالحًا للعملة ونوع الحركة وتاريخها.'));
     else if (valid && (!max || amount.value)) parts.push(invalid);
     hint.textContent = parts.join(' · ');
@@ -385,7 +392,8 @@ function bindAdvance(form,ctx,advance,accounts) {
   const {state,tr,F} = ctx;
   const hint = form.querySelector('[data-advance-preview]');
   const wallets = new Map(accounts.map(row=>[row.ref,row]));
-  const sarValue = n=>F(n/100,2)+' SAR';
+  const base = baseCurrency(state);
+  const bookValue = n=>F(n/moneyScale(base),currencyPrecision(base))+' '+base;
   const invalid = tr('راجع عملة الدفعة وحسابها وسعر الصرف.');
   const invalidAmount = tr('راجع دقة المبلغ ورصيد الدفعة والفاتورة.');
   const f = advance?.foreign;
@@ -393,8 +401,8 @@ function bindAdvance(form,ctx,advance,accounts) {
     const {fxAccount,paymentRateRef,cashAccount,date,amount,direction} = form.elements;
     const name = event?.target?.name;
     const wallet = wallets.get(fxAccount?.value);
-    const currency = f?.currency ?? wallet?.currency ?? 'SAR';
-    const precision = f?.precision ?? wallet?.precision ?? 2;
+    const currency = f?.currency ?? wallet?.currency ?? base;
+    const precision = f?.precision ?? wallet?.precision ?? currencyPrecision(base);
     const factor = 10 ** precision;
     const parts = [];
     amount.step = amount.min = String(1/factor);
@@ -425,27 +433,27 @@ function bindAdvance(form,ctx,advance,accounts) {
     const valid = allowed(wallet) && (!advance || advance.date<=date.value);
     fxAccount.setCustomValidity((f || fxAccount.value) && !valid ? invalid : '');
     const reset = !event || ['fxAccount','direction'].includes(name);
-    const rate = selectQuote(paymentRateRef,rates,wallet?.currency,reset ? '' : undefined,tr);
+    const rate = selectQuote(paymentRateRef,rates,wallet?.currency,reset ? '' : undefined,tr,base);
     hint.hidden = !f && !fxAccount.value;
-    if (advance && allocation) parts.push(tr('القيمة الدفترية')+' '+sarValue(allocation.value));
+    if (advance && allocation) parts.push(tr('القيمة الدفترية')+' '+bookValue(allocation.value));
     if (!hint.hidden && (!valid || !rate)) parts.push(invalid);
     if (valid && rate) {
       const last = state.fx.movements.findLast(m=>m.fxAccount===wallet.ref && m.date<=date.value);
       const before = {units:last?.balance ?? 0,book:last?.book ?? 0,cost:last?.cost ?? 0};
       parts.push(tr('رصيد العملة')+' '+F(before.units/1000,precision)+' '+currency);
       if (minor && (!advance || allocation)) {
-        const converted = toHalalas(minor,precision,rate);
+        const converted = toHalalas(minor,precision,rate,currencyPrecision(base));
         const after = converted && walletTransfer(before,(incoming ? 1 : -1)*minor*10**(3-precision),converted);
         if (!after) {
           const warning = tr('راجع المبلغ ورصيد حساب العملة.');
           amount.setCustomValidity(warning);
           parts.push(warning);
         } else {
-          parts.push(tr('المقابل بالريال')+' '+sarValue(converted));
-          if (advance) parts.push(tr('فرق صرف الدفعة')+' '+sarValue(incoming ?
+          parts.push(tr('المقابل بالريال')+' '+bookValue(converted));
+          if (advance) parts.push(tr('فرق صرف الدفعة')+' '+bookValue(incoming ?
             converted-allocation.value : allocation.value-converted));
-          parts.push(tr('فرق صرف الحساب')+' '+sarValue(after.realized),
-            tr('تغير الفرق غير المحقق')+' '+sarValue(after.revaluation),
+          parts.push(tr('فرق صرف الحساب')+' '+bookValue(after.realized),
+            tr('تغير الفرق غير المحقق')+' '+bookValue(after.revaluation),
             tr('الرصيد بعد السند')+' '+F(after.units/1000,precision)+' '+currency);
         }
       }
@@ -458,6 +466,7 @@ function bindAdvance(form,ctx,advance,accounts) {
 
 export function open(ctx, action, source) {
   const { state, tr, E, M, TYPE, btn, df, sf, tf, nf, dialog, formHTML, defaultDate, newRef, noteField } = ctx;
+  const base = baseCurrency(state);
   const type = action.slice('acc-collections-'.length);
   const original = state.events.find(e => e.ref === source);
   const c = state.collections;
@@ -507,7 +516,7 @@ export function open(ctx, action, source) {
       [tr('الفاتورة'),E(bill.ref)],[tr('تاريخ الاستحقاق'),E(bill.dueDate)],
       [tr('عند الإصدار'),M(r.amount)],[tr('الباقي'),M(bill.balance)]];
     dialog(TYPE[r.type],state.name,`<article class="acc-invoice">
-      <div class="rowline"><b>${E(state.name)}</b>${E(state.mode === 'demo' ? tr('وضع التدريب') : tr('ريال'))}</div>
+      <div class="rowline"><b>${E(state.name)}</b>${E(state.mode === 'demo' ? tr('وضع التدريب') : base)}</div>
       <h2>${E(TYPE[r.type])}</h2>${ctx.list(lines)}
       ${notice ? `<h3>${E(notice.name)}</h3><p>${E(notice.note)}</p>` : ''}<p>${E(original.note)}</p></article>
       <div class="form-foot">${btn(tr('طباعة'),'acc-print','','primary')}</div>`);
@@ -515,16 +524,18 @@ export function open(ctx, action, source) {
   }
   let date = defaultDate(type);
   if (original && original.date > date) date = original.date;
+  const fromInvoice = source && ['payment_request','payment_order','dunning','invoice_finance','electronic_record'].includes(type);
+  if (fromInvoice && type==='dunning') date = invoiceCutoff(ctx);
   const fields = [df('date',tr('تاريخ الحركة'),date),tf('ref',tr('رقم المستند'),newRef(type))];
   const advance = c.advances.find(row=>row.ref===source);
   let extra = '';
-  if (source) fields.push({ ...tf('transactionRef',tr('مرجع الحركة'),source),readOnly:true });
+  if (source && !fromInvoice) fields.push({ ...tf('transactionRef',tr('مرجع الحركة'),source),readOnly:true });
   if (type === 'advance')
     fields.push(sf('direction',tr('النوع'),[['ar',tr('قبض من عميل')],['ap',tr('دفع لمورد')]]));
   if (type === 'advance' || type === 'bank_guarantee')
     fields.push({ ...tf('party', tr('الطرف')), partyType: type });
   if (['invoice_finance','allocate_advance','electronic_record',...Object.values(notices)].includes(type)) {
-    const invoices = eligible(state,type,invoiceCutoff(ctx),source);
+    const invoices = eligible(state,type,invoiceCutoff(ctx),source).filter(i=>!fromInvoice || i.ref===source);
     if (!invoices.length) {
       dialog(TYPE[type],state.name,ctx.empty(tr('لا توجد فاتورة مؤهلة'),tr('راجع تاريخ الفاتورة والطرف والرصيد.')));
       return;
@@ -536,7 +547,7 @@ export function open(ctx, action, source) {
     fields.push({ ...sf('invoice',tr('الفاتورة'), invoices.map(i => [i.ref,
       i.ref+' · '+i.party+' · '+(type==='allocate_advance' && i.foreign
         ? ctx.F(i.foreign.balance/10**i.foreign.precision,i.foreign.precision)+' '+i.foreign.currency
-        : ctx.F((type === 'electronic_record' ? i.total : i.balance)/100,2)+(matching ? ' SAR' : ''))]),
+        : ctx.F((type === 'electronic_record' ? i.total : i.balance)/moneyScale(base),currencyPrecision(base))+(matching ? ' '+base : ''))]),
       invoices.length === 1 ? invoices[0].ref : ''), full:true });
     if (matching) {
       const options = (state.fx?.rates ?? []).filter(r=>r.purpose==='market' ||
@@ -554,8 +565,8 @@ export function open(ctx, action, source) {
       ? tr('يعود المبلغ إلى الدفعة المقدمة الأصلية دون إنشاء دفعة جديدة.')+' '+original.transactionRef
       : tr('تُنشأ دفعة مقدمة بعملة الفاتورة، وتبقى حركة البنك ومطابقتها كما هي.');
     extra = '<div class="callout">'+E(message)+'<br>'+denomination(ctx,r.bill.foreign,r.amount).html+
-      ' · '+E(tr('القيمة الدفترية'))+' '+M(r.value)+' SAR · '+E(tr('المبلغ المطبق'))+' '+M(r.applied)+
-      ' SAR · '+E(tr('عكس فرق صرف الفاتورة'))+' '+M(-r.realized || 0)+' SAR</div>';
+      ' · '+E(tr('القيمة الدفترية'))+' '+M(r.value)+' '+base+' · '+E(tr('المبلغ المطبق'))+' '+M(r.applied)+
+      ' '+base+' · '+E(tr('عكس فرق صرف الفاتورة'))+' '+M(-r.realized || 0)+' '+base+'</div>';
     if (r.allocation?.cross)
       extra += '<p class="caption">'+E(tr('دفعة مقدمة'))+' · '+
         denomination(ctx,r.allocation.advanceForeign,r.allocation.advanceAmount).html+'</p>';
@@ -564,8 +575,8 @@ export function open(ctx, action, source) {
         ' '+E(r.cheque.ref)+' · '+E(r.cheque.chequeNo)+'</p>';
     if (r.withholding)
       extra += '<p class="callout">'+E(tr('تعود قيمة السند قبل الاستقطاع إلى الدفعات المقدمة. تبقى سجلات الاستقطاع والتوريد محفوظة.'))+
-        '<br>'+E(tr('الاستقطاع'))+' '+M(r.withholding.tax)+' SAR · '+E(tr('تم التوريد'))+' '+
-        M(r.withholding.tax-r.withholding.balance)+' SAR</p>';
+        '<br>'+E(tr('الاستقطاع'))+' '+M(r.withholding.tax)+' '+base+' · '+E(tr('تم التوريد'))+' '+
+        M(r.withholding.tax-r.withholding.balance)+' '+base+'</p>';
   }
   if (type === 'electronic_record') fields.push(tf('externalRef',tr('المرجع الإلكتروني')));
   if (['invoice_finance','bank_guarantee'].includes(type)) fields.push(tf('bank',tr('البنك')),df('dueDate',tr('تاريخ الاستحقاق')));
@@ -579,7 +590,7 @@ export function open(ctx, action, source) {
     const options = state.fx.rates.filter(r=>!f || r.currency===f.currency)
       .map(r=>[r.ref,[r.currency,r.fxRate,r.date,r.ref].join(' · ')]).reverse();
     fields.push({...sf('fxAccount',tr('حساب العملة'),wallets.map(a=>[a.ref,[a.currency,a.fxName,a.ref].join(' · ')]),
-      initial,!!f),...(!f && {emptyLabel:tr('تسوية بالريال')+' · SAR'})},
+      initial,!!f),...(!f && {emptyLabel:baseOption(tr,base,true)})},
       sf('paymentRateRef',tr('سعر صرف الدفعة'),options,'',!!f,tr('ريال لكل وحدة')));
     extra = '<p class="callout" data-advance-preview aria-live="polite"></p>';
   }
@@ -588,13 +599,13 @@ export function open(ctx, action, source) {
     accounts = state.fx.accounts.filter(a=>a.currency===withholding.paymentCurrency && a.precision===withholding.paymentPrecision);
     rates = state.fx.rates.filter(r=>r.currency===withholding.paymentCurrency && ['buy','market'].includes(r.purpose)).reverse();
     fields.push({...sf('fxAccount',tr('حساب العملة'),accounts.map(a=>[a.ref,[a.currency,a.fxName,a.ref].join(' · ')]),'',false),
-      emptyLabel:tr('ريال')+' · SAR'},
+      emptyLabel:baseOption(tr,base)},
     sf('paymentRateRef',tr('سعر صرف التوريد'),rates.map(r=>[r.ref,[r.currency,r.fxRate,r.date,r.ref].join(' · ')])));
     extra = '<p class="callout" data-remit-preview aria-live="polite"></p>';
   }
   if (['advance','allocate_advance','refund_advance','finance_repay','invoice_finance','bank_guarantee','remit_tax'].includes(type)) {
     const limit = f?.balance ?? [...c.advances,...c.loans,...c.withheld].find(r => r.ref === source)?.balance;
-    const digits = f?.precision ?? 2, factor = 10 ** digits;
+    const digits = f?.precision ?? currencyPrecision(base), factor = 10 ** digits;
     fields.push({ ...nf('amount',f ? tr('المبلغ')+' · '+f.currency : tr('المبلغ (ريال)'),
       limit && type !== 'allocate_advance' ? (limit/factor).toFixed(digits) : '',String(1/factor),1/factor),
       max:limit ? limit/factor : undefined });

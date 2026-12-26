@@ -1,4 +1,7 @@
+import { chartPayload } from '../_components/ledger/chart-dialog.js';
 import { statementPayload } from '../_components/banking/statements.js';
+import { allocationEvent } from '../_components/banking/allocations.js';
+import { collectDimensions, collectRowDimensions } from '../../../public/accounting-dimensions.js';
 
 export const journalIndices = form => Array.from(form.querySelectorAll('[data-line]'), row => Number(row.dataset.line));
 
@@ -6,10 +9,7 @@ export const journalIndices = form => Array.from(form.querySelectorAll('[data-li
 export function accountingPayload(form, raw) {
   if (form.id === 'acc-settings') return ['accounting/settings', { ...raw, version: Number(form.dataset.version) }];
   if (form.id === 'acc-statement') return ['accounting/clearances', statementPayload(form)];
-  if (form.id === 'acc-account') return ['master', { kind: 'account', value: {
-    code: raw.code, name: raw.name, parent: raw.parentCode, group: form.elements.group.value,
-    isGroup: raw.kind === 'group', cash: raw.kind === 'cash',
-  } }];
+  if (form.id === 'acc-account' || form.id.startsWith('acc-coa-')) return chartPayload(form,raw);
   if (form.id === 'acc-budget') return ['accounting/budget', {
     version: Number(form.dataset.version),
     targets: Object.entries(raw).filter(([key, v]) => key.startsWith('target-') && v !== '')
@@ -22,11 +22,11 @@ export function accountingPayload(form, raw) {
     event.type = value === 'template' ? 'journal_template' : 'journal';
     if (value === 'template') event.name = raw.name;
     if (value.startsWith('use:')) event.journalTemplate = value.slice(4);
-    if (raw.center) event.center = raw.center;
-    if (raw.book) event.book = raw.book;
-    event.lines = journalIndices(form).map(i => ({ account: raw['account' + i], debit: raw['debit' + i], credit: raw['credit' + i] }));
+    event.lines = journalIndices(form).map(i => ({ account: raw['account' + i], debit: raw['debit' + i],
+      credit: raw['credit' + i], ...collectRowDimensions(raw,i) }));
   } else if (form.id === 'acc-transfer') {
     event.type = 'journal';
+    event.transfer = true;
     event.lines = [{ account: raw.destination, debit: raw.amount }, { account: raw.source, credit: raw.amount }];
   } else if (form.id === 'acc-reverse') {
     event.type = 'reverse_journal';
@@ -38,7 +38,16 @@ export function accountingPayload(form, raw) {
     if (raw.refundAmount) Object.assign(event, { refundAmount:raw.refundAmount, cashAccount:raw.cashAccount });
   } else if (form.id === 'acc-clear') {
     event.type = 'clearance';
-    [event.cashAccount, event.transactionRef] = JSON.parse(value);
+    const [cashAccount, transactionRef, lineNo] = JSON.parse(value);
+    Object.assign(event, { cashAccount, transactionRef });
+    if (lineNo !== undefined) event.lineNo = lineNo;
+    if (raw.allocatedAmount !== undefined)
+      return ['event', { event:allocationEvent(form, { ...event, allocatedAmount:raw.allocatedAmount }) }];
+  }
+  if (event.type === 'journal') {
+    if (raw.center) event.center = raw.center;
+    if (raw.book) event.book = raw.book;
+    Object.assign(event, collectDimensions(raw));
   }
   return ['event', { event }];
 }

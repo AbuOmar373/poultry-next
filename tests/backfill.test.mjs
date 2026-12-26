@@ -22,6 +22,7 @@ test('ترجمة المدخلات السابقة مع حماية النصوص ا
       ['live', 'item', { code: 'PACK', name: 'Egg trays', group: 'packing', unit: 'Box' }],
       ['live', 'item', { code: 'FEED', name: 'علف', group: 'feed', unit: 'كجم' }],
       ['live', 'location', { code: 'WH', name: 'مستودع الأعلاف' }],
+      ['live', 'professional', { kind: 'item-tax', code: 'item-tax:PACK', name: 'ضريبة التعبئة' }],
     ]) {
       await db
         .prepare('INSERT INTO masters(tenant_id,mode,kind,code,payload) VALUES(?,?,?,?,?)')
@@ -124,6 +125,7 @@ test('ترجمة المدخلات السابقة مع حماية النصوص ا
   await t.test('استثناء المستندات المقفلة والملغاة وثبات الأرقام والمراجع والأصول', async () => {
     assert.deepEqual(await raw(), original);
     const live = translated.filter((row) => row.mode === 'live');
+    assert.ok(!live.some((row) => row.kind === 'professional'));
     assert.ok(!live.some((row) => row.record_key === 'FEED' && row.field === 'unit'));
     const events = live.filter((row) => row.kind === 'event');
     assert.deepEqual([...new Set(events.map((row) => row.record_key + '.' + row.field))].sort(), [

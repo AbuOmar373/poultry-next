@@ -1,3 +1,5 @@
+import { baseCurrency, currencyPrecision, currencyStep, moneyScale } from '../../../../public/base-currency.js';
+import { minorUnits } from '../../../../public/invoice-currency.js';
 import { consolidationMenu as menu } from '../extension-menus.js';
 import { invoiceCutoff } from '../parties/statements.js';
 
@@ -11,7 +13,7 @@ const maxBytes = 1024 * 1024;
 function workspace({ sessionKey, tenant, state, month }) {
   if (!sessions.has(sessionKey)) sessions.set(sessionKey, new Map());
   const scopes = sessions.get(sessionKey);
-  const key = JSON.stringify([tenant, state.mode, month]);
+  const key = JSON.stringify([tenant, state.mode, month, baseCurrency(state)]);
   if (!scopes.has(key)) scopes.set(key, { imports: [], entries: [] });
   return scopes.get(key);
 }
@@ -21,7 +23,7 @@ function checked(amount, tr) {
   return amount;
 }
 
-// Only aggregate counts and halalas leave the farm. The six buckets use the
+// Only aggregate counts and base currency minor units leave the farm. The six buckets use the
 // same due-date boundaries and live cutoff as the single-farm summaries.
 function agingTotals(ctx) {
   const cutoff = invoiceCutoff(ctx);
@@ -63,7 +65,7 @@ export function snapshot(ctx) {
   }
   for (const row of rows.values()) row.opening = checked(row.opening - (row.debit - row.credit), tr);
   return {
-    format: version, currency: 'SAR', month, mode: state.mode, tenant, name: state.name,
+    format: version, currency: baseCurrency(state), month, mode: state.mode, tenant, name: state.name,
     aging: agingTotals(ctx),
     rows: [...rows.values()].filter(r => r.opening || r.debit || r.credit),
   };
@@ -79,7 +81,7 @@ export function readSnapshot(raw, { month, state, tr }) {
   try { doc = JSON.parse(raw.replace(/^\uFEFF/, '')); } catch { throw invalid(); }
   if (doc?.format !== version || typeof doc.tenant !== 'string' || !/^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/.test(doc.tenant) ||
       !validText(doc.name) || !Array.isArray(doc.rows) || doc.rows.length > 5000) throw invalid();
-  if (doc.currency !== 'SAR' || doc.month !== month || doc.mode !== state.mode)
+  if (doc.currency !== baseCurrency(state) || doc.month !== month || doc.mode !== state.mode)
     throw Error(tr('اختر ملفًا بالريال السعودي للشهر ووضع العمل الحاليين.'));
   const codes = new Set();
   let initial = 0, dr = 0, cr = 0;
@@ -96,7 +98,7 @@ export function readSnapshot(raw, { month, state, tr }) {
     return { account, name, group, cash, opening, debit, credit };
   });
   if (initial !== 0 || dr !== cr) throw invalid();
-  const farm = { tenant: doc.tenant, name: doc.name, rows };
+  const farm = { tenant: doc.tenant, name: doc.name, currency: doc.currency, rows };
   if (doc.aging === undefined) return farm; // Earlier v1 files contain ledger totals only.
   const cutoff = doc.aging?.cutoff;
   if (typeof cutoff !== 'string' || !/^20\d\d-\d\d-\d\d$/.test(cutoff) || cutoff.slice(0, 7) !== month ||
@@ -142,6 +144,8 @@ function amounts(rows, tr) {
 export function consolidate(sources, entries, tr) {
   const farms = new Set(), accounts = new Map(), available = new Map();
   for (const source of sources) {
+    if (source.currency !== sources[0].currency)
+      throw Error(tr('اختر ملفًا بالريال السعودي للشهر ووضع العمل الحاليين.'));
     if (farms.has(source.tenant)) throw Error(tr('أُضيفت هذه المزرعة من قبل.'));
     farms.add(source.tenant);
     for (const row of source.rows) {
@@ -225,7 +229,7 @@ function agingReport(ctx, sources, side, exporting) {
   const total = [tr('الإجمالي'), incomplete ? tr('الأعمار غير مكتملة') : '', cutoff];
   for (let i = 3; i < heads.length; i++) total.push(rows.reduce((sum, row) => checked(sum + (row[i] ?? 0), tr), 0));
   if (exporting) return csv(view, heads, [...rows, total].map(row =>
-    row.map((v, i) => v === null ? '' : i < 4 ? v : v / 100)));
+    row.map((v, i) => v === null ? '' : i < 4 ? v : v / moneyScale(ctx.state))));
   const format = row => row.map((v, i) => v === null ? '—' : i < 3 ? E(v) : i === 3 ? E(F(v)) : M(v));
   return panel(menu(tr)[2][view], tr('أعمار الذمم قبل الاستبعادات حتى {date}.', { date: cutoff }),
     (incomplete ? '<p class="callout warning">' + E(tr('الأعمار غير مكتملة. أعد تصدير الملفات القديمة أو ذات التاريخ المختلف. تشمل فئات الأعمار وعدد الفواتير الملفات المطابقة فقط.')) + '</p>' : '') +
@@ -252,7 +256,7 @@ export function render(ctx, exporting = false) {
       if (exporting) {
         const { heads, lines, total } = report;
         return csv(view, heads, (total ? [...lines, total] : lines)
-          .map(([name, ...values]) => [name, ...values.map(n => n / 100)]));
+          .map(([name, ...values]) => [name, ...values.map(n => n / moneyScale(ctx.state))]));
       }
     }
   } catch (err) {
@@ -283,7 +287,7 @@ export function render(ctx, exporting = false) {
 
 function editor(ctx, title, body, onApprove) {
   const { tr, E, dialog, redraw } = ctx;
-  dialog(title, ctx.month + ' · SAR', `<div id="consolidation-editor">${body}
+  dialog(title, ctx.month + ' · ' + baseCurrency(ctx.state), `<div id="consolidation-editor">${body}
     <div class="form-error" role="alert"></div>
     <div class="form-foot">
       <button type="button" class="btn primary" data-approve>${E(tr('إضافة إلى التجميع'))}</button>
@@ -344,17 +348,16 @@ export function open(ctx, action, value) {
     const sources = [current, ...scope.imports];
     const { available } = consolidate(sources, scope.entries, tr);
     const choices = sign => [...available].filter(([, row]) => sign * row.balance > 0)
-      .map(([key, { balance, name }]) => [key, key + ' · ' + name + ' · ' + F(Math.abs(balance) / 100, 2)]);
+      .map(([key, { balance, name }]) => [key, key + ' · ' + name + ' · ' + F(Math.abs(balance) / moneyScale(ctx.state), currencyPrecision(ctx.state))]);
     const fields = [
       sf('dr', tr('مدين'), choices(-1)), sf('cr', tr('دائن'), choices(1)),
-      nf('amount', tr('المبلغ (ريال)'), '', '0.01', 0.01), tf('note', tr('البيان')),
+      nf('amount', tr('المبلغ (ريال)'), '', currencyStep(ctx.state), 1 / moneyScale(ctx.state)), tf('note', tr('البيان')),
     ];
     return editor(ctx, tr('إضافة استبعاد'),
       `<p class="caption">${E(tr('اختر رصيدًا دائنًا للمدين ورصيدًا مدينًا للدائن. تُستبعد الإيرادات والمصروفات ضمن حركة الشهر فقط.'))}</p>
       <div class="form-grid">${fields.map(field).join('')}</div>`, el => {
         const values = Object.fromEntries(fields.map(f => [f.name, el.querySelector('[name="' + f.name + '"]').value.trim()]));
-        const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(values.amount);
-        const amount = match ? Number(match[1] + (match[2] || '').padEnd(2, '0')) : 0;
+        const amount = minorUnits(values.amount, currencyPrecision(ctx.state)) ?? 0;
         const next = [...scope.entries, { ...values, amount }];
         const model = consolidate(sources, next, tr);
         trial(model, tr);

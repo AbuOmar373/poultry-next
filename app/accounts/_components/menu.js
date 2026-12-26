@@ -1,4 +1,5 @@
 import { extensionMenus } from './extension-menus.js';
+export { professionalSections } from './professional-menu.js';
 
 // Keep the server route allowlist, quick search and the workspace in sync.
 export function accountingMenu(tr) {
@@ -52,4 +53,4 @@ export function accountingMenu(tr) {
 }
 
 export const reportViews = new Set(accountingMenu(key => key).flatMap(([, , items]) => Object.keys(items)));
-export const accountingViews = new Set(['professional', ...reportViews]);
+export const accountingViews = new Set(['professional', 'dashboard', ...reportViews]);

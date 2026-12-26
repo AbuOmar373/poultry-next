@@ -1,3 +1,4 @@
+import { currencyStep } from '../../public/base-currency.js';
 import { mountPartyPicker, partyField } from './party-picker.js';
 export function createFields(ui) {
   const { model } = ui;
@@ -40,7 +41,7 @@ export function createFields(ui) {
     return `<div class="field ${full ? 'full' : ''}"><label for="${E(id)}">${E(label)}${required ? ' *' : ''}</label>${input}${help ? `<small>${E(help)}</small>` : ''}</div>`;
   }
   const tf = (name, label, value = '', required = true, help = '') => ({ name, label, value, required, help });
-  const nf = (name, label, value = '', step = '0.01', min = 0, help = '') => ({
+  const nf = (name, label, value = '', step = currencyStep(model.state), min = 0, help = '') => ({
     name,
     label,
     type: 'number',

@@ -1,3 +1,4 @@
+import { moneyScale } from '../../../../public/base-currency.js';
 const jump = (view, text, params) => ({ view, text, params });
 const doc = ref => ({ text: ref, ref });
 const account = (state, id) => jump('general-ledger', id + ' · ' + state.accounts[id][0], { account: id });
@@ -10,14 +11,14 @@ function select({ E }, key, label, value, choices) {
     </select></label>`;
 }
 
-// Plain numbers represent halalas. A link has a separate text value for CSV.
+// Plain numbers represent base currency minor units. A link has a separate text value for CSV.
 function grid(ctx, exporting, sub, heads, rows, sums, controls) {
   const { tr, E, M, view, csv, panel, table, btn, link, monthName, state } = ctx;
   const total = heads.map((_, i) => {
     if (!i) return tr('الإجمالي');
     return sums.includes(i) ? rows.reduce((n, row) => n + row[i], 0) : '';
   });
-  const plain = cell => typeof cell === 'number' ? cell / 100 : cell?.text ?? cell;
+  const plain = cell => typeof cell === 'number' ? cell / moneyScale(state) : cell?.text ?? cell;
   if (exporting) return csv(view, heads, (rows.length ? [...rows, total] : rows).map(row => row.map(plain)));
   function show(cell) {
     if (typeof cell === 'number') return M(cell);

@@ -1,3 +1,4 @@
+import { baseCurrency, currencyPrecision, moneyScale } from '../../../../public/base-currency.js';
 import { creditMenu as menu } from '../extension-menus.js';
 import { invoiceCutoff } from './statements.js';
 
@@ -28,7 +29,7 @@ function balances(state, side, cutoff) {
       g.open += row.balance;
       if ((row.dueDate || row.date) < cutoff) g.overdue += row.balance;
     }
-    const {currency,precision,balance} = row.foreign ?? {currency:'SAR',precision:2,balance:row.balance};
+    const {currency,precision,balance} = row.foreign ?? {currency:baseCurrency(state),precision:currencyPrecision(state),balance:row.balance};
     g.lines.push({ date: row.date, ref: row.ref, due: advance ? '' : row.dueDate || row.date,
       value: advance ? -row.balance : row.balance, currency, precision, balance });
   }
@@ -54,9 +55,9 @@ function withholding(state, month) {
     const id = key(i);
     if (!groups.has(id)) groups.set(id, { name:i.party, ref:i.ref, currencies:new Map(), ...amounts() });
     const g = groups.get(id);
-    const currency = w.paymentCurrency ?? 'SAR';
+    const currency = w.paymentCurrency ?? baseCurrency(state);
     if (!g.currencies.has(currency))
-      g.currencies.set(currency,{currency,precision:w.paymentPrecision ?? 2,book:amounts(),...amounts()});
+      g.currencies.set(currency,{currency,precision:w.paymentPrecision ?? currencyPrecision(state),book:amounts(),...amounts()});
     const original = g.currencies.get(currency);
     payments.set(w.ref,{g,original});
     accrue(g,w.date,w.amount,w.tax);
@@ -98,7 +99,7 @@ function summary(ctx, exporting, heads, rows, hint, originals, extraHeading) {
   const { tr, view, E, M, panel, table, csv } = ctx;
   const total = heads.map((_, i) => i ? rows.reduce((n, r) => n + r[i], 0) : tr('الإجمالي'));
   const cells = (row,index) => {
-    const values = exporting ? row.map((v,i) => i ? v / 100 : v) : row.map((v,i) => i ? M(v) : E(v));
+    const values = exporting ? row.map((v,i) => i ? v / moneyScale(ctx.state) : v) : row.map((v,i) => i ? M(v) : E(v));
     if (originals) {
       const text = originals[index] ?? '';
       values.push(exporting ? text : E(text));
@@ -114,6 +115,7 @@ function summary(ctx, exporting, heads, rows, hint, originals, extraHeading) {
 
 export function render(ctx, exporting) {
   const { tr, state, month, view, params, panel, table, E, M, csv, btn } = ctx;
+  const base = baseCurrency(state);
   if (view === 'supplier-withholding-summary') {
     const groups = withholding(state,month);
     const values = g => [g.opening,g.gross,g.tax,g.remitted,g.opening + g.tax - g.remitted];
@@ -122,20 +124,20 @@ export function render(ctx, exporting) {
     const rows = groups.map(g=>[g.label,...values(g)]);
     const original = groups.flatMap(g=>Array.from(g.currencies.values())
       .filter(r=>r.opening || r.tax || r.remitted).map(r=>({label:g.label,...r})));
-    const mixed = original.some(r=>r.currency !== 'SAR');
+    const mixed = original.some(r=>r.currency !== base);
     const columns = [heads[0],tr('رمز العملة'),...heads.slice(1)];
     const unlinked = groups.some(g=>g.unlinked.length);
     const heading = tr('سندات استقطاع فُك ارتباطها بالفواتير');
     if (unlinked) columns.push(heading);
     const refs = row => row.unlinked.join(' · ');
     if (exporting && mixed) {
-      const bookLabels = heads.slice(1).map(h=>h+' · SAR');
+      const bookLabels = heads.slice(1).map(h=>h+' · ' + base);
       return csv(view,[...columns,...bookLabels],original.map(r =>
         [r.label,r.currency,...values(r).map(n=>n / 10 ** r.precision),
-          ...(unlinked ? [refs(r)] : []),...values(r.book).map(n=>n / 100)]));
+          ...(unlinked ? [refs(r)] : []),...values(r.book).map(n=>n / moneyScale(state))]));
     }
     const report = summary(ctx,exporting,heads,rows,
-      tr('يشمل التوريد خلال الشهر مبالغ مستقطعة في فترات سابقة.')+' · SAR',
+      tr('يشمل التوريد خلال الشهر مبالغ مستقطعة في فترات سابقة.')+' · ' + base,
       unlinked && groups.map(refs),heading);
     if (!mixed) return report;
     return report + panel(tr('الاستقطاع حسب عملة السداد'),month,table(columns,original.map(r =>
@@ -146,7 +148,7 @@ export function render(ctx, exporting) {
   const net = tr('صافي المستحق'), credits = tr('الدفعات غير المطبقة');
   if (view === 'customer-credit-balance') {
     const groups = balances(state, 'ar', cutoff);
-    const mixed = groups.some(g => g.lines.some(line => line.value < 0 && line.currency !== 'SAR'));
+    const mixed = groups.some(g => g.lines.some(line => line.value < 0 && line.currency !== base));
     const originals = mixed && groups.map(g => {
       const byCurrency = new Map();
       for (const {value,currency,balance,precision} of g.lines) {
@@ -162,13 +164,13 @@ export function render(ctx, exporting) {
     return summary(ctx, exporting, [tr('العميل'), tr('الفواتير المفتوحة'), tr('المبلغ المتأخر'),
       credits, net, tr('رصيد لصالح العميل')], groups.map(g =>
       [g.label, g.open, g.overdue, g.credit, Math.max(g.open - g.credit, 0), Math.max(g.credit - g.open, 0)]),
-    tr('تُخصم الدفعات المتاحة لكل عميل على حدة دون تعديل الفواتير.') + ' · SAR', originals);
+    tr('تُخصم الدفعات المتاحة لكل عميل على حدة دون تعديل الفواتير.') + ' · ' + base, originals);
   }
 
   const ap = params.get('side') === 'ap';
   const groups = balances(state, ap ? 'ap' : 'ar', cutoff);
   const side = ap ? tr('المورد') : tr('العميل');
-  const mixed = groups.some(g => g.lines.some(line => line.currency !== 'SAR'));
+  const mixed = groups.some(g => g.lines.some(line => line.currency !== base));
   const originalHeads = mixed ? [tr('رمز العملة'),tr('رصيد المستند بعملته')] : [];
   const heads = [tr('التاريخ'), tr('المرجع'), tr('تاريخ الاستحقاق'), ...originalHeads, tr('الفواتير المفتوحة'), credits, net];
   const records = [];
@@ -180,7 +182,7 @@ export function render(ctx, exporting) {
       const amounts = [value > 0 ? value : 0, value < 0 ? -value : 0, running];
       const original = line.balance / 10 ** line.precision;
       if (exporting) {
-        records.push([g.label, date, ref, due, ...(mixed ? [line.currency,original] : []), ...amounts.map(n => n / 100)]);
+        records.push([g.label, date, ref, due, ...(mixed ? [line.currency,original] : []), ...amounts.map(n => n / moneyScale(state))]);
         return;
       }
       return [E(date), btn(ref, 'detail', ref, 'small ghost'), E(due || '—'),

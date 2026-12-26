@@ -1,3 +1,4 @@
+import { currencyPrecision, currencyStep, moneyScale } from '../../../../public/base-currency.js';
 export function types(tr) {
   return {
     shareholder: tr('إضافة مساهم'),
@@ -54,7 +55,7 @@ export function render(ctx, exporting = false) {
   const party = params.get('party') || '';
   const period = params.get('period') || 'all';
   const titles = types(tr);
-  const money = amount => exporting ? amount / 100 : M(amount);
+  const money = amount => exporting ? amount / moneyScale(state) : M(amount);
   const number = n => exporting ? n : E(F(n));
   const text = s => exporting ? s : E(s);
   const holder = id => !id ? '—' : exporting ? names.get(id) : link('share-ledger', names.get(id), { party: id });
@@ -87,7 +88,7 @@ export function render(ctx, exporting = false) {
       [tr('المساهمون'), F(holders.length), '', 'user'],
       [tr('أنواع الأسهم'), F(classes.length), '', 'audit'],
       [tr('الأسهم القائمة'), F(count), '', 'chart'],
-      [tr('رأس مال الأسهم'), F(capital / 100, 2), tr('ريال'), 'wallet'],
+      [tr('رأس مال الأسهم'), F(capital / moneyScale(state), currencyPrecision(state)), tr('ريال'), 'wallet'],
     ]);
     const links = [link('general-ledger', tr('رأس مال الأسهم'), { account: 'SH1' }),
       link('share-balance', tr('أرصدة الأسهم والملكية'), party ? { party } : {})];
@@ -165,7 +166,7 @@ export function open(ctx, action) {
   if (definition) {
     fields.push({ ...tf('code', type === 'shareholder' ? tr('رقم سجل المساهم') : tr('رمز نوع السهم')), maxLength: 50 },
       tf('name', type === 'shareholder' ? tr('اسم المساهم') : tr('اسم نوع السهم')));
-    if (type === 'share_type') fields.push(nf('price', tr('القيمة الاسمية للسهم'), '', '0.01', 0.01));
+    if (type === 'share_type') fields.push(nf('price', tr('القيمة الاسمية للسهم'), '', currencyStep(state), 1 / moneyScale(state)));
   } else {
     const options = holders.map(h => [h.code, label(h)]);
     fields.push(sf('shareType', tr('نوع السهم'), classes.map(c => [c.code, label(c)]),

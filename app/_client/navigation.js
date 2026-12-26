@@ -1,6 +1,7 @@
 import { farmRoute, workspaceURL, pagePath } from '../../public/farm-routes.js';
 import { adminReturnURL } from '../../public/admin-routes.js';
 import { accountingURL } from '../accounts/_components/index.js';
+import { isProfessional } from '../accounts/_components/professional-menu.js';
 
 export function createRouting(ui) {
   const { model } = ui;
@@ -55,9 +56,12 @@ export function createRouting(ui) {
     if (tab === 'journal' && model.ledgerAccount) params.set('account', model.ledgerAccount);
     return withPeriod('/reports' + (params.size ? '?' + params : ''));
   }
+  function accountingTarget(code) {
+    return accountingURL(code, {}, model.page === 'accounts' && isProfessional(model.accountingPath));
+  }
   function navURL(destination, code) {
     if (destination === 'reports') return reportURL();
-    if (destination === 'accounts') return withPeriod(accountingURL(code));
+    if (destination === 'accounts') return withPeriod(accountingTarget(code));
     const query = code ? '?code=' + encodeURIComponent(code) : destination === 'items' ? '?disabled=0' : '';
     return withPeriod(pagePath(destination) + query);
   }
@@ -107,7 +111,7 @@ export function createRouting(ui) {
       ui.masters.masterDesks[destination]?.reset();
       writeURL(navURL(destination, code), true);
       model.translationView = null;
-      if (destination === 'accounts') model.accountingPath = accountingURL(code);
+      if (destination === 'accounts') model.accountingPath = accountingTarget(code);
       model.page = destination;
       model.search = '';
       ui.shell.draw();
@@ -118,7 +122,7 @@ export function createRouting(ui) {
   }
 
   return {
-    navURL, withPeriod, loginURL, masterDirty, writeURL, farmPreference, requestedURL,
+    navURL, accountingTarget, withPeriod, loginURL, masterDirty, writeURL, farmPreference, requestedURL,
     selectRoute, loadRoute, isLoginPath, canLeave, address, currentURL, reportURL,
     translations, navigate, initialMonth,
   };

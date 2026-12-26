@@ -1,3 +1,4 @@
+import { currencyPrecision, moneyScale } from '../../../public/base-currency.js';
 export function createDashboard(ui) {
   const { model } = ui;
   const { endMonth, I, E, monthName, F, N, M, SR } = ui.format;
@@ -65,7 +66,7 @@ export function createDashboard(ui) {
   function dashboard() {
     const r = model.state.report,
       rows = r.flocks;
-    const unit = finance() && r.produced ? r.productionCost / r.produced / 100 : null;
+    const unit = finance() && r.produced ? r.productionCost / r.produced / moneyScale(model.state) : null;
     const k = [
       [tr('الطيور في نهاية الشهر'), F(r.birds), tr('طائر'), 'bird'],
       [tr('الإنتاج الصالح'), F(r.produced), tr('بيضة خلال الشهر'), 'egg'],
@@ -73,15 +74,15 @@ export function createDashboard(ui) {
     if (finance())
       k.push(
         [tr('تكلفة البيضة'), F(unit, 4), tr('ريال / متوسط الإنتاج'), 'calculator'],
-        [tr('تكلفة الطبق'), F(unit === null ? null : unit * 30, 2), tr('ريال / 30 بيضة'), 'box'],
-        [tr('مبيعات بيض القطيع'), F(r.sales / 100, 2), tr('ريال · دون السماد'), 'sale'],
+        [tr('تكلفة الطبق'), F(unit === null ? null : unit * 30, currencyPrecision(model.state)), tr('ريال / 30 بيضة'), 'box'],
+        [tr('مبيعات بيض القطيع'), F(r.sales / moneyScale(model.state), currencyPrecision(model.state)), tr('ريال · دون السماد'), 'sale'],
         ...(r.itemSales || r.itemCogs ? [
-          [tr('مبيعات الأصناف'), F(r.itemSales / 100, 2), tr('ريال'), 'box'],
-          [tr('مجمل ربح الأصناف'), F((r.itemSales - r.itemCogs) / 100, 2), tr('ريال'), 'chart'],
+          [tr('مبيعات الأصناف'), F(r.itemSales / moneyScale(model.state), currencyPrecision(model.state)), tr('ريال'), 'box'],
+          [tr('مجمل ربح الأصناف'), F((r.itemSales - r.itemCogs) / moneyScale(model.state), currencyPrecision(model.state)), tr('ريال'), 'chart'],
         ] : []),
-        [tr('نتيجة التشغيل'), F(r.result / 100, 2), tr('ريال · على أساس التكلفة'), 'chart', resultClass(r.result)],
+        [tr('نتيجة التشغيل'), F(r.result / moneyScale(model.state), currencyPrecision(model.state)), tr('ريال · على أساس التكلفة'), 'chart', resultClass(r.result)],
         [tr('مخزون بيض القطيع'), F(r.eggQty), tr('بيضة متبقية'), 'stock'],
-        [tr('النقدية'), F(r.cash / 100, 2), tr('ريال · رصيد المزرعة'), 'wallet'],
+        [tr('النقدية'), F(r.cash / moneyScale(model.state), currencyPrecision(model.state)), tr('ريال · رصيد المزرعة'), 'wallet'],
       );
     else
       k.push(

@@ -3,7 +3,7 @@ import { toHalalas } from './invoice-currency.js';
 // Allocate the rounded VAT for each rate across the rows in entry order.
 // Round the translated totals cumulatively too, keeping the sum of all line
 // postings identical to the invoice in both currencies.
-export function priceLines(rows, precision, rate) {
+export function priceLines(rows, precision, rate, basePrecision = 2) {
   if (!Array.isArray(rows) || !rows.length || !Number.isInteger(precision) ||
       precision < 0 || precision > 3 || !Number.isSafeInteger(rate) || rate <= 0) return null;
   const groups = new Map(), lines = [];
@@ -20,7 +20,8 @@ export function priceLines(rows, precision, rate) {
     net += row.net;
     tax += allocated;
     if (!Number.isSafeInteger(net+tax)) return null;
-    const nextNet = toHalalas(net,precision,rate), nextTax = toHalalas(tax,precision,rate);
+    const nextNet = toHalalas(net,precision,rate,basePrecision);
+    const nextTax = toHalalas(tax,precision,rate,basePrecision);
     if (nextNet === null || nextTax === null || !Number.isSafeInteger(nextNet+nextTax)) return null;
     lines.push({net:row.net,tax:allocated,total:row.net+allocated,bookNet:nextNet-bookNet,bookTax:nextTax-bookTax});
     bookNet = nextNet;

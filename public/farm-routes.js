@@ -1,4 +1,5 @@
-import { accountingViews } from './accounting-menu.js';
+import { accountingViews, professionalSections } from './accounting-menu.js';
+import { dimensionPrefix, dimensionReports, validDimensionCode, validDimensionValue } from './accounting-dimensions.js';
 
 // The Next.js page, preview server and browser accept the same set of paths.
 const pages = new Set([
@@ -7,6 +8,20 @@ const pages = new Set([
   'items', 'item-groups', 'units', 'unit-categories', 'unit-conversions',
 ]);
 const reports = new Set(['cost', 'profit', 'stock', 'trial', 'journal', 'balance', 'close']);
+const timelines = ['purchases','sales','bank'];
+const dashboardFilters = [
+  'board',
+  ...timelines.flatMap(id=>['Interval','Range','Start','End'].map(suffix=>id+suffix)),
+  'profitInterval','budgetInterval',
+];
+function validDashboardFilter(key,value) {
+  if (key==='board') return /^[a-f0-9]{32}$/.test(value);
+  if (key.endsWith('Interval')) return ['monthly','quarterly','yearly'].includes(value) ||
+    (['daily','weekly'].includes(value) && timelines.some(id=>key===id+'Interval'));
+  if (key.endsWith('Range')) return ['week','month','quarter','year','custom'].includes(value);
+  return /^20\d\d-\d\d-\d\d$/.test(value) && Number.isFinite(Date.parse(value)) &&
+    new Date(value).toISOString().slice(0,10)===value;
+}
 const fields = {
   items: ['code', 'new', 'disabled', 'group', 'unitCategory', 'unit'],
   'item-groups': ['code', 'new'],
@@ -15,7 +30,7 @@ const fields = {
   'unit-conversions': ['code', 'new', 'unit', 'category', 'from', 'to'],
   reports: ['tab', 'flock', 'account'],
   accounts: ['account', 'from', 'party', 'status', 'side', 'period', 'fxAccount', 'center', 'book', 'template',
-    'day', 'voucher', 'kind', 'variance', 'groupBy', 'asset', 'barn', 'desk', 'section'],
+    'day', 'voucher', 'kind', 'variance', 'groupBy', 'asset', 'barn', 'category', 'desk', 'section'],
   settings: ['view'],
 };
 
@@ -50,19 +65,34 @@ export function farmRoute(candidate) {
     if (name === 'new' && value !== '1') continue;
     if (page === 'accounts') {
       if (!section) continue;
-      if (name === 'desk' && (value !== 'professional' || section !== 'tax-templates')) continue;
-      if (name === 'section' && (params.get('desk') !== 'professional' ||
-          !['item-tax-template', 'tax-rule'].includes(value))) continue;
+      if (name === 'desk' && (value !== 'professional' || ['professional', 'dashboard'].includes(section))) continue;
+      if (name === 'section' && (params.get('desk') !== 'professional' || professionalSections.get(value) !== section)) continue;
+      if (name === 'category' && (section !== 'general-ledger' || value.length > 50 || !/^(?:[\p{L}\p{N}]\p{M}*|[_-])+$/u.test(value))) continue;
       if (name === 'from' && !/^20\d\d-(0[1-9]|1[0-2])$/.test(value)) continue;
-      if (name === 'account' && !/^(?:\d{1,12}|[A-Z]{2}\d{1,3})$/.test(value)) continue;
+      if (name === 'account' && !/^(?:\d{1,12}|[A-Z]{2}\d{1,3})$/.test(value) &&
+          !(section === 'general-ledger' && ['asset','liability','equity','income','expense'].includes(value)) &&
+          !(section==='dashboard' && /^fx:.{1,80}$/u.test(value))) continue;
       if (name === 'side' && !['ar','ap'].includes(value)) continue;
       if (name === 'day' && !/^20\d\d-\d\d-\d\d$/.test(value)) continue;
       if (name === 'variance' && value !== 'yes') continue;
       if (name === 'groupBy' && value !== 'account') continue;
-      if (name === 'period' && !['month','all'].includes(value)) continue;
-      if (name === 'status' && !['paid','partial','unpaid','free','returned','overdue','cleared','pending','manual'].includes(value)) continue;
+      if (name === 'period' && !['month','all'].includes(value) &&
+          !(value==='year' && ['sales-invoices','purchase-invoices','payments'].includes(section))) continue;
+      if (name === 'status' && !['paid','partial','unpaid','free','returned','overdue','cleared','pending','manual'].includes(value) &&
+          !(['sales-invoices','purchase-invoices'].includes(section) && ['draft','posted','cancelled','return','credit','debit','open','credited','delivered','credits'].includes(value)) &&
+          !(section==='sales-invoices' && value==='financed') &&
+          !(section==='purchase-invoices' && ['hold','temporary','debits'].includes(value)) &&
+          !(section==='purchase-invoices' && value==='credited')) continue;
     }
     params.set(name, value);
+  }
+  if (section==='dashboard') for (const key of dashboardFilters) {
+    const value = input.get(key);
+    if (value && validDashboardFilter(key,value)) params.set(key,value);
+  }
+  if (dimensionReports.has(section)) for (const [key, value] of input) {
+    if (key.startsWith(dimensionPrefix) && validDimensionCode(key.slice(dimensionPrefix.length)) &&
+        validDimensionValue(value) && !params.has(key)) params.set(key, value);
   }
   if (input.get('mode') === 'demo') params.set('mode', 'demo');
   if (/^20\d\d-(0[1-9]|1[0-2])$/.test(input.get('month'))) params.set('month', input.get('month'));

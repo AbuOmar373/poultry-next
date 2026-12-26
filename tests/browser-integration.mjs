@@ -11,6 +11,12 @@ import { chromiumPath } from '../lib/renewal-export.mjs';
 import { isolate } from './fixtures/isolate.mjs';
 import { checkAccounting } from './accounting-browser.mjs';
 import './accounting-connections-browser.mjs';
+import './accounting-professional-browser.mjs';
+import './accounting-dashboard-browser.mjs';
+import './accounting-chart-browser.mjs';
+import './accounting-sales-draft-browser.mjs';
+import './accounting-sales-bulk-browser.mjs';
+import './accounting-purchase-invoice-browser.mjs';
 import './monthly-report-browser.mjs';
 import './default-item-unit-browser.mjs';
 import './expense-items-browser.mjs';
@@ -145,6 +151,7 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
       assert.equal(await hasLink('unit-conversions'), role === 'owner' || role === 'accountant');
       assert.equal(await hasLink('assets'), role === 'owner' || role === 'accountant');
       assert.equal(await hasLink('accounts'), role === 'owner' || role === 'accountant');
+      assert.equal(await hasLink('professional'), role === 'owner' || role === 'accountant');
       assert.equal(await hasLink('subscription'), role === 'owner');
     }
     const phone = await open('/login', undefined, {
@@ -160,6 +167,28 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     assert(await option.isChecked());
     await option.tap();
     assert(!(await option.isChecked()));
+    // Hold the session request so even a fast reload exercises the startup screen.
+    const sessionGate = Promise.withResolvers();
+    await phone.route('**/api/session*', async route => {
+      await sessionGate.promise;
+      await route.continue();
+    }, { times: 1 });
+    await phone.reload({ waitUntil: 'domcontentloaded' });
+    const startup = phone.getByRole('status');
+    try {
+      await startup.locator('svg').waitFor();
+      assert((await startup.getAttribute('aria-label'))?.trim());
+      assert.equal((await startup.innerText()).trim(), '');
+      const moving = () => startup.evaluate(element => element.getAnimations({ subtree: true }).length > 0);
+      await phone.emulateMedia({ reducedMotion: 'no-preference' });
+      assert(await moving());
+      await phone.emulateMedia({ reducedMotion: 'reduce' });
+      assert(!(await moving()));
+    } finally {
+      sessionGate.resolve();
+    }
+    await expectLogin(phone);
+    assert.equal(await startup.count(), 0);
     await phone.close();
     const owner = await open('/');
     await expectLogin(owner);

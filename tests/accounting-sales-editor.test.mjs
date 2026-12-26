@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { compute, normalizeEvent, TYPES } from '../lib/engine.mjs';
+import { discountedRate } from '../public/sales-discount.js';
+import { draftTotals, editorLine, receiptPreview, salePrice } from '../app/accounts/_components/invoices/sales-editor.js';
+import { invoicePrint } from '../app/accounts/_components/invoices/print.js';
+
+const start = '2026-01-01', month = start.slice(0,7);
+const stock = {item:'F',location:'MAIN',qty:'1',product:'item',taxRate:'15'};
+const purchase = {type:'purchase',ref:'PO',date:start,party:'Supplier',item:'F',location:'MAIN',qty:'10',price:'2'};
+const sale = {type:'sale',ref:'SI',date:start,party:'Customer',contactName:'<test>',terms:'<paid>',
+  customerOrder:'ORDER-11',shippingAddress:'Town',lines:[
+    {...stock,...salePrice('10.75','12.5')},{...stock,...salePrice('4.9','20')},
+  ]};
+const state = events => {
+  const seed = {mode:'demo',start,events:[purchase,...events],barns:[],locations:[{code:'MAIN'}],
+    items:[{code:'F',group:'feed',name:'Feed',unit:'kg'}]};
+  return {...seed,...compute(seed,month)};
+};
+function print(data,ref) {
+  const E = text=>String(text).replaceAll('<','&lt;');
+  return invoicePrint({month,state:data,TYPE:TYPES,today:()=>start,tr:String,M:String,F:String,E,
+    pill:String,table:(headers,rows)=>[...headers,...rows.flat()].join(' '),list:rows=>rows.flat().join(' ')},ref);
+}
+
+test('A discount rounds the unit rate to four decimals before quantity, grouped tax and currency conversion',()=>{
+  assert.equal(discountedRate('0.0001','50'),'0.0001');
+  assert.equal(discountedRate('12.3456','12.5'),'10.8024');
+  assert.equal(discountedRate('100000000','0'),'100000000');
+  for (const [rate,percent] of [['2','100.01'],['2','0.001'],['2.12345','10'],['1','-2'],['','10'],['1e2','5']])
+    assert.equal(discountedRate(rate,percent),undefined);
+  assert.deepEqual(salePrice('18.00','12.5'),{listRate:'18.00',discountRate:'12.5',price:'15.75'});
+  const preview = draftTotals({},sale);
+  const actual = state([sale]).invoices.find(i=>i.ref==='SI');
+  assert.deepEqual([preview.net,preview.tax,preview.total],[actual.net,actual.tax,actual.total]);
+  const wrong = {...sale,lines:[{...sale.lines[0],price:'4.00'}]};
+  assert.throws(()=>normalizeEvent(wrong),/الخصم/);
+  const html = print(state([sale]),'SI');
+  for (const text of ['ORDER-11','Town','&lt;test>','&lt;paid>','10.75','12.5','السعر قبل الخصم'])
+    assert(html.includes(text),text);
+  assert.doesNotMatch(html,/<test>|<paid>/);
+});
+
+test('Incomplete drafts stay unpriced, while foreign previews retain invoice and base precision',()=>{
+  for (const row of [{qty:'',price:'1'},{qty:'2'},{qty:'1',price:'2',taxRate:'101'},
+    ...['-1','0','1.0001','1e4','NaN','999999999999999999'].map(qty=>({qty,price:'1'}))])
+    assert.equal(draftTotals({},{lines:[row]}),null);
+  const fx = {rates:[{ref:'Q',date:start,currency:'USD',fxRate:'0.4'}],accounts:[{currency:'USD',precision:2}]};
+  const data = {baseCurrency:'KWD',fx};
+  const input = {...sale,invoiceRateRef:'Q',lines:[{...stock,...salePrice('1.00','10')}]};
+  const preview = draftTotals(data,input);
+  assert.deepEqual([preview.net,preview.tax,preview.total,preview.bookNet,preview.bookTax],[90,14,104,360,56]);
+  assert.equal(preview.currency,'USD');
+  assert.equal(draftTotals(data,{...input,date:'2025-12-31'}),null);
+  assert.equal(draftTotals(data,{...input,invoiceRateRef:'missing'}),null);
+});
+
+test('Restoring a sales line preserves its original rate, unit snapshot and row dimensions',()=>{
+  const row = editorLine({...sale.lines[0],book:'B',center:'C',dimensions:{P:'North'},unitCode:'KG',expectedFactor:'1'},3,
+    {items:[{code:'F',unit:'kg'}]});
+  assert.equal(row.unit.code,'KG');
+  assert.equal(row.unit.factor,'1');
+  assert.equal(row.values.price,'10.75');
+  assert.equal(row.values.discountRate,'12.5');
+  assert.equal(row.values['row-3-book'],'B');
+  assert.equal(row.values['row-3-center'],'C');
+  assert.equal(row.values['row-3-dimension-P'],'North');
+});
+
+test('Payment preview checks precision, caps collection and preserves the ledger allocation for FX',()=>{
+  const totals = {total:4255,bookNet:13875,bookTax:2081};
+  assert.deepEqual(receiptPreview(totals,null,2,'12.55'),{cash:1255,balance:3000});
+  assert.deepEqual(receiptPreview(totals,null,3,'4.255'),{cash:4255,balance:0});
+  const quote = {fxRate:'3.75'};
+  assert.deepEqual(receiptPreview(totals,quote,2,'42.55'),{cash:15956,balance:0});
+  assert.deepEqual(receiptPreview(totals,quote,2,'12.55'),{cash:4706,balance:3000});
+  for (const invalid of ['','0','-1','42.56','1.001','1e2'])
+    assert.equal(receiptPreview(totals,quote,2,invalid),null);
+  assert.equal(receiptPreview(null,quote,2,'0.01'),null);
+  assert.equal(receiptPreview({total:2,bookNet:1,bookTax:0},{fxRate:'0.5'},2,'0.01'),null);
+});
+
+test('Stock-only free sales can be printed without fabricating an open receivable',()=>{
+  const free = {type:'sale',ref:'FREE',date:start,party:'Buyer',...stock,price:'0'};
+  const data = state([free]);
+  assert(!data.invoices.some(row=>row.ref===free.ref));
+  assert.match(print(data,free.ref),/مجانية/);
+  assert.equal(print(data,'UNPOSTED'),'');
+});

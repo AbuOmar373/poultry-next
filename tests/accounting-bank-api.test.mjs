@@ -91,6 +91,7 @@ test('Direct bank sync is permissioned, tenant-scoped, idempotent and matched on
   const request = {cashAccount:'111',id:row.id,ref:'MATCH',transactionRef:'SAME'};
   await api(worker,match,request,403);
   await api(other,match,request,400);
+  await api(owner,match,{...request,lineNo:1},400);
   for (const transactionRef of ['FUNDS','OPPOSITE','FUTURE','MISSING'])
     await api(owner,match,{...request,transactionRef,date:'2024-03-07',amount:10000},400);
   assert.deepEqual((await state()).clearances,[]);
@@ -113,4 +114,107 @@ test('Direct bank sync is permissioned, tenant-scoped, idempotent and matched on
   await api(owner,sync,query,403);
   const fresh = await api('','login',{tenant,username:'owner',password:'Temporary-owner-123'});
   assert.equal((await api(fresh,'state?month=2024-03&mode=demo')).bankFeed.rows.length,1);
+
+  await t.test('Bank rows target original cash lines independently and leave ambiguous pairs for review',async () => {
+    onRead = undefined;
+    const current = () => api(fresh,'state?month=2024-03&mode=demo');
+    const auto = 'accounting/bank-auto?mode=demo';
+    const post = (path,body,status=201) => api(fresh,path,body,status);
+    const debit = amount => ({account:'111',debit:String(amount)});
+    await post('event?mode=demo',{event:{type:'journal',date:day,ref:'SPLIT',note:'Split deposit',lines:[
+      debit(11),{account:'406',credit:'52'},debit(12),debit(13),debit(13),{account:'111',credit:'11'},debit(14),
+    ]}});
+    entries = [11,12,13,13,-11,14,14].map((value,i)=>({...transaction,transaction_id:'split-'+i,
+      credit_debit_indicator:value<0 ? 'DEBIT' : 'CREDIT',amount:{currency:'SAR',amount:Math.abs(value)},
+      transaction_information:'SPLIT / '+i}));
+    assert.deepEqual(await post(sync,query),{count:7});
+    const before = requests;
+    assert.deepEqual(await post(auto,query),{matched:3,remaining:4});
+    assert.deepEqual(await post(auto,query),{matched:0,remaining:4});
+    assert.equal(requests,before);
+    const state = await current();
+    const lines = state.clearances.filter(c=>c.transactionRef==='SPLIT').map(c=>c.lineNo);
+    assert.deepEqual(lines.sort(),[1,3,6]);
+    const [first,second] = state.bankFeed.rows.filter(r=>r.amount===1300);
+    const manual = {id:first.id,cashAccount:'111',transactionRef:'SPLIT',ref:'MATCH-5'};
+    for (const lineNo of [undefined,0,1,2,7,8,4.5]) await post(match,{...manual,lineNo},400);
+    await post(match,{...manual,lineNo:5});
+    const other = {...manual,id:second.id,ref:'MATCH-4'};
+    await post(match,{...other,lineNo:5},400);
+    await post(match,{...other,lineNo:4});
+    await post('void?mode=demo',{ref:manual.ref,reason:'تصحيح'},200);
+    const after = await current();
+    assert.equal(after.bankFeed.rows.find(r=>r.id===first.id).clearanceRef,undefined);
+    assert.equal(after.bankFeed.rows.find(r=>r.id===second.id).clearanceRef,'MATCH-4');
+    assert.deepEqual(after.journal,state.journal);
+  });
+
+  await t.test('التوزيع بين عدة حركات وسندات يحجز المتبقي على الطرفين ويفك الجزء المختار فقط',async () => {
+    onRead = undefined;
+    const current = () => api(fresh,'state?month=2024-03&mode=demo');
+    const post = (path,body,status=201) => api(fresh,path,body,status);
+    const date = '2024-03-27', period = {...query,from:date};
+    const batch = (allocations,status=201) => post(match,{cashAccount:'111',allocations},status);
+    const undo = ref=>post('void?mode=demo',{ref,reason:'تصحيح'},200);
+    const lookup = (state,id) => state.bankFeed.rows.find(r=>r.id===id);
+    const source = (amount,index) => ({...transaction,transaction_id:'portions-'+index,
+      booking_date_time:date+'T02:30:00Z',credit_debit_indicator:amount>0?'CREDIT':'DEBIT',
+      amount:{currency:'SAR',amount:Math.abs(amount)},transaction_information:'Batch '+index});
+    entries = [85,25.01,-20,8].map(source);
+    await post('event?mode=demo',{event:{type:'journal',date,ref:'JV-PORTIONS',note:'إيداعان',lines:[
+      {account:'111',debit:'80.01'},{account:'213',credit:'110.01'},{account:'111',debit:'30'},
+    ]}});
+    await post('event?mode=demo',{event:{type:'draw',date,ref:'D-PORTIONS',amount:'20'}});
+    await post('event?mode=demo',{event:{type:'capital',date,ref:'C-PORTIONS',amount:'8'}});
+    assert.deepEqual(await post(sync,period),{count:4});
+    const before = await current();
+    const [first,second,negative,twin] = [0,1,2,3].map(n=>before.bankFeed.rows.find(r=>r.description==='Batch '+n).id);
+    const a = {id:first,transactionRef:'JV-PORTIONS',lineNo:1,ref:'A-1',allocatedAmount:8001};
+    const b = {...a,lineNo:3,ref:'A-2',allocatedAmount:499};
+    const c = {...b,id:second,ref:'B-1',allocatedAmount:2501};
+    await api(worker,match,{cashAccount:'111',allocations:[a]},403);
+    await api(other,match,{cashAccount:'111',allocations:[a]},400);
+    for (const invalid of [null,[],[null],Array(101).fill(a),[a,b,{...c,allocatedAmount:2502}],
+      [a,{...b,allocatedAmount:500}],[{...a,allocatedAmount:1},{...a,ref:'A-3',allocatedAmount:1}],
+      [a,{...b,ref:a.ref}],[a,{...b,ref:'D-PORTIONS'}],[{...a,id:negative}],[{...a,lineNo:2}],
+      [{...a,id:'a'.repeat(64)}],[{...a,lineNo:undefined}],...[0,-1,1.5,undefined,'3',null].map(allocatedAmount=>[{...a,allocatedAmount}])])
+      await batch(invalid,400);
+    const rejected = await current();
+    assert.deepEqual(rejected.clearances,before.clearances);
+    assert.deepEqual(rejected.bankFeed.rows,before.bankFeed.rows);
+    assert.deepEqual(await batch([b]),{count:1});
+    const partial = lookup(await current(),first);
+    assert.deepEqual([partial.allocatedAmount,partial.remainingAmount,partial.clearanceRef],[499,8001,undefined]);
+    await post(match,{cashAccount:'111',id:first,transactionRef:'JV-PORTIONS',lineNo:1,ref:'NO'},400);
+    await batch([{...c,allocatedAmount:2501},{...a,allocatedAmount:8002}],400);
+    assert.deepEqual(await batch([a,c]),{count:2});
+    assert.deepEqual(await post(sync,period),{count:0});
+    const complete = await current();
+    assert.equal(lookup(complete,first).remainingAmount,0);
+    assert.equal(lookup(complete,second).clearanceRef,c.ref);
+    assert.deepEqual(lookup(complete,first).allocations.map(p=>[p.ref,p.allocatedAmount]),[[b.ref,499],[a.ref,8001]]);
+    assert.deepEqual(complete.balances,before.balances);
+    assert.deepEqual(complete.journal,before.journal);
+    await undo(b.ref);
+    const undone = await current();
+    assert.equal(lookup(undone,first).remainingAmount,499);
+    assert.equal(lookup(undone,first).clearanceRef,undefined);
+    assert.equal(lookup(undone,second).remainingAmount,0);
+    await batch([{...b,ref:'A-4'}]);
+    const single = {cashAccount:'111',id:negative,transactionRef:'D-PORTIONS',allocatedAmount:1234,ref:'NEGATIVE'};
+    assert.deepEqual(await post(match,single),{ref:'NEGATIVE'});
+    const untouched = {id:twin,transactionRef:'C-PORTIONS',allocatedAmount:200,ref:'TWIN'};
+    await batch([untouched]);
+    assert.deepEqual(await post('accounting/bank-auto?mode=demo',period),{matched:0,remaining:2});
+    await post(match,{cashAccount:'111',id:twin,transactionRef:'C-PORTIONS',ref:'FILL'},400);
+    assert.equal(lookup(await current(),negative).remainingAmount,766);
+    await undo('TWIN');
+    const responses = await Promise.all(['RACE-A','RACE-B'].map(ref=>handle(new Request(origin+'/api/'+match,{
+      method:'POST',headers:{Cookie:fresh,Origin:origin,'Content-Type':'application/json'},
+      body:JSON.stringify({cashAccount:'111',allocations:[{...untouched,allocatedAmount:500,ref}]}),
+    }))));
+    assert.deepEqual(responses.map(r=>r.status).sort(),[201,400]);
+    assert.equal(lookup(await current(),twin).remainingAmount,300);
+    assert.deepEqual((await current()).balances,before.balances);
+  });
 });

@@ -52,7 +52,7 @@ declare module '*/lib/engine.mjs' {
   export const TYPES: Record<string, string>;
   export function fail(message: string, params?: Record<string, unknown>): never;
   export function today(): string;
-  export function compute(data: unknown, month: string, t: import('./common/context.js').Translate): {fx: {accounts: unknown[]}};
+  export function compute(data: unknown, month: string, t: import('./common/context.js').Translate): {baseCurrency: string; fx: {accounts: unknown[]}};
 }
 
 declare module '*/lib/units.mjs' {

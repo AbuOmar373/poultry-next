@@ -16,15 +16,18 @@ export class DashboardService {
     if (finance(u)) {
       const reports = await store.monthly.list(mode, month);
       result.monthlyReports = reports;
+      result.cancelledPurchases = await store.cancelledPurchases(mode, month);
+      result.cancelledSales = await store.cancelledSales(mode, month);
+      result.salesAssignees = await store.salesAssignees(lang);
       if (owner(u) && data.closedThrough) {
         const last = data.closedThrough.slice(0, 7);
         result.closedVersion = last === month
           ? reports.find(r => r.status === 'current')?.version ?? null
           : await store.monthly.currentVersion(mode, last);
       }
-      result.bankFeed = await store.bank.status(mode, month, totals.fx.accounts);
+      result.bankFeed = await store.bank.status(mode, month, totals.fx.accounts, totals.baseCurrency);
       result.exchangeRates = await store.rates.status(mode);
-      result.taxDocuments = await store.tax.status(mode, month);
+      result.taxDocuments = await store.tax.status(mode, month, totals.baseCurrency);
     }
     if (owner(u)) result.subscription = await store.subscription(u.username, language);
     result.userName = (await store.displayUser(u, lang)).name;

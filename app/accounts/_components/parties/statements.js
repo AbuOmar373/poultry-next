@@ -1,14 +1,15 @@
-// Amounts stay in halalas until a cell is displayed or written to CSV.
+import { baseCurrency, currencyPrecision, moneyScale } from '../../../../public/base-currency.js';
+import { budgetYear } from '../../../../public/budget-period.js';
+import { invoiceDocuments, invoiceSide } from './invoice-documents.js';
+import { activePurchaseHolds } from './matching.js';
+export { invoiceSide };
+
+// Amounts stay in base currency minor units until displayed or written to CSV.
 const sum = (rows, key) => rows.reduce((total, row) => total + row[key], 0);
 const totals = (rows, ...keys) => Object.fromEntries(keys.map((key) => [key, sum(rows, key)]));
 const money = (title, key) => [title, key, 'money'];
 const partyPage = (side) => side === 'ar' ? 'customers' : 'suppliers';
 const agingPage = (side) => side === 'ar' ? 'receivables' : 'payables';
-
-export function invoiceSide(type) {
-  if (type === 'sale' || type === 'dispose') return 'ar';
-  if (['purchase', 'asset', 'asset_add', 'flock'].includes(type)) return 'ap';
-}
 
 export function invoiceStatus(invoice) {
   if (!invoice.total) return 'free';
@@ -38,7 +39,7 @@ export function invoiceCutoff({ state, month, today }) {
   return state.mode === 'live' && current < end ? current : end;
 }
 
-function documents({ state, view, TYPE }, cutoff) {
+export function partyDocuments({ state, view, TYPE }, cutoff) {
   const events = new Map(state.events.map((event) => [event.ref, event]));
   const records = new Map(state.records.map((record) => [record.ref, record]));
   const invoices = state.invoices.map((invoice) => {
@@ -77,7 +78,7 @@ function documents({ state, view, TYPE }, cutoff) {
   return { events, records, invoices, byRef };
 }
 
-function partyDirectory(rows, separateSides = false, saved) {
+export function partyDirectory(rows, separateSides = false, saved) {
   // Identical translations can represent different counterparties. Retain a
   // stable identity across languages and distinguish collisions by reference.
   const first = new Map();
@@ -192,10 +193,39 @@ function partyTrial(state, entries, inPeriod) {
   return rows.sort((a, b) => a.account.localeCompare(b.account) || a.party.localeCompare(b.party));
 }
 
+// The dashboard and the vouchers register must use the same bank-side value.
+// Allocation and unlink only reclassify amounts. Count the original voucher
+// once, net of withholding, and reverse the direction on an advance refund.
+export function* paymentAmounts(state, {
+  records = new Map(state.records.map(row => [row.ref,row])),
+  byRef = new Map(state.invoices.map(row => [row.ref,row])),
+  advances = state.collections?.advances ?? [],
+} = {}) {
+  const settlements = new Map((state.fx?.settlements ?? []).map(row => [row.ref,row]));
+  const transfers = new Map((state.fx?.movements ?? []).map(row => [row.ref,row]));
+  const withheld = new Map((state.collections?.withheld ?? []).map(row => [row.ref,row.tax]));
+  const deposits = new Map(advances.map(row => [row.ref,row]));
+  const refunds = new Map((state.collections?.allocations ?? []).filter(row => !row.invoice).map(row => [row.ref,row]));
+  for (const e of state.events) {
+    if (!['receive', 'pay', 'advance', 'refund_advance'].includes(e.type) || !records.has(e.ref)) continue;
+    const refund = refunds.get(e.ref);
+    const advance = deposits.get(refund?.source ?? e.ref);
+    const doc = advance ?? byRef.get(e.invoice);
+    if (!doc) continue;
+    const incoming = refund ? doc.side === 'ap' : doc.side === 'ar';
+    const fx = settlements.get(e.ref);
+    const movement = transfers.get(e.ref);
+    const tax = fx?.tax ?? withheld.get(e.ref) ?? 0;
+    const gross = fx?.value ?? movement?.equivalent ?? refund?.applied ?? refund?.value ??
+      advance?.total ?? records.get(e.ref).value;
+    yield {e,doc,advance,refund,incoming,fx,movement,tax,gross,value:gross-tax};
+  }
+}
+
 function partyReport(ctx) {
   const { state, month, view, tr, TYPE, params, F, E, refText, link, btn, eventBtn, pill, monthName } = ctx;
   const cutoff = invoiceCutoff(ctx);
-  const { events, records, invoices, byRef } = documents(ctx, cutoff);
+  const { events, records, invoices, byRef } = partyDocuments(ctx, cutoff);
   const payments = view === 'payments';
   const trial = view === 'party-trial-balance';
   const directory = view === 'customers' || view === 'suppliers';
@@ -206,8 +236,13 @@ function partyReport(ctx) {
   const party = params.get('party') || '';
   const summary = directory && !party;
   const hasPeriod = !aging && !summary;
-  const period = params.get('period') || (directory ? 'all' : 'month');
-  const inPeriod = (row) => period === 'all' || row.date.slice(0, 7) === month;
+  const annual = payments || view === 'sales-invoices' || view === 'purchase-invoices';
+  const requested = params.get('period');
+  const period = requested === 'year' && annual ? 'year' :
+    requested === 'all' || (!requested && directory) ? 'all' : 'month';
+  const from = period === 'year' ? budgetYear(state,month).from : month;
+  const inPeriod = (row) => period === 'all' || (period === 'year'
+    ? row.date >= from+'-01' && row.date <= cutoff : row.date.slice(0,7) === month);
   const selectedSide = params.get('side') || '';
   const statuses = invoiceLabels(tr);
   const options = aging ? ['overdue', 'partial', 'unpaid'] : ['paid', 'partial', 'unpaid', 'overdue'];
@@ -231,7 +266,8 @@ function partyReport(ctx) {
   const partyTitle = ar ? tr('العميل') : tr('الطرف');
   const filters = [];
   if (hasPeriod) filters.push(['period', tr('الفترة'), period, [
-    ['month', monthName(month)], ['all', tr('من البداية حتى {date}', { date: cutoff })],
+    ['month', monthName(month)], ...(annual ? [['year', tr('السنة المالية')]] : []),
+    ['all', tr('من البداية حتى {date}', { date: cutoff })],
   ]]);
   const choices = [...names].sort((a, b) => a[1].localeCompare(b[1]));
   if (party && !names.has(party)) choices.unshift([party, tr('الطرف غير موجود في الفترة')]);
@@ -245,7 +281,8 @@ function partyReport(ctx) {
   ]]);
 
   const detail = (ref) => btn(ref, 'detail', ref, 'small ghost');
-  const settlement = (_, row) => row.balance
+  const holds = activePurchaseHolds(state,cutoff);
+  const settlement = (_, row) => row.balance && holds.has(row.ref) ? tr('معلّقة') : row.balance
     ? btn(ar ? tr('قبض') : tr('سداد'), 'settle', row.ref, 'small', 'wallet') : '';
   function invoiceActions(_, row) {
     const print = row.total && invoiceSide(row.type) ? btn(tr('طباعة الفاتورة'), 'acc-invoice', row.ref, 'small') : '';
@@ -264,7 +301,7 @@ function partyReport(ctx) {
     ...(selected.some(row => row.adjusted) ? [money(tr('صافي الإشعارات'), 'adjusted')] : []),
     money(tr('المسدد'), 'paid'), money(tr('الباقي'), 'balance')];
   const title = tr('الأرصدة حتى {date}', { date: cutoff });
-  const metric = (name, amount, icon, color = '') => [name, F(amount / 100, 2), tr('ريال'), icon, color];
+  const metric = (name, amount, icon, color = '') => [name, F(amount / moneyScale(state), currencyPrecision(state)), tr('ريال'), icon, color];
   const report = { filters, title };
   if (trial) {
     const entries = movements(state, events, selected.filter((row) => !selectedSide || selectedSide === row.side), advances);
@@ -284,35 +321,18 @@ function partyReport(ctx) {
   }
   if (payments) {
     const rows = [];
-    const settlements = new Map((state.fx?.settlements ?? []).map(row => [row.ref, row]));
     const wallets = new Map((state.fx?.accounts ?? []).map(row => [row.ref, row]));
-    const withheld = new Map((state.collections?.withheld ?? []).map(r => [r.ref, r.tax]));
     const detached = new Set(state.collections?.detached);
     const reclassified = new Map((state.collections?.unlinks ?? []).map(r=>[r.source,r.advance]));
-    const depositsByRef = new Map(advances.map(a => [a.ref,a]));
-    const refunds = new Map((state.collections?.allocations ?? []).filter(a => !a.invoice).map(a => [a.ref,a]));
-    const transfers = new Map((state.fx?.movements ?? []).map(row => [row.ref,row]));
     const rates = new Map((state.fx?.rates ?? []).map(row => [row.ref,row.fxRate]));
-    for (const e of state.events) {
-      // Allocation and unlink only reclassify amounts. The original voucher
-      // remains a real transfer, including any gain or loss on the wallet.
-      if (!['receive', 'pay', 'advance', 'refund_advance'].includes(e.type) || !inPeriod(e)) continue;
-      const refund = refunds.get(e.ref);
-      const advance = depositsByRef.get(refund?.source ?? e.ref);
-      const doc = advance ?? byRef.get(e.invoice);
-      if (!doc || (party && doc.key !== party)) continue;
-      const incoming = refund ? doc.side === 'ap' : doc.side === 'ar';
+    for (const payment of paymentAmounts(state,{records,byRef,advances})) {
+      const {e,doc,advance,refund,incoming,fx,movement,tax,gross,value} = payment;
+      if (!inPeriod(e) || (party && doc.key !== party)) continue;
       if (selectedSide && selectedSide !== (incoming ? 'ar' : 'ap')) continue;
-      const fx = settlements.get(e.ref);
-      const movement = transfers.get(e.ref);
-      const tax = fx?.tax ?? withheld.get(e.ref) ?? 0;
-      const gross = fx?.value ?? movement?.equivalent ?? refund?.applied ?? refund?.value ??
-        advance?.total ?? records.get(e.ref).value;
-      const value = gross - tax;
       const fxAccount = e.fxAccount || fx?.fxAccount || movement?.fxAccount;
       const wallet = wallets.get(fxAccount);
       const account = fxAccount || e.cashAccount || '111';
-      const paymentPrecision = fx?.paymentPrecision ?? wallet?.precision ?? 2;
+      const paymentPrecision = fx?.paymentPrecision ?? wallet?.precision ?? currencyPrecision(state);
       const paymentRateRef = fx?.paymentRateRef ?? movement?.rateRef;
       const unit = 10 ** paymentPrecision;
       const units = movement ? Math.abs(movement.units) / 1000 : value / unit;
@@ -325,7 +345,7 @@ function partyReport(ctx) {
           : account + ' · ' + state.accounts[account][0],
         currency: fx?.currency, foreignAmount: fx && fx.amount / 10 ** fx.precision,
         precision: fx?.precision, fxRate: fx?.fxRate, realized: detached.has(e.ref) ? 0 : fx?.realized,
-        paymentCurrency: fx?.paymentCurrency ?? wallet?.currency ?? 'SAR', paymentPrecision,
+        paymentCurrency: fx?.paymentCurrency ?? wallet?.currency ?? baseCurrency(state), paymentPrecision,
         paymentFxRate: fx?.paymentFxRate ?? rates.get(paymentRateRef) ?? '1', paymentRateRef,
         paymentAmount: advance ? units : (fx?.paymentAmount ?? gross) / unit,
         paymentTax: (fx?.paymentTax ?? tax) / unit, paymentNet: advance ? units : (fx?.paymentNet ?? value) / unit,
@@ -408,12 +428,11 @@ function partyReport(ctx) {
     };
   }
 
-  const rows = selected.filter((row) => {
-    if (summary) return true;
-    if (aging ? !row.balance : !inPeriod(row)) return false;
+  const matchesStatus = (row) => {
     if (status === 'returned') return row.returned > 0;
     return !status || (status === 'overdue' ? row.days > 0 : status === row.status);
-  });
+  };
+  const rows = selected.filter(row => summary || ((aging ? row.balance : inPeriod(row)) && matchesStatus(row)));
   const total = totals(rows, 'total', 'returned', 'adjusted', 'paid', 'balance', 'overdue');
   report.metrics = [
     metric(tr('الإجمالي'), total.total, 'sale'), metric(tr('المسدد'), total.paid, 'cash'),
@@ -456,6 +475,19 @@ function partyReport(ctx) {
       rows, total,
     };
   }
+  if (period === 'year') {
+    // A credit dated in this fiscal year can reduce the dashboard total
+    // even when its original invoice belongs to an earlier year. Filter by
+    // the original document's party/status but use the credit's own date.
+    const refs = new Set(selected.filter(matchesStatus).map(row=>row.ref));
+    const net = invoiceDocuments(state,from,true)
+      .filter(row=>row.sale === ar && row.date <= cutoff && refs.has(row.event.ref))
+      .reduce((value,row)=>value+row.net,0);
+    report.metrics = [
+      metric(ar ? tr('صافي المبيعات') : tr('صافي المشتريات'), net, 'chart'),
+      ...report.metrics.slice(0,3),
+    ];
+  }
   for (const row of rows) {
     if (row.lines?.length) row.description += ' · ' + tr('عدد البنود') + ' ' + F(row.lines.length, 0);
     row.statusText = [statuses[row.status], row.returned && row.status !== 'returned' && statuses.returns,
@@ -476,7 +508,8 @@ function partyReport(ctx) {
     : ar ? eventBtn('sale', tr('فاتورة بيع'), 'primary') : eventBtn('purchase', tr('شراء مواد'), 'primary');
   return {
     ...report, title: expenses ? tr('المصروفات المستحقة') : ar ? tr('فواتير المبيعات') : tr('فواتير المشتريات'),
-    subtitle: title,
+    subtitle: period === 'year' ? title + ' · ' +
+      tr('يُحسب الصافي قبل الضريبة، وتُدرج المرتجعات والإشعارات بتاريخ تسجيلها.') : title,
     actions: newInvoice + (expenses ? '' : btn(tr('فاتورة متعددة البنود'), ar ? 'acc-lines-sale' : 'acc-lines-purchase') +
       link('invoice-notes', tr('الإشعارات الدائنة والمدينة'), { side }, 'btn')) +
       link(agingPage(side), tr('الفواتير المفتوحة'), party && !party.startsWith('free-') ? { party } : {}, 'btn'),
@@ -520,5 +553,5 @@ export function partyExport(ctx) {
   const { rows, columns, exportOnly = [] } = partyReport(ctx);
   const exported = [...exportOnly, ...columns.filter(([, key]) => key !== 'action')];
   return ctx.csv(ctx.view, exported.map(([title]) => title), rows.map((row) =>
-    exported.map(([, key, format]) => format === 'money' && row[key] != null ? row[key] / 100 : row[key])));
+    exported.map(([, key, format]) => format === 'money' && row[key] != null ? row[key] / moneyScale(ctx.state) : row[key])));
 }

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { bankConnections, fetchBankFeed } from '../lib/bank-feed.mjs';
 import { FarmError } from '../lib/engine.mjs';
 import { open, payload, render } from '../public/accounting-feed.js';
+import { automaticMatches } from '../public/bank-fx.js';
 
 const lean = {
   mode:'demo', tenant:'a', cashAccount:'111', provider:'lean', clientId:'test-app', clientSecret:'test-secret',
@@ -226,6 +227,29 @@ test('Plaid maps only explicit ISO amounts and rejects digits hidden by JSON flo
     await assert.rejects(fetchBankFeed(request,{fetch}),FarmError);
 });
 
+test('Automatic cash matches respect references, cheque maturity and competing claims on a line',()=>{
+  const day = '2024-03-05', later = '2024-03-08', account = '111';
+  const receipt = {account,debit:125,credit:0};
+  const state = {events:[],chartOfAccounts:[{code:account,cash:true}],
+    clearances:[{cashAccount:account,transactionRef:'JV/9',ref:'DONE'}],
+    banking:{cheques:[{paymentRef:'PAY',chequeNo:'0007',chequeDate:later}]},
+    journal:[
+      {ref:'JV/9',date:day,lines:[receipt]},
+      {ref:'J1',date:day,lines:[{...receipt,lineNo:1},{...receipt,lineNo:3,debit:200}]},
+      {ref:'PAY',date:day,lines:[{account,debit:0,credit:100}]},
+    ]};
+  const row = {cashAccount:account,date:day,amount:125};
+  const delayed = {...row,date:later,description:'Deposit J1'};
+  assert.deepEqual(automaticMatches(state,[row,delayed]),[]);
+  assert.equal(automaticMatches(state,[delayed])[0].movement.lineNo,1);
+  for (const description of ['JV/9','Deposit JV/9 and J1']) {
+    assert.deepEqual(automaticMatches(state,[{...row,description}]),[]);
+  }
+  const cheque = {...row,amount:-100,description:'Cheque 0007'};
+  assert.deepEqual(automaticMatches(state,[cheque]),[]);
+  assert.equal(automaticMatches(state,[{...cheque,date:later}])[0].movement.ref,'PAY');
+});
+
 test('The bank page keeps setup guidance on empty farms and only allows precise, uncleared cash movements', t => {
   configure(t,[lean]);
   const state = {mode:'demo',start:'2024-03-03',closedThrough:'2024-03-04',accounts:{111:['Account']},
@@ -258,6 +282,53 @@ test('The bank page keeps setup guidance on empty farms and only allows precise,
   assert.deepEqual(payload({id:'acc-feed-match',dataset:{bankRow:row.id}},
     {ref:'B',transactionRef:'VALID',amount:175,cashAccount:'111'}),['accounting/bank-match',
       {id:row.id,cashAccount:'111',ref:'B',transactionRef:'VALID'}]);
+  assert.match(render(ctx),/acc-feed-auto 111/);
+  open(ctx,'acc-feed-auto','111');
+  const request = {cashAccount:'111',from:state.start,to:query.to};
+  assert.deepEqual(payload(form,request),['accounting/bank-auto',request]);
+
+  const repeated = {account:'111',debit:175,credit:0};
+  state.journal.push({ref:'JV',date:row.date,desc:'Split',lines:[
+    {...repeated,lineNo:1},{account:'406',credit:350,debit:0},{...repeated,lineNo:3},
+  ]});
+  state.journal[0].ref = '["JV",3]';
+  open(ctx,'acc-feed-match','subject');
+  assert.match(form.attrs,/data-bank-lines="1"/);
+  const options = form.fields[2].choices;
+  assert.equal(new Set(options.map(([value])=>value)).size,3);
+  assert.match(options[2][1],/JV · رقم البند 3/);
+  const choose = i => payload({...form,dataset:{bankRow:row.id,bankLines:'1'}},
+    {ref:'B',transactionRef:options[i][0],cashAccount:'111'})[1];
+  assert.deepEqual(choose(0),{id:row.id,cashAccount:'111',ref:'B',transactionRef:'["JV",3]'});
+  assert.deepEqual(choose(2),{id:row.id,cashAccount:'111',ref:'B',transactionRef:'JV',lineNo:3});
+  state.clearances.push({ref:'MATCHED',cashAccount:'111',transactionRef:'JV',lineNo:3});
+  open(ctx,'acc-feed-match','subject');
+  assert.equal(form.fields[2].choices.length,2);
+  assert.match(form.fields[2].choices[1][1],/JV · رقم البند 1/);
   row.clearanceRef = 'MATCHED';
   assert.doesNotMatch(render(ctx),/acc-feed-match/);
+  assert.match(render(ctx),/JV · رقم البند 3/);
+  assert.deepEqual(render(ctx,true)[0].slice(-2),['JV',3]);
+});
+
+test('الأرصدة الجزئية تمنع المطابقة التلقائية الملتبسة على جانبي الكشف',()=>{
+  const date = '2025-04-02', cashAccount = '111';
+  const row = {cashAccount,date,amount:900,description:'JV-SPLIT'};
+  const state = {chartOfAccounts:[{code:cashAccount,cash:true}],events:[],journal:[
+    {ref:'JV-SPLIT',date,lines:[{account:cashAccount,lineNo:1,debit:1000,credit:0},
+      {account:'213',credit:1900,debit:0},{account:cashAccount,lineNo:3,debit:900,credit:0}]},
+  ],clearances:[{date,ref:'P',cashAccount,lineNo:1,transactionRef:'JV-SPLIT',allocatedAmount:100}]};
+  assert.deepEqual(automaticMatches(state,[row]),[]);
+  const untouched = {...state,clearances:[]};
+  assert.equal(automaticMatches(untouched,[row])[0].movement.lineNo,3);
+  const partial = {...row,amount:1000,allocatedAmount:100,remainingAmount:900};
+  assert.deepEqual(automaticMatches(untouched,[partial,row]),[]);
+  assert.deepEqual(automaticMatches(untouched,[partial]),[]);
+  const fxAccount = 'W', wallet = {fxAccount,currency:'USD',precision:2,date};
+  const fx = {accounts:[{...wallet,ref:fxAccount}],movements:[
+    {ref:'A1',fxAccount,date,units:10000,allocatedAmount:100,remainingAmount:900},
+    {ref:'OTHER',fxAccount,date,units:9000},
+  ]};
+  for (const description of ['A1','']) assert.deepEqual(automaticMatches({fx},[{...wallet,amount:900,description}]),[]);
+  assert.equal(automaticMatches({fx},[{...wallet,amount:900,description:'OTHER'}])[0].movement.ref,'OTHER');
 });

@@ -1,3 +1,4 @@
+import { moneyScale } from '../../../public/base-currency.js';
 export function createReportExport(ui) {
   const { model } = ui;
   const { selectedRows, csv, periodRows } = ui.widgets;
@@ -7,6 +8,7 @@ export function createReportExport(ui) {
   const { tr } = ui.i18n;
 
   function exportData(which) {
+    const scale = moneyScale(model.state);
     const r = model.state.report,
       rows = selectedRows();
     switch (which) {
@@ -37,13 +39,13 @@ export function createReportExport(ui) {
           rows.map((x) => [
             x.flock,
             ...['feed', 'medicine', 'packing', 'other', 'wages', 'services', 'depreciation', 'flockLoad'].map(
-              (k) => x.costs[k] / 100,
+              (k) => x.costs[k] / scale,
             ),
-            x.productionCost / 100,
+            x.productionCost / scale,
             x.produced,
             x.unitCost,
             x.unitCost === null ? null : x.unitCost * 30,
-            x.unallocated / 100,
+            x.unallocated / scale,
           ]),
         );
       case 'profit':
@@ -66,17 +68,17 @@ export function createReportExport(ui) {
           [
             ...rows.map((x) => [
               x.flock,
-              x.sales / 100,
-              x.cogs / 100,
-              x.manure / 100,
-              x.loss / 100,
-              x.admin / 100,
-              x.disposalSales / 100,
-              x.disposalCost / 100,
-              x.unallocated / 100,
+              x.sales / scale,
+              x.cogs / scale,
+              x.manure / scale,
+              x.loss / scale,
+              x.admin / scale,
+              x.disposalSales / scale,
+              x.disposalCost / scale,
+              x.unallocated / scale,
               '',
               '',
-              x.result / 100,
+              x.result / scale,
             ]),
             ...(!model.flockFilter
               ? [
@@ -90,11 +92,11 @@ export function createReportExport(ui) {
                     '',
                     '',
                     '',
-                    r.itemSales / 100,
-                    r.itemCogs / 100,
-                    (r.farmIncome - r.farmExpense) / 100,
+                    r.itemSales / scale,
+                    r.itemCogs / scale,
+                    (r.farmIncome - r.farmExpense) / scale,
                   ],
-                  [tr('المزرعة كاملة'), '', '', '', '', '', '', '', '', '', '', r.result / 100],
+                  [tr('المزرعة كاملة'), '', '', '', '', '', '', '', '', '', '', r.result / scale],
                 ]
               : []),
           ],
@@ -121,10 +123,10 @@ export function createReportExport(ui) {
             x.sold,
             x.waste,
             x.closingQty,
-            x.openingValue / 100,
-            x.cogs / 100,
-            x.loss / 100,
-            x.closingValue / 100,
+            x.openingValue / scale,
+            x.cogs / scale,
+            x.loss / scale,
+            x.closingValue / scale,
           ]),
         );
       case 'trial':
@@ -134,8 +136,8 @@ export function createReportExport(ui) {
           [
             ...model.state.trial
               .filter((x) => x.debit || x.credit)
-              .map((x) => [x.account, x.name, x.debit / 100, x.credit / 100]),
-            ['', tr('الإجمالي'), model.state.trialTotal / 100, model.state.trialTotal / 100],
+              .map((x) => [x.account, x.name, x.debit / scale, x.credit / scale]),
+            ['', tr('الإجمالي'), model.state.trialTotal / scale, model.state.trialTotal / scale],
           ],
         );
       case 'journal':
@@ -161,8 +163,8 @@ export function createReportExport(ui) {
                 j.flock,
                 l.account,
                 model.state.accounts[l.account][0],
-                l.debit / 100,
-                l.credit / 100,
+                l.debit / scale,
+                l.credit / scale,
               ]),
           ),
         );
@@ -173,10 +175,10 @@ export function createReportExport(ui) {
           [
             ...model.state.trial
               .filter((x) => ['asset', 'liability', 'equity'].includes(x.group) && (x.debit || x.credit))
-              .map((x) => [x.name, (x.group === 'asset' ? x.debit - x.credit : x.credit - x.debit) / 100]),
-            [tr('النتيجة المتراكمة'), model.state.earnings / 100],
-            [tr('الأصول'), model.state.netAssets / 100],
-            [tr('الالتزامات والحقوق'), (model.state.liabilities + model.state.equity) / 100],
+              .map((x) => [x.name, (x.group === 'asset' ? x.debit - x.credit : x.credit - x.debit) / scale]),
+            [tr('النتيجة المتراكمة'), model.state.earnings / scale],
+            [tr('الأصول'), model.state.netAssets / scale],
+            [tr('الالتزامات والحقوق'), (model.state.liabilities + model.state.equity) / scale],
           ],
         );
       case 'records': return ui.audit.exportRecords(which);

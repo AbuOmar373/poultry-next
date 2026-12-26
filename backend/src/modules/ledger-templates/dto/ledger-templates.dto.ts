@@ -2,6 +2,8 @@ import { EventDto } from '../../../common/event.js';
 
 export class CostCenterDto extends EventDto {
   name!: string;
+  parentCenter?: string;
+  isGroup?: boolean;
 }
 
 export class FinanceBookDto extends EventDto {
@@ -10,11 +12,14 @@ export class FinanceBookDto extends EventDto {
 
 export class PaymentModeDto extends EventDto {
   name!: string;
+  modeType?: 'cash' | 'bank' | 'general';
+  defaultAccount?: string;
 }
 
 export class PaymentTermDto extends EventDto {
   name!: string;
-  days!: string | number;
+  days?: string | number;
+  installments?: { days: string | number; percent: string | number }[];
 }
 
 export class TaxTemplateDto extends EventDto {
@@ -27,6 +32,9 @@ export class JournalTemplateDto extends EventDto {
   name!: string;
   lines!: {
     account: string;
+    center?: string;
+    book?: string;
+    dimensions?: Record<string, string>;
     debit?: string | number;
     credit?: string | number;
   }[];

@@ -363,9 +363,11 @@ export function createItemDesk({
   function quick(target, query = '', template = false, control) {
     const linked = !!target;
     const fixedAsset = control?.name === 'assetItem';
-    const allowService = control?.name === 'expenseItem' || control?.form?.id.startsWith('acc-ptax-');
+    const expense = control?.name === 'expenseItem';
+    const allowService = control?.form?.id.startsWith('acc-ptax-');
     dialog(
-      template ? tr('قالب صنف جديد') : fixedAsset ? tr('صنف أصل ثابت جديد') : tr('صنف جديد'),
+      template ? tr('قالب صنف جديد') : fixedAsset ? tr('صنف أصل ثابت جديد') :
+        expense ? tr('خدمة جديدة للمصروفات') : tr('صنف جديد'),
       template ? tr('يُحفظ كقالب لا يقبل حركات مخزون مباشرة.') : '',
       `<form id="${linked ? 'linked-master-form' : 'master-form'}" data-kind="item" ${template ? 'data-template="yes"' : ''} class="item-quick">
       ${basicFields({ name: query }, true, linked)}

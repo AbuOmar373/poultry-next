@@ -1,4 +1,8 @@
+import { currencyPrecision, moneyScale } from '../../../public/base-currency.js';
 import { formulaText } from '../../../public/conversion-factors.js';
+import { dimensionDefinitions, dimensionKey } from '../../../public/accounting-dimensions.js';
+import { invoiceInstallments } from '../../accounts/_components/invoices/print.js';
+import { scopeLabel } from '../../accounts/_components/ledger/custom-dimensions.js';
 
 export function createRecordDialogs(ui) {
   const { model } = ui;
@@ -91,6 +95,7 @@ export function createRecordDialogs(ui) {
     return value;
   }
   function detailDialog(ref, target) {
+    const currency = model.state.baseCurrency ?? 'SAR';
     const e = model.state.events.find((e) => e.ref === ref),
       r = model.state.records.find((r) => r.ref === ref);
     if (!e || !r) return;
@@ -100,6 +105,8 @@ export function createRecordDialogs(ui) {
       ref: tr('المرجع'),
       journalRef: tr('القيد الأصلي'),
       transactionRef: tr('مرجع الحركة'),
+      allocatedAmount: tr('مبلغ المطابقة'),
+      postedBankRow: tr('معرّف الحركة البنكية'),
       cashAccount: tr('حساب نقدي'),
       dueDate: tr('تاريخ الاستحقاق'),
       taxRate: tr('ضريبة القيمة المضافة (%)'),
@@ -172,27 +179,53 @@ export function createRecordDialogs(ui) {
       producing: tr('منتج'),
       direction: tr('نوع الذمة'),
     };
-    const lines = model.state.journal
-      .filter((j) => j.ref === ref)
-      .flatMap((j) => j.lines.map((l) => [E(model.state.accounts[l.account][0]), M(l.debit), M(l.credit)]));
+    const postings = model.state.journal.filter(j => j.ref === ref);
+    const lines = postings.flatMap(j => j.lines.map(l => {
+      const label = [l.lineNo && tr('رقم البند') + ' ' + l.lineNo, model.state.accounts[l.account][0]].filter(Boolean).join(' · ');
+      const scope = scopeLabel(model.state,j,l);
+      return [E(label) + (scope ? '<br><small>' + E(scope) + '</small>' : ''), M(l.debit), M(l.credit)];
+    }));
     const bill = model.state.invoices?.find(row => row.ref === ref);
+    const schedule = e.type === 'payment_term' && e.installments ?
+      table([tr('مهلة السداد بالأيام'), tr('النسبة المئوية')], e.installments.map(i => [E(i.days), E(i.percent) + '%'])) :
+      invoiceInstallments({state:model.state, tr, E, F, M, table}, e, bill);
     const itemRows = bill?.lines ? table([tr('رقم البند'),tr('المنتج'),tr('الكمية'),tr('سعر الوحدة'),tr('الإجمالي')],
-      bill.lines.map(line => [E(line.lineNo),E(line.item ? itemName(line.item) : line.product === 'eggs' ? tr('بيض') : tr('سماد')),
-        E(line.qty),E(line.price + ' ' + (bill.foreign?.currency ?? 'SAR')),M(line.total)])) : '';
+      bill.lines.map(line => [E(line.lineNo),E(line.item ? itemName(line.item) : line.product === 'eggs' ? tr('بيض') : tr('سماد')) +
+        '<br><small>' + E(scopeLabel(model.state,e,line)) + '</small>',
+        E(line.qty),E(line.price + ' ' + (bill.foreign?.currency ?? currency)),M(line.total)])) : '';
     const foreign = model.state.fx?.settlements.find(row => row.ref === e.ref) ??
       model.state.invoices?.find(row => row.ref === (e.invoice ?? e.ref))?.foreign;
     const details = e.type === 'asset_edit' && !e.barn && !e.allocationScope ? { ...e, allocationScope: null } :
       foreign ? { ...e, currency:foreign.currency, fxRate:foreign.fxRate } : { ...e };
+    // Reversals and invoice adjustments inherit their original posting dimensions.
+    const dimensions = e.dimensions ?? postings.find(j => j.dimensions)?.dimensions;
+    if (dimensions) for (const rule of dimensionDefinitions(model.state)) {
+      const code = dimensions[rule.code];
+      if (!code) continue;
+      const key = dimensionKey(rule.code);
+      const option = rule.options.find(row => row.code === code);
+      labels[key] = rule.name;
+      details[key] = option ? option.name + ' · ' + code : code;
+    }
     const remittance = e.type === 'remit_tax' && model.state.collections?.remittances?.find(row => row.ref === ref);
     const transfer = remittance || foreign;
-    const sarValue = n => F(n / 100, 2) + ' SAR';
+    const baseValue = n => F(n / moneyScale(currency), currencyPrecision(currency)) + ' ' + currency;
+    if (e.allocatedAmount !== undefined) {
+      const account = e.type === 'cheque_clearance'
+        ? model.state.banking.cheques.find(c=>c.ref===e.transactionRef)?.fxAccount : e.fxAccount;
+      const wallet = account && model.state.fx.accounts.find(w=>w.ref===account);
+      details.allocatedAmount = wallet
+        ? F(e.allocatedAmount / 10 ** wallet.precision,wallet.precision) + ' ' + wallet.currency
+        : baseValue(e.allocatedAmount);
+      if (e.postedBankRow) details.postedBankRow = e.postedBankRow.id;
+    }
     const adjustment = model.state.collections?.allocations?.find(row=>row.ref===ref) ??
       model.state.collections?.unlinks?.find(row=>row.ref===ref);
     const advance = model.state.collections?.advances?.find(row=>row.ref===ref);
     if (adjustment?.cross) {
       const display = (minor,unit) => {
-        const precision = unit?.precision ?? 2;
-        return F(minor / 10 ** precision,precision) + ' ' + (unit?.currency ?? 'SAR');
+        const precision = unit?.precision ?? currencyPrecision(currency);
+        return F(minor / 10 ** precision,precision) + ' ' + (unit?.currency ?? currency);
       };
       delete details.amount;
       delete details.currency;
@@ -200,38 +233,38 @@ export function createRecordDialogs(ui) {
       Object.assign(details,{
         advanceAmount:display(adjustment.advanceAmount,adjustment.advanceForeign),
         invoiceAmount:display(adjustment.invoiceAmount,adjustment.foreign),
-        applied:sarValue(adjustment.applied),advanceGain:sarValue(adjustment.realized),
+        applied:baseValue(adjustment.applied),advanceGain:baseValue(adjustment.realized),
       });
       for (const field of ['paymentRateRef','settlementRateRef']) {
         const rate = model.state.fx.rates.find(row=>row.ref===adjustment[field]);
-        if (rate) details[field] = rate.ref+' · '+rate.currency+' · '+rate.fxRate+' SAR';
+        if (rate) details[field] = rate.ref+' · '+rate.currency+' · '+rate.fxRate+' '+currency;
       }
     } else if (adjustment?.foreign || advance?.foreign) {
       const original = adjustment?.foreign ?? advance.foreign;
       details.currency = original.currency;
       details.amount = F((original.amount ?? original.total) / 10 ** original.precision,original.precision) + ' ' + original.currency;
-      if (adjustment) Object.assign(details,{applied:sarValue(adjustment.applied),advanceGain:sarValue(adjustment.realized)});
+      if (adjustment) Object.assign(details,{applied:baseValue(adjustment.applied),advanceGain:baseValue(adjustment.realized)});
       if (e.fxAccount) {
         const movement = model.state.fx.movements.find(row=>row.ref===ref);
         Object.assign(details,{fxRate:adjustment?.paymentFxRate ?? advance?.foreign.fxRate,
-          transferValue:sarValue(movement.equivalent),walletGain:sarValue(movement.realized)});
+          transferValue:baseValue(movement.equivalent),walletGain:baseValue(movement.realized)});
       }
     } else if (transfer?.fxAccount) {
       const denom = minor => F(minor / 10 ** transfer.paymentPrecision, transfer.paymentPrecision) + ' ' + transfer.paymentCurrency;
       const movement = model.state.fx.movements.find(row => row.ref === ref);
       Object.assign(details, {
-        paymentCurrency:transfer.paymentCurrency, transferRate:transfer.paymentFxRate + ' SAR',
-        ...(remittance ? { withholdingGain:sarValue(transfer.realized) } : {
+        paymentCurrency:transfer.paymentCurrency, transferRate:transfer.paymentFxRate + ' ' + currency,
+        ...(remittance ? { withholdingGain:baseValue(transfer.realized) } : {
           paymentGross:denom(transfer.paymentAmount), paymentTax:denom(transfer.paymentTax),
-          paymentNet:denom(transfer.paymentNet), invoiceGain:sarValue(transfer.realized),
+          paymentNet:denom(transfer.paymentNet), invoiceGain:baseValue(transfer.realized),
         }),
-        transferValue:sarValue(transfer.value - (transfer.tax ?? 0)), walletGain:sarValue(movement.realized),
+        transferValue:baseValue(transfer.value - (transfer.tax ?? 0)), walletGain:baseValue(movement.realized),
       });
     }
     dialog(
       tr('تفاصيل المستند'),
       tr('المعلومات الأصلية والقيود المباشرة.'),
-      `${itemRows}<div class="detail-list">${Object.entries(details)
+      `${itemRows}${schedule}<div class="detail-list">${Object.entries(details)
         .filter(([k]) => labels[k])
         .map(([k, v]) => `<div><span>${E(labels[k])}</span><strong${k === 'formula' ? ' dir="ltr"' : ''}>${E(detailValue(e, k, v))}</strong></div>`)
         .join(

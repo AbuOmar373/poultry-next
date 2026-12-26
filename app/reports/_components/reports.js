@@ -1,3 +1,4 @@
+import { currencyPrecision, moneyScale } from '../../../public/base-currency.js';
 export function createReports(ui) {
   const { model } = ui;
   const { tr } = ui.i18n;
@@ -72,7 +73,7 @@ export function createReports(ui) {
             N(r.produced),
             M(r.productionCost),
             N(r.unitCost, 8),
-            r.unitCost == null ? '—' : N(r.unitCost * 30, 2),
+            r.unitCost == null ? '—' : N(r.unitCost * 30, currencyPrecision(model.state)),
             M(r.unallocated),
           ]),
         ),
@@ -112,7 +113,7 @@ export function createReports(ui) {
                 E(monthName(h.month)),
                 N(n),
                 M(c),
-                n ? N(c / n / 100, 4) : '—',
+                n ? N(c / n / moneyScale(model.state), 4) : '—',
                 M(rr.reduce((s, r) => s + r.result, 0)),
               ];
             }),

@@ -5,8 +5,14 @@ export function createI18n(ui) {
 
   const languages = { ar: 'العربية', en: 'English', hi: 'हिन्दी' };
   let messages;
-  const tr = (key, params) => {
-    const text = model.language === 'ar' ? key : (messages?.[key]?.[model.language === 'en' ? 0 : 1] ?? key);
+  const tr = (key, params, currency = model.state?.baseCurrency) => {
+    let text = model.language === 'ar' ? key : (messages?.[key]?.[model.language === 'en' ? 0 : 1] ?? key);
+    // Localize the ledger unit in translation templates only. Never replace
+    // currency codes in interpolated data, including foreign SAR transactions.
+    if (currency && currency !== 'SAR' && /ريال|ر\.س/.test(key)) {
+      text = text.replace(/بالريال(?: السعودي)?/g, 'بعملة ' + currency)
+        .replace(/(?:ال)?ريال(?: سعودي| السعودي)?|ر\.س|(?:Saudi )?riyals?|\bSAR\b|(?:सऊदी )?रियाल/gi, currency);
+    }
     return params ? text.replace(/\{(\w+)\}/g, (_, name) => params[name]) : text;
   };
   const locale = () => ({ ar: 'ar-SA-u-ca-gregory-nu-latn', en: 'en-GB', hi: 'hi-IN' })[model.language];

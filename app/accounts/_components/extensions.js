@@ -12,10 +12,13 @@ import * as credit from './parties/credit.js';
 import * as feed from './banking/feed.js';
 import * as tax from './invoices/e-invoicing.js';
 import * as lines from './invoices/lines.js';
+import * as pconfig from './ledger/professional-setup.js';
 import * as ptax from './ledger/professional-tax.js';
+import * as pbudget from './ledger/professional-budget.js';
+import * as policy from './ledger/policy.js';
 
 const extensions = { lines, tax, feed, fx, collections, credit, audit, setup, performance, accruals, shares, banking, consolidation, import: imports };
-const handlers = { ...extensions, ptax };
+const handlers = { ...extensions, pconfig, ptax, pbudget, policy };
 const pages = new Map();
 for (const extension of Object.values(extensions)) {
   for (const view of Object.keys(extension.menu(key => key)[2])) pages.set(view, extension);

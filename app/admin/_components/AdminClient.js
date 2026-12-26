@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { mountAdmin } from '../_client/mount-admin.js';
+import Startup from '../../_components/Startup.js';
 
 export default function AdminClient({ section, loading }) {
   const root = useRef(null);
@@ -9,7 +10,7 @@ export default function AdminClient({ section, loading }) {
 
   return (
     <div id="admin-app" ref={root}>
-      <main className="loading">{loading}</main>
+      <Startup label={loading} />
     </div>
   );
 }

@@ -1,9 +1,16 @@
-import { proposedMatches } from './parties/matching.js';
+import { activePurchaseHolds, proposedMatches } from './parties/matching.js';
+import { baseCurrency, currencyPrecision, moneyScale } from '../../../public/base-currency.js';
 import { accountingMenu } from './menu.js';
+import { isProfessional, professionalSelection } from './professional-menu.js';
+import { professionalSetup } from './ledger/professional-setup.js';
+import { policyPanel } from './ledger/policy.js';
 import { extensionPage } from './extensions.js';
 import { accountingReport, exportAccountingReport } from './reports/financial.js';
 import { partyView, partyExport, invoiceSide, invoiceCutoff } from './parties/statements.js';
 import { analyticsView } from './reports/analytics.js';
+import { salesList } from './invoices/sales-list.js';
+import { chartOfAccounts } from './ledger/chart-of-accounts.js';
+import { accountingDashboard } from './reports/dashboard.js';
 import { bookView, bankMovements } from './ledger/books.js';
 
 const reports = new Set(['profit-and-loss', 'balance-sheet', 'cash-flow', 'trial-balance',
@@ -12,8 +19,12 @@ const parties = new Set(['sales-invoices', 'purchase-invoices', 'expenses', 'pay
   'receivables', 'payables', 'customers', 'suppliers', 'party-trial-balance']);
 const analytics = new Set(['profitability', 'item-sales', 'item-purchases', 'invoice-trends', 'tax-register', 'ledger-health']);
 
-export function accountingURL(view, filters = {}) {
+export function accountingURL(view, filters = {}, professional = false) {
   const params = new URLSearchParams(filters);
+  const section = params.get('section');
+  if (section) params.delete('section');
+  if (professional && view && !['professional', 'dashboard'].includes(view)) params.set('desk', 'professional');
+  if (section) params.set('section', section);
   return '/accounts' + (view ? '/' + view : '') + (params.size ? '?' + params : '');
 }
 
@@ -71,11 +82,13 @@ function upcomingInvoices(ctx) {
     .sort((a,b)=>a.dueDate.localeCompare(b.dueDate) || a.date.localeCompare(b.date)).slice(0,5);
   if (!open.length) return '';
   const matches = new Set(ctx.suggestions.map(s=>s.invoice));
+  const holds = activePurchaseHolds(state,cutoff);
   return panel(tr('فواتير بانتظار السداد'),tr('أقرب خمس فواتير استحقاقًا'),
     table([tr('تاريخ الاستحقاق'),tr('الفاتورة'),tr('الطرف'),tr('الباقي'),''],open.map(i=>{
       const f = i.foreign;
       const balance = f ? '<bdi class="num">'+E(F(f.balance/10**f.precision,f.precision)+' '+f.currency)+'</bdi>' : M(i.balance);
-      const action = matches.has(i.ref) ? link('process-payment-reconciliation',tr('مراجعة المطابقات'),{},'btn small')
+      const action = holds.has(i.ref) ? link('purchase-invoices',tr('معلّقة'),{status:'hold'},'btn small')
+        : matches.has(i.ref) ? link('process-payment-reconciliation',tr('مراجعة المطابقات'),{},'btn small')
         : btn(i.side==='ar' ? tr('قبض') : tr('سداد'),'settle',i.ref,'small','wallet');
       return [E(i.dueDate),btn(i.ref,'detail',i.ref,'small ghost'),E(i.party),balance,
         cutoff > state.closedThrough ? action : ''];
@@ -94,8 +107,8 @@ function overview(ctx) {
     const label = monthName(m.month);
     const bars = [m.income, m.expense].map((n, i) =>
       `<span class="acc-bar ${i ? 'expense' : ''}${n < 0 ? ' negative' : ''}" style="height:${100 * Math.abs(n) / range}%"></span>`).join('');
-    const title = label + ' · ' + tr('الإيرادات') + ' ' + F(m.income / 100, 2) +
-      ' · ' + tr('المصروفات') + ' ' + F(m.expense / 100, 2);
+    const title = label + ' · ' + tr('الإيرادات') + ' ' + F(m.income / moneyScale(state), currencyPrecision(state)) +
+      ' · ' + tr('المصروفات') + ' ' + F(m.expense / moneyScale(state), currencyPrecision(state));
     return `<div class="acc-point" title="${E(title)}" role="img" aria-label="${E(title)}">
       <div class="acc-bars" style="--zero:${-100 * low / range}%">${bars}</div><small>${E(m.month.slice(5))}/${E(m.month.slice(2, 4))}</small></div>`;
   }).join('');
@@ -138,28 +151,38 @@ function overview(ctx) {
     </div>` +
     upcomingInvoices(ctx) +
     ctx.metrics([
-      [tr('رصيد النقدية'), F(r.cash / 100, 2), tr('ريال'), 'wallet'],
-      [tr('تغير نقدية الشهر'), F(r.cashChange / 100, 2), tr('ريال'), 'chart', r.cashChange < 0 ? 'bad' : 'good'],
-      [tr('العملاء'), F(r.receivables / 100, 2), tr('ريال'), 'sale'],
-      [tr('الموردون والأجور'), F(r.payables / 100, 2), tr('ريال'), 'cash'],
+      [tr('رصيد النقدية'), F(r.cash / moneyScale(state), currencyPrecision(state)), tr('ريال'), 'wallet'],
+      [tr('تغير نقدية الشهر'), F(r.cashChange / moneyScale(state), currencyPrecision(state)), tr('ريال'), 'chart', r.cashChange < 0 ? 'bad' : 'good'],
+      [tr('العملاء'), F(r.receivables / moneyScale(state), currencyPrecision(state)), tr('ريال'), 'sale'],
+      [tr('الموردون والأجور'), F(r.payables / moneyScale(state), currencyPrecision(state)), tr('ريال'), 'cash'],
     ]) +
     panel(tr('حركة البنك والصندوق'), tr('القبض والدفع في الشهر المختار'),
       table([tr('التاريخ'), tr('المرجع'), tr('الحساب'), tr('البيان'), tr('قبض'), tr('دفع')],
-        cash.map(row => [refText(row.date), btn(row.ref, 'detail', row.ref, 'small ghost'),
+        cash.map(row => [refText(row.date), btn(row.ref, 'detail', row.ref, 'small ghost') +
+          (row.lineNo ? ' · ' + E(tr('رقم البند') + ' ' + row.lineNo) : ''),
           E(state.accounts[row.account][0]), E(row.desc), M(row.debit), M(row.credit)])),
       link('bank-transactions', tr('عرض الكل'), {}, 'btn small'));
 }
 
-export function accountingPage(context, path, exporting = false) {
-  const { tr, E, withPeriod, header, btn, state, monthName, month, closeReport } = context;
+export function accountingPageContext(context, path) {
+  const { tr, E, withPeriod } = context;
   const [address, query] = path.split('?');
   const view = address.split('/')[2] || '';
   const params = new URLSearchParams(query);
-  const url = (view, filters) => withPeriod(accountingURL(view, filters));
+  const professional = isProfessional(path);
+  const url = (view, filters) => withPeriod(accountingURL(view, filters, professional));
   const link = (view, label, filters, css = '') =>
     `<a href="${E(url(view, filters))}" class="acc-link ${E(css)}" data-action="acc-link">${E(label)}</a>`;
   const menu = accountingMenu(tr);
-  const ctx = { ...context, view, params, url, link, menu };
+  return { ...context, view, params, professional, url, link, menu };
+}
+
+export function accountingPage(context, path, exporting = false) {
+  const ctx = accountingPageContext(context,path);
+  const { tr, E, header, btn, state, monthName, month, closeReport, view, params, professional, link, menu } = ctx;
+  const chart = view==='chart-of-accounts';
+  const register = view==='sales-invoices' || view==='purchase-invoices';
+  if (view === 'dashboard') return accountingDashboard(ctx,exporting);
   if (!view || view === 'professional') {
     const cutoff = invoiceCutoff(ctx);
     ctx.suggestions = cutoff > state.closedThrough && state.collections?.advances?.some(a=>a.balance)
@@ -168,26 +191,36 @@ export function accountingPage(context, path, exporting = false) {
   if (!view) return `<div class="accounting acc-daily">${overview(ctx)}</div>`;
   if (view === 'professional') return professionalDirectory(ctx);
   const [group, , items] = menu.find(([, , entries]) => Object.hasOwn(entries, view));
-  const title = items[view];
+  const focus = params.has('section') ? professionalSelection(path, tr) : null;
+  const title = focus?.current?.label ?? items[view];
   const extension = extensionPage(view);
   if (exporting) {
+    if (chart) return chartOfAccounts(ctx,true);
+    if (register) return salesList(ctx,true);
     if (extension) return extension.render(ctx, true);
     if (reports.has(view)) return exportAccountingReport(view, ctx);
     if (parties.has(view)) return partyExport(ctx);
     if (analytics.has(view)) return analyticsView(ctx, true);
     return bookView(ctx, true);
   }
-  const body = extension ? extension.render(ctx, false) :
+  const body = chart ? chartOfAccounts(ctx) : register ? salesList(ctx) : view === 'settings' && focus ? professionalSetup(ctx) :
+    extension ? extension.render(ctx, false) :
     reports.has(view) ? accountingReport(view, ctx) : parties.has(view) ? partyView(ctx)
     : analytics.has(view) ? analyticsView(ctx) : view === 'period-closing' ? closeReport() : bookView(ctx);
+  const settings = !professional ? '' : view === 'subscription-plans' ? policyPanel(ctx, 'subscriptions')
+    : view === 'settings' && !focus ? policyPanel(ctx, 'policy') : '';
+  const bankPanel = view === 'bank-accounts' ? 'bank-profiles' :
+    view === 'bank-reconciliation' ? 'bank-clearance-summary' : null;
+  const banking = professional && bankPanel ? extensionPage(bankPanel).render({ ...ctx, view: bankPanel }, false) : '';
   const picker = menu.map(([label, , entries]) =>
     `<optgroup label="${E(label)}">${Object.entries(entries).map(([key, name]) =>
       `<option value="${key}" ${key === view ? 'selected' : ''}>${E(name)}</option>`).join('')}</optgroup>`).join('');
-  const tools = (!['period-closing','settings'].includes(view) ? btn(tr('تصدير التقرير'), 'acc-export', '', 'small', 'download') : '') +
+  const unavailable = ['e-invoicing','zatca-archive'].includes(view) && baseCurrency(state) !== 'SAR';
+  const tools = (!unavailable && !['period-closing','settings'].includes(view) ? btn(tr('تصدير التقرير'), 'acc-export', '', 'small', 'download') : '') +
     btn(tr('طباعة'), 'acc-print', '', 'small');
-  return `<div class="accounting acc-detail"><div class="acc-crumbs">
+  return `<div class="accounting acc-detail${chart?' acc-coa':''}"><div class="acc-crumbs">
     ${link('', tr('المحاسبة'))}${context.I('arrow')}${link('professional',tr('النظام الأحترافي'))}
-    ${context.I('arrow')}<span>${E(group)}</span>
+    ${context.I('arrow')}<span>${E(focus?.group?.label ?? group)}</span>
     <select class="select-top" data-acc-jump aria-label="${tr('الانتقال إلى صفحة محاسبية')}">${picker}</select></div>
-    ${header(title, state.name + ' · ' + monthName(month) + ' · ' + tr('ريال'), tools)}${body}</div>`;
+    ${register || chart?'':header(title, state.name + ' · ' + monthName(month) + ' · ' + tr('ريال'), tools)}${settings}${body}${banking}</div>`;
 }

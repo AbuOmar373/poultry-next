@@ -47,10 +47,22 @@ export class AccountingSettingsDto {
 }
 
 export class ProfessionalSettingsDto {
-  kind!: 'item-tax' | 'tax-rule';
+  kind!: 'company' | 'fiscal-year' | 'dimension' | 'account-category' | 'item-tax' | 'tax-rule'
+    | 'distribution' | 'annual-budget' | 'allocation' | 'policy' | 'subscriptions' | 'custom-dimension';
   code!: string;
   version!: number;
   values!: Record<string, unknown>;
+}
+
+export class InvoiceDraftDto {
+  action!: 'save' | 'submit' | 'delete';
+  originalRef?: string;
+  version?: number;
+  payment?: { cashAccount: string; amount: number };
+  // Editors may save an incomplete document. The posting service still
+  // validates the entire invoice and recalculates inventory on submission.
+  event?: Record<string, unknown>;
+  drafts?: { originalRef: string; version: number }[];
 }
 
 export class VoidEventDto {

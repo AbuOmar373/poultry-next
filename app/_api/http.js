@@ -18,6 +18,8 @@ export function createHttp(ui) {
         headers: {
           'X-Farm-Language': lang,
           ...(account ? { 'X-Farm-Tenant': account.tenant } : {}),
+          ...(account && method === 'POST' && model.state?.mode === model.mode && model.state.baseCurrency
+            ? { 'X-Farm-Currency': model.state.baseCurrency } : {}),
           ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}),
         },
         body: method === 'POST' ? JSON.stringify(body ?? {}) : undefined,

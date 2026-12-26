@@ -3,6 +3,7 @@ import type { FarmContext } from '../../common/context.js';
 import { finance, requireRole } from '../../common/permissions.js';
 import type {
   AutoMatchBankDto,
+  BankStatementDto,
   ScheduleBankDto,
   SyncBankDto,
   MatchBankDto,
@@ -30,6 +31,11 @@ export class BankingService {
   async match({ store, u, mode, lang, json }: FarmContext, body: MatchBankDto) {
     requireRole(finance(u));
     return json(await store.bank.match(mode, body, u.username, lang), 201);
+  }
+
+  async statement({ store, u, mode, json }: FarmContext, body: BankStatementDto) {
+    requireRole(finance(u));
+    return json(await store.bank.localStatement(mode, body, u.username), 201);
   }
 
   async saveClearances({ store, u, mode, lang, json }: FarmContext, body: SaveClearancesDto) {

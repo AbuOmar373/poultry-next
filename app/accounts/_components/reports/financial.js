@@ -1,22 +1,33 @@
-// Reports and CSV use the same rows. All amounts remain in integer halalas
+import { moneyScale } from '../../../../public/base-currency.js';
+import { splitEntry } from '../../../../public/center-allocation.js';
+import { fiscalYearAt } from '../../../../public/fiscal-year.js';
+import { accountGroups, accountLabel, accountScope } from '../ledger/account-scope.js';
+import { centerScope } from '../ledger/cost-centers.js';
+import { dimensionControls, dimensionReport } from '../ledger/custom-dimensions.js';
+import { dimensionEntries, dimensionReports } from '../../../../public/accounting-dimensions.js';
+
+// Reports and CSV use the same rows. All amounts remain in integer base currency minor units
 // until presentation. The server has already scoped the ledger to the farm,
 // dataset and end month and calculated month-end costing entries.
 const sum = (rows, get) => rows.reduce((n, row) => n + get(row), 0);
 const split = (balance) => [Math.max(0, balance), Math.max(0, -balance)];
 const movement = (line) => line.debit - line.credit;
 const active = (row) => row.opening || row.debit || row.credit;
-const accountLink = ({ account, name }) => ({ account, text: account + ' · ' + name });
+const accountLink = ({ account, name, number }) => ({ account, text: accountLabel({ code:account, number, name }) });
 const subtotal = (...cells) => cells.map((value) => ({ bold: true, value }));
 
-function period(state, from, dimensions = {}) {
+function period(state, from, dimensions, custom, view) {
   const events = new Map(state.events.map((event) => [event.ref, event]));
+  const numbers = new Map(state.chartOfAccounts?.map(row => [row.code, row.number]));
   const accounts = new Map(state.trial.map(({ account, name, group }) => [
-    account, { account, name, group, opening: 0, debit: 0, credit: 0, closing: 0 },
+    account, { account, name, number:numbers.get(account), group, opening: 0, debit: 0, credit: 0, closing: 0 },
   ]));
   const entries = [];
-  for (const entry of state.journal) {
-    if ((dimensions.center && entry.center !== dimensions.center) ||
-        (dimensions.book && entry.book !== dimensions.book)) continue;
+  const centers = dimensions.center && centerScope(state, dimensions.center);
+  const byLine = view === 'general-ledger' || (custom && Object.keys(custom.filters).length);
+  const journal = centers ? state.journal.flatMap(splitEntry) : byLine ? state.journal.flatMap(dimensionEntries) : state.journal;
+  for (const entry of journal) {
+    if ((custom && !custom.matches(entry)) || (centers && !centers.has(entry.center))) continue;
     const event = events.get(entry.ref);
     // Opening documents belong to opening balances even in the first month.
     // Generated month-end entries have no source document.
@@ -49,17 +60,19 @@ function trialBalance({ rows }, tr) {
   };
 }
 
-function generalLedger({ entries, events, accounts }, account, tr) {
+function generalLedger({ entries, events, accounts }, account, tr, custom) {
+  const numbered = entries.some(entry => entry.lines.some(line => line.lineNo && accounts.has(line.account)));
   const heads = [tr('التاريخ'), tr('المرجع'), tr('البيان'), tr('القطيع'), tr('الحساب'),
-    tr('مدين'), tr('دائن'), tr('الرصيد المدين'), tr('الرصيد الدائن')];
+    tr('مدين'), tr('دائن'), tr('الرصيد المدين'), tr('الرصيد الدائن'), ...custom.heads,
+    ...(numbered ? [tr('رقم البند')] : [])];
+  const empty = [...custom.heads.map(() => ''), ...(numbered ? [''] : [])];
   const lines = [];
   const running = new Map();
   let debit = 0, credit = 0;
   for (const row of accounts.values()) {
-    if (account && account !== row.account) continue;
     running.set(row.account, row.opening);
-    if (row.opening || account)
-      lines.push(['', '', tr('رصيد افتتاحي'), '', accountLink(row), '', '', ...split(row.opening)]);
+    if (row.opening || account === row.account)
+      lines.push(['', '', tr('رصيد افتتاحي'), '', accountLink(row), '', '', ...split(row.opening), ...empty]);
   }
   for (const entry of entries) {
     const event = events.get(entry.ref);
@@ -71,14 +84,15 @@ function generalLedger({ entries, events, accounts }, account, tr) {
       debit += line.debit;
       credit += line.credit;
       lines.push([entry.date, ref, entry.desc, entry.flock, accountLink(accounts.get(line.account)),
-        line.debit, line.credit, ...split(balance)]);
+        line.debit, line.credit, ...split(balance), ...custom.cells(entry),
+        ...(numbered ? [String(line.lineNo ?? '')] : [])]);
     }
   }
   const balances = [...running.values()];
   return {
     sub: tr('يظهر الرصيد بعد كل حركة في حسابها. افتح المرجع لعرض المستند.'),
     heads, lines, total: ['', '', tr('الإجمالي'), '', '', debit, credit,
-      sum(balances, (n) => Math.max(n, 0)), sum(balances, (n) => Math.max(-n, 0))],
+      sum(balances, (n) => Math.max(n, 0)), sum(balances, (n) => Math.max(-n, 0)), ...empty],
   };
 }
 
@@ -211,35 +225,62 @@ function comparison(state, from, tr) {
 
 export function periodStart({ state, params }, count = 1) {
   const requested = params.get('from');
-  return state.history.some((r) => r.month === requested) ? requested : state.history.slice(-count)[0].month;
+  if (state.history.some(r => r.month === requested)) return requested;
+  // A fiscal-year link can start before the farm's first recorded month.
+  if (requested && requested < state.history[0].month) return state.history[0].month;
+  const year = fiscalYearAt(state, state.month);
+  return (year && state.history.find(r => r.month >= year.from)?.month) || state.history.slice(-count)[0].month;
 }
 
 function report(view, { state, tr, params }) {
   const from = periodStart({ state, params }, view === 'comparison' ? 12 : 1);
-  const account = state.trial.some((r) => r.account === params.get('account')) ? params.get('account') : '';
   if (view === 'comparison') return { from, ...comparison(state, from, tr) };
-  const dimensions = {};
-  if (['general-ledger', 'profit-and-loss', 'trial-balance', 'balance-sheet'].includes(view))
-    for (const [tag,kind] of [['center','cost_center'],['book','finance_book']]) {
-      const value = params.get(tag);
-      if (value && state.setup?.some(e => e.type === kind && e.ref === value)) dimensions[tag] = value;
-    }
-  const data = period(state, from, dimensions);
+  const custom = dimensionReports.has(view) ? dimensionReport(state, params, tr) : undefined;
+  const dimensions = { ...custom?.filters };
+  const center = params.get('center');
+  if (custom && center && state.setup?.some(e => e.type === 'cost_center' && e.ref === center)) dimensions.center = center;
+  const data = period(state, from, dimensions, custom, view);
   switch (view) {
-    case 'general-ledger': return { from, account, dimensions, ...generalLedger(data, account, tr) };
+    case 'general-ledger': {
+      const category = activeCategories(state).find(row => row.code === params.get('category'));
+      if (category) {
+        const allowed = new Set(category.accounts);
+        for (const code of data.accounts.keys()) if (!allowed.has(code)) data.accounts.delete(code);
+        dimensions.category = category.code;
+      }
+      const chart = state.chartOfAccounts ?? [];
+      const groups = Object.entries(accountGroups(tr)).filter(([key]) => !category || key === category.group);
+      for (const row of chart) {
+        if (row.isGroup && (!category || row.group === category.group)) groups.push([row.code, accountLabel(row)]);
+      }
+      const options = [
+        ['', tr('جميع الحسابات')],
+        ...groups.map(([code, label]) => [code, tr('مجموعة') + ' · ' + label]),
+        ...Array.from(data.accounts.values(), row => [row.account, accountLink(row).text]),
+      ];
+      const requested = params.get('account');
+      const account = options.some(([code]) => code === requested) ? requested : '';
+      if (account) {
+        const scope = accountScope(chart, account);
+        for (const code of data.accounts.keys()) if (!scope.has(code)) data.accounts.delete(code);
+      }
+      return { from, account, options, dimensions, ...generalLedger(data, account, tr, custom) };
+    }
     case 'trial-balance': return { from, dimensions, ...trialBalance(data, tr) };
     case 'profit-and-loss': return { from, dimensions, ...profitLoss(data, tr) };
     case 'balance-sheet': return { from, dimensions, ...balanceSheet(data, tr) };
-    case 'cash-flow': return { from, ...cashFlow(data, state, tr) };
+    case 'cash-flow': return { from, dimensions, ...cashFlow(data, state, tr) };
     case 'financial-ratios': return { from, ...ratios(data, state, tr) };
     default: throw new TypeError('Unknown financial report');
   }
 }
 
-export function renderFinancialTable(view, ctx, { from, account, heads, sub, lines, total, dimensions }, exporting) {
+const activeCategories = state => (state.professional ?? []).filter(row => row.kind === 'account-category' && !row.disabled);
+
+export function renderFinancialTable(view, ctx, { from, account, options, heads, sub, lines, total, dimensions }, exporting) {
   const { state, tr, E, F, M, panel, table, monthName, link, btn, pill } = ctx;
   function value(cell) {
-    if (typeof cell === 'number') return cell === 0 ? 0 : cell / 100;
+    if (typeof cell === 'number') return cell === 0 ? 0 : cell / moneyScale(state);
     if (typeof cell === 'string') return cell;
     if (cell?.bold) return value(cell.value);
     if (cell?.percent !== undefined) return cell.percent.toFixed(2) + '%';
@@ -261,16 +302,22 @@ export function renderFinancialTable(view, ctx, { from, account, heads, sub, lin
     return E(v);
   }
   function filter(name, label, value, options) {
-    return `<label class="caption">${E(label)} <select class="select-top" data-acc-filter="${name}">${options.map(([id, text]) =>
+    return `<label class="caption">${E(label)} <select class="select-top" data-acc-filter="${E(name)}">${options.map(([id, text]) =>
       `<option value="${E(id)}" ${id === value ? 'selected' : ''}>${E(text)}</option>`).join('')}</select></label>`;
   }
-  let controls = !from ? '' : filter('from', tr('من شهر'), from, state.history.map((r) => [r.month, monthName(r.month)])) +
-    (account === undefined ? '' : filter('account', tr('الحساب'), account, [
-      ['', tr('جميع الحسابات')], ...state.trial.map((r) => [r.account, accountLink(r).text]),
-    ]));
-  if (dimensions) for (const [tag,kind,label] of [['center','cost_center',tr('مركز تكلفة')],['book','finance_book',tr('دفتر مالي')]]) {
-    const options = (state.setup ?? []).filter(e => e.type === kind).map(e => [e.ref,e.name+' · '+e.ref]);
-    if (options.length) controls += filter(tag,label,dimensions[tag] ?? '',[['',tr('الكل')],...options]);
+  let controls = !from ? '' : filter('from', tr('من شهر'), from, state.history.map((r) => [r.month, monthName(r.month)]));
+  if (account !== undefined) {
+    const categories = view === 'general-ledger' ? activeCategories(state) : [];
+    const category = categories.find(row => row.code === dimensions?.category);
+    if (categories.length) controls += filter('category', tr('تصنيف الحساب'), category?.code ?? '',
+      [['', tr('الكل')], ...categories.map(row => [row.code, row.name + ' · ' + row.code])]);
+    controls += filter('account', tr('الحساب'), account, options);
+  }
+  if (dimensions) {
+    const options = (state.setup ?? []).filter(e => e.type === 'cost_center').map(e => [e.ref,e.name+' · '+e.ref]);
+    const rule = state.professional?.find(r => r.kind === 'dimension' && r.code === 'center' && !r.disabled);
+    if (options.length) controls += filter('center',rule?.name || tr('مركز تكلفة'),dimensions.center ?? '',[['',tr('الكل')],...options]);
+    controls += dimensionControls(state, tr, filter, dimensions);
   }
   const title = !from || from === state.month ? monthName(state.month) : monthName(from) + ' – ' + monthName(state.month);
   return panel(title + ' · ' + tr('ر.س'), sub,

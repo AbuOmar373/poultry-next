@@ -1,3 +1,4 @@
+import { moneyScale } from '../../../public/base-currency.js';
 import { matchesSearch } from '../../../public/search-text.js';
 import { formulaText } from '../../../public/conversion-factors.js';
 
@@ -59,6 +60,7 @@ export function createAudit(ui) {
                 accountingSettings: tr('إعدادات المحاسبة'),
                 eInvoice: tr('الفوترة الإلكترونية السعودية'),
                 bankSync: tr('مزامنة الحركات البنكية'),
+                bankStatement: tr('استيراد كشف البنك'),
                 bankSchedule: tr('جدولة المزامنة البنكية'),
                 rateSchedule: tr('جدولة أسعار الصرف'),
                 rateSync: tr('جلب أسعار الصرف'),
@@ -92,7 +94,7 @@ export function createAudit(ui) {
         const eggs = e?.product === 'eggs' || ['daily','egg_waste','open_egg'].includes(x.type);
         const qty = e?.qty ?? e?.collected;
         const factor = eggs ? e.pack ?? e.eggPack ?? '1' : e?.formula ? formulaText(e.formula) : e?.factor ?? (stock && '1');
-        return [x.date, x.ref, model.TYPE[x.type], x.detail, x.value / 100, x.note,
+        return [x.date, x.ref, model.TYPE[x.type], x.detail, x.value / moneyScale(model.state), x.note,
           qty, eggs ? e.eggUom || stockUnits.packName(factor) : e?.uom || stock, factor,
           eggs ? qty * factor : stock && (e.stockQty ?? qty), eggs ? tr('بيضة') : stock, e?.ratio];
       }),

@@ -1,3 +1,4 @@
+import { moneyScale } from '../../../public/base-currency.js';
 import { itemGroupCode } from '../../item-groups/_components/item-groups.js';
 import { formulaText } from '../../../public/conversion-factors.js';
 
@@ -101,7 +102,7 @@ export function createInventory(ui) {
         x.date, x.ref, model.TYPE[x.type], x.item, itemName(x.item), locName(x.location), x.to ? locName(x.to) : '',
         x.enteredQty, x.uom || stockUnits.stockLabel(x.item), x.formula ? formulaText(x.formula) : x.factor,
         x.stockQty, stockUnits.stockLabel(x.item),
-        x.qty / 1000, x.balance / 1000, x.value / 100, x.ratio,
+        x.qty / 1000, x.balance / 1000, x.value / moneyScale(model.state), x.ratio,
       ]),
     );
   }
@@ -109,7 +110,7 @@ export function createInventory(ui) {
     return csv(
       which,
       [tr('الرمز'), tr('الصنف'), tr('الوحدة'), tr('الكمية'), tr('القيمة')],
-      model.state.inventory.map((i) => [i.code, i.name, i.unit, i.qty / 1000, i.value / 100]),
+      model.state.inventory.map((i) => [i.code, i.name, i.unit, i.qty / 1000, i.value / moneyScale(model.state)]),
     );
   }
 

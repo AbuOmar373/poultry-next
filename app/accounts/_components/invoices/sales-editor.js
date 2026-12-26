@@ -1,0 +1,156 @@
+import { dimensionKey, rowPrefix } from '../../../../public/accounting-dimensions.js';
+import { discountedRate } from '../../../../public/sales-discount.js';
+import { baseCurrency, currencyPrecision } from '../../../../public/base-currency.js';
+import { minorUnits, priceForeignInvoice, settlementAmounts } from '../../../../public/invoice-currency.js';
+import { priceLines } from '../../../../public/invoice-lines.js';
+import { accountLabel } from '../ledger/account-scope.js';
+
+// Company headers come from the posting snapshot. Keep the trading party's
+// details on the individual document, separate from the company address.
+export const invoiceDetails = (tr,type) => [
+  type==='purchase' ? ['purchaseOrder',tr('رقم أمر الشراء'),80] : ['customerOrder',tr('رقم طلب العميل'),80],
+  ['contactName',tr('جهة الاتصال'),120],
+  ['contactPhone',tr('هاتف جهة الاتصال'),50],
+  ['billingAddress',tr('عنوان الفوترة'),300],
+  ['shippingAddress',tr('عنوان التسليم'),300],
+  ['terms',tr('الشروط والأحكام'),500],
+];
+
+export function invoiceExtras(ctx,source,type) {
+  const { tr, E, field, tf, I } = ctx;
+  const fields = invoiceDetails(tr,type).map(([key,label,maxLength])=>
+    field({...tf(key,label,source?.[key] || '',false),maxLength,
+      ...(maxLength>120 ? {type:'textarea',full:key==='terms'} : {})}));
+  return '<details class="sales-addresses">'+
+    '<summary>'+E(tr('العناوين والتواصل والشروط'))+'</summary>'+
+    '<div class="form-grid">'+fields.join('')+'</div></details>'+
+    '<div class="sales-scan"><input type="search" autocomplete="off" maxlength="80" data-scan-code '+
+    'aria-label="'+E(tr('مسح الباركود'))+'" placeholder="'+E(tr('الباركود أو رمز الصنف'))+'">'+
+    '<button type="button" class="btn small" data-scan-item>'+I('plus')+E(tr('إضافة بالرمز'))+'</button></div>';
+}
+
+// Payment belongs to this submission only. A draft, copy or amendment never
+// preselects it, even if the source invoice has already been fully paid.
+export function invoicePayment({state,tr,E,field,nf,sf},type) {
+  const accounts = state.chartOfAccounts.filter(a=>a.cash && !a.disabled && !a.frozen)
+    .map(a=>[a.code,accountLabel(a)]);
+  if (!accounts.length) return '';
+  const cash = sf('cashAccount',tr('الحساب النقدي')+' · '+baseCurrency(state),accounts,state.accountingSettings.cashAccount);
+  const purchase = type==='purchase';
+  const paid = nf('paidAmount',purchase ? tr('المبلغ المدفوع') : tr('المبلغ المحصّل'));
+  const label = purchase ? tr('سداد دفعة عند الاعتماد') : tr('تحصيل دفعة عند الاعتماد');
+  const hint = purchase ? tr('يُنشأ سند صرف بتاريخ الفاتورة عند الاعتماد فقط. لا تُحفظ الدفعة في المسودة.') :
+    tr('يُنشأ سند قبض بتاريخ الفاتورة عند الاعتماد فقط. لا تُحفظ الدفعة في المسودة.');
+  return '<div class="sales-addresses"><label class="checkbox-row">'+
+    '<input type="checkbox" name="includePayment" autocomplete="off">'+E(label)+'</label>'+
+    '<div data-invoice-payment hidden><div class="form-grid">'+
+    field({...cash,disabled:true})+field({...paid,disabled:true,autocomplete:'off'})+'</div>'+
+    '<p class="caption">'+E(hint)+'</p>'+
+    '<div class="acc-line-totals" data-payment-preview role="status"></div></div></div>';
+}
+
+export function receiptPreview(total,quote,precision,value,side='ar') {
+  const paid = minorUnits(value.replace(/^\./,'0.'),precision);
+  if (!paid || !total || paid>total.total) return null;
+  let cash = paid;
+  if (quote) {
+    // Match the ledger's proportional allocation of the outstanding base
+    // balance. Converting each partial receipt separately loses minor units.
+    const bill = {side,balance:total.bookNet+total.bookTax,foreign:{balance:total.total,precision}};
+    const rate = minorUnits(quote.fxRate,6);
+    cash = settlementAmounts(bill,paid,rate,rate)?.value;
+    if (!cash) return null;
+  }
+  return {cash,balance:total.total-paid};
+}
+
+export function updateInvoicePayment({state,tr,E,M},form,total,quote,amount) {
+  const {includePayment,cashAccount,paidAmount} = form.elements;
+  if (!includePayment) return '';
+  form.querySelector('[data-invoice-payment]').hidden = cashAccount.disabled = paidAmount.disabled = !includePayment.checked;
+  const output = form.querySelector('[data-payment-preview]');
+  paidAmount.setCustomValidity('');
+  if (!includePayment.checked) {
+    delete paidAmount.dataset.edited;
+    paidAmount.value = '';
+    output.replaceChildren();
+    return '';
+  }
+  const precision = quote?.precision ?? currencyPrecision(state);
+  const purchase = form.dataset.type==='purchase';
+  paidAmount.closest('.field').querySelector('label').textContent =
+    (purchase ? tr('المبلغ المدفوع') : tr('المبلغ المحصّل'))+' · '+(quote?.currency ?? baseCurrency(state))+' *';
+  paidAmount.step = paidAmount.min = String(1 / 10 ** precision);
+  paidAmount.max = ((total?.total ?? 0) / 10 ** precision).toFixed(precision);
+  if (!paidAmount.dataset.edited) paidAmount.value = total?.total ? paidAmount.max : '';
+  const preview = receiptPreview(total,quote,precision,paidAmount.value,purchase ? 'ap' : 'ar');
+  const error = preview ? '' : purchase ? tr('أدخل مبلغ سداد موجبًا ضمن إجمالي الفاتورة وبدقة عملتها.') :
+    tr('أدخل مبلغ تحصيل موجبًا ضمن إجمالي الفاتورة وبدقة عملتها.');
+  paidAmount.setCustomValidity(error);
+  output.innerHTML = error ? '<span class="bad">'+E(error)+'</span>' :
+    '<span>'+E(purchase ? tr('صافي السداد') : tr('صافي التحصيل'))+' '+M(preview.cash)+'</span>'+
+    '<strong>'+E(tr('الرصيد بعد السند'))+' '+amount(preview.balance)+'</strong>';
+  return error;
+}
+
+export function editorLine(line,id,state) {
+  const item = state.items.find(i=>i.code===line.item);
+  const fields = { product:line.product ?? 'item', item:line.item ?? '', location:line.location ?? '',
+    qty:line.qty ?? '', price:line.listRate ?? line.price ?? '', discountRate:line.discountRate ?? '', freight:line.freight ?? '0',
+    taxRate:line.taxRate ?? '0', taxTemplate:line.taxTemplate ?? '', flock:line.flock ?? '', pack:line.pack ?? '30' };
+  const prefix = rowPrefix(id);
+  for (const key of ['book','center']) if (line[key]) fields[prefix+key] = line[key];
+  for (const [key,value] of Object.entries(line.dimensions ?? {})) fields[prefix+dimensionKey(key)] = value;
+  const formula = line.expectedFormula ?? line.formula;
+  const unit = item && {
+    code:line.unitCode,unit:line.uom ?? item.unit,formula,
+    factor:formula ? undefined : line.expectedFactor ?? line.factor ?? '1',
+    ratio:line.expectedRatio ?? line.ratio,
+  };
+  return {id,values:fields,unit,manualTax:line.manualTax || (line.taxRate && !line.taxRevision && !line.taxTemplate ? 'yes' : undefined)};
+}
+
+export function salePrice(entered,discountRate) {
+  const listRate = entered.replace(/^\./,'0.');
+  if (!discountRate || Number(discountRate)===0) return {price:listRate};
+  const discount = discountRate.replace(/^\./,'0.');
+  return {listRate,discountRate:discount,price:discountedRate(listRate,discount) ?? ''};
+}
+
+// Drafts may lack a quantity, price or valid quote. Never turn that into
+// a misleading zero balance or add an estimate to the posted ledger.
+export function draftTotals(state,event) {
+  // Cancelled legacy documents may have their only row on the header.
+  const lines = event.lines ?? (event.qty ? [event] : []);
+  if (!lines.length) return null;
+  const basePrecision = currencyPrecision(state);
+  const quote = event.invoiceRateRef && state.fx?.rates?.find(row=>row.ref===event.invoiceRateRef);
+  const wallet = quote && state.fx.accounts.find(row=>row.currency===quote.currency);
+  if (event.invoiceRateRef && (!wallet || quote.date>event.date)) return null;
+  const precision = wallet ? wallet.precision : basePrecision;
+  const rate = quote ? minorUnits(quote.fxRate,6) : 1000000;
+  if (!rate) return null;
+  const rows = [];
+  for (const line of lines) {
+    const quantity = minorUnits(line.qty,3);
+    const price = minorUnits(line.discountRate ? discountedRate(line.listRate,line.discountRate) : line.price,4);
+    const vat = minorUnits(line.taxRate ?? '0',2);
+    const freight = event.type==='purchase' ? minorUnits(line.freight ?? '0',precision) : 0;
+    if (!quantity || price===null || vat===null || freight===null) return null;
+    const values = priceForeignInvoice({quantity,price,freight,vat:0,precision,rate,basePrecision});
+    if (!values) return null;
+    rows.push({net:values.net,vat});
+  }
+  const total = priceLines(rows,precision,rate,basePrecision);
+  return total && {...total,currency:quote ? quote.currency : baseCurrency(state),precision};
+}
+
+export function draftSubmit(form) {
+  for (const name of ['ref','date']) if (!form.elements[name].reportValidity()) return;
+  // requestSubmit dispatches the normal accounting submit handler. Suppress
+  // posting-only validation for this click, including incomplete rows.
+  form.dataset.savingDraft = 'yes';
+  form.noValidate = true;
+  try { form.requestSubmit(); }
+  finally { form.noValidate = false; delete form.dataset.savingDraft; }
+}

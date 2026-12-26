@@ -1,3 +1,5 @@
+import { baseCurrency, currencyPrecision, moneyScale } from '../../../../public/base-currency.js';
+import { defaultGross, inGross } from '../../../../public/account-types.js';
 import { invoiceCutoff, invoiceSide } from '../parties/statements.js';
 import { periodStart, renderFinancialTable } from './financial.js';
 
@@ -16,7 +18,7 @@ function filter(ctx, key, title, choices) {
   </select></label>`;
 }
 
-// Strings and links are plain text. Numbers are halalas. Day and invoice
+// Strings and links are plain text. Numbers are base currency minor units. Day and invoice
 // counts use a separate field so CSV never divides them by 100.
 function grid(ctx, exporting, sub, heads, rows, add, actions = '') {
   const { tr, E, M, btn, link, table, view, csv, panel } = ctx;
@@ -26,7 +28,7 @@ function grid(ctx, exporting, sub, heads, rows, add, actions = '') {
     if (rows[0]?.[index]?.units !== undefined) return { units: rows.reduce((n, row) => n + row[index].units, 0) };
     return sumAt(rows, index);
   });
-  const value = v => typeof v === 'number' ? v / 100 : v?.text ?? v?.units ?? v;
+  const value = v => typeof v === 'number' ? v / moneyScale(ctx.state) : v?.text ?? v?.units ?? v;
   if (exporting) return csv(view, heads, (rows.length ? [...rows, totals] : rows).map(row => row.map(value)));
   const cell = v => {
     if (typeof v === 'number') return M(v);
@@ -74,9 +76,9 @@ function paymentPeriod(ctx, exporting, inRange, controls) {
   const hasCross = state.collections.allocations.some(a=>a.invoice && a.cross && !detached.has(a.ref) &&
     inRange(a) && (!side || a.side === side));
   function original(amount,foreign) {
-    const digits = foreign?.precision ?? 2;
+    const digits = foreign?.precision ?? currencyPrecision(state);
     const n = amount / 10 ** digits;
-    return (exporting ? n.toFixed(digits) : ctx.F(n,digits)) + ' ' + (foreign?.currency ?? 'SAR');
+    return (exporting ? n.toFixed(digits) : ctx.F(n,digits)) + ' ' + (foreign?.currency ?? baseCurrency(state));
   }
   const rows = [];
   function add(event, label, value, cash, tax = 0, refund = false, wallet = 0) {
@@ -148,8 +150,8 @@ function receipts(ctx, exporting, inRange, controls) {
     });
     const row = groups.get(key);
     const applied = allocations.get(i.ref) || 0, refund = i.refunded || 0;
-    // Wallet receipts contribute their SAR equivalent to net collections,
-    // without creating SAR cash. Value notes only change the amount due.
+    // Wallet receipts contribute their book equivalent to net collections,
+    // without creating local cash. Value notes only change the amount due.
     const difference = realized.get(i.ref) || 0;
     const wallet = wallets.get(i.ref) || 0;
     row.count++;
@@ -179,14 +181,32 @@ function receipts(ctx, exporting, inRange, controls) {
 function profit(ctx, exporting) {
   const { state, tr, view } = ctx;
   const from = periodStart(ctx, 12);
+  const posted = state.chartOfAccounts.filter(a=>!a.isGroup && ['income','expense'].includes(a.group));
+  const custom = posted.some(a=>inGross(a)!==defaultGross(a.code));
+  const chosen = new Map(posted.filter(inGross).map(a=>[a.code,a.group]));
+  const byMonth = new Map();
+  if (custom) for (const entry of state.journal) {
+    const month = entry.date.slice(0,7);
+    if (month<from) continue;
+    const gross = byMonth.get(month) ?? {sales:0,cost:0};
+    for (const line of entry.lines) {
+      const group = chosen.get(line.account);
+      if (group==='income') gross.sales += line.credit-line.debit;
+      if (group==='expense') gross.cost += line.debit-line.credit;
+    }
+    byMonth.set(month,gross);
+  }
   const lines = state.history.filter(row => row.month >= from).map(row => {
-    const sales = row.sales + row.itemSales, cost = row.cogs + row.itemCogs;
+    const {sales,cost} = custom ? byMonth.get(row.month) ?? {sales:0,cost:0}
+      : {sales:row.sales+row.itemSales,cost:row.cogs+row.itemCogs};
     return [row.month, sales, cost, sales - cost, row.income - sales, row.expense - cost, row.result];
   });
   const total = lines[0].map((_, i) => i ? sumAt(lines, i) : tr('الإجمالي'));
   const body = renderFinancialTable(view, ctx, {
-    from, sub: tr('يشمل مجمل الربح مبيعات بيض القطيع والأصناف بعد المرتجعات وقبل الضريبة وتكلفة تلك المبيعات.'),
-    heads: [tr('الشهر'), tr('صافي المبيعات'), tr('تكلفة المبيعات'), tr('مجمل الربح'), tr('إيرادات أخرى'),
+    from, sub: custom ? tr('يحتسب مجمل الربح من حسابات الإيرادات والمصروفات المحددة في الشجرة المحاسبية.') :
+      tr('يشمل مجمل الربح مبيعات بيض القطيع والأصناف بعد المرتجعات وقبل الضريبة وتكلفة تلك المبيعات.'),
+    heads: [tr('الشهر'), custom ? tr('الإيرادات المحددة') : tr('صافي المبيعات'),
+      custom ? tr('المصروفات المحددة') : tr('تكلفة المبيعات'), tr('مجمل الربح'), tr('إيرادات أخرى'),
       tr('مصروفات أخرى'), tr('صافي النتيجة')], lines, total,
   }, exporting);
   return exporting ? body : body + ctx.link('profit-and-loss', tr('الأرباح والخسائر'), { from }, 'btn small');

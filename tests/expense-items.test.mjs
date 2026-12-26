@@ -57,7 +57,15 @@ test('ربط بند استحقاق المصروف بقائمة الأصناف', 
     assert.deepEqual(after.materialMoves, before.materialMoves);
   });
 
-  await t.test('يقبل الصنف المخزني بالرمز وحده ويحفظ ترجماته المدمجة دون تحريك المخزون', async () => {
+  await t.test('لا يقبل صنفًا مخزنيًا ويحافظ على المستند وترجماته إذا تغير نوع الخدمة لاحقًا', async () => {
+    const trays = (await state()).items.find(row => row.code === 'P01');
+    const setStock = isStockItem => request('master', {
+      kind: 'item', originalCode: trays.code, value: {
+        code: trays.code, name: trays.name, group: trays.group, unit: trays.unit, isStockItem,
+      },
+    });
+    await post('STOCK', { expenseItem: trays.code }, 400);
+    await setStock(false);
     const before = await state();
     await post('TRAYS', { expenseItem: 'P01' });
     const after = await state();
@@ -66,14 +74,23 @@ test('ربط بند استحقاق المصروف بقائمة الأصناف', 
     checkExpense(await state('hi'), 'TRAYS', 'P01', 'अंडों की खाली ट्रे');
     assert.deepEqual(after.inventory, before.inventory);
     assert.deepEqual(after.materialMoves, before.materialMoves);
+    await setStock(true);
+    assert.equal((await post('TRAYS', { expenseItem: trays.code })).alreadySaved, true);
+    await post('NEW-TRAYS', { expenseItem: trays.code }, 400);
+    checkExpense(await state('en'), 'TRAYS', 'P01', 'Empty egg trays');
   });
 
-  await t.test('يرفض القالب والصنف المجهول والمنتهي والمرجع من وضع آخر حتى مع إرسال اسم', async () => {
-    const item = { group: 'other', unit: 'قطعة' };
+  await t.test('يقبل خدمة شراء فقط ويرفض الأصول وخدمات البيع والقوالب والمنتهي والمرجع من وضع آخر', async () => {
+    const item = { group: 'other', unit: 'قطعة', isStockItem: false };
+    await create({ ...item, code: 'BUY', name: 'نقل', isSalesItem: false });
+    await post('PURCHASE-SERVICE', { expenseItem: 'BUY' });
+    await create({ ...item, code: 'ASSET', name: 'مولد', isFixedAsset: true, assetCategory: 'equipment' });
+    await create({ ...item, code: 'SALE', name: 'توصيل', isPurchaseItem: false });
+    await create({ ...item, code: 'CUSTOMER', name: 'خدمة العميل', isPurchaseItem: false, isCustomerProvidedItem: true });
     await create({ ...item, code: 'BASE', name: 'قالب', hasVariants: true });
     await create({ ...item, code: 'LIMIT', name: 'مؤقت', endOfLife: date });
     await post('LAST-DAY', { expenseItem: 'LIMIT' });
-    for (const expenseItem of ['BASE', 'UNKNOWN', 'LIMIT'])
+    for (const expenseItem of ['BASE', 'UNKNOWN', 'LIMIT', 'ASSET', 'SALE', 'CUSTOMER', 'F01'])
       await post('INVALID-' + expenseItem, { date: '2025-01-02', expenseItem, category: 'بند' }, 400);
     await create({ ...item, code: 'LIVE', name: 'فعلي' });
     const demo = await request('state?mode=demo');

@@ -1,30 +1,33 @@
+import { currencyPrecision } from './base-currency.js';
+
 // Shared browser preview and posting arithmetic. Inputs are integers:
 // quantity in thousandths, unit price in ten-thousandths, VAT in basis points,
-// exchange rate in millionths of SAR and freight in invoice minor units.
+// exchange rate in millionths of the book currency, freight in invoice minor units.
 const round = (value, divisor) => (value + divisor / 2n) / divisor;
 
-export function toHalalas(minor, precision, rate) {
-  const converted = round(BigInt(minor) * BigInt(rate), 10n ** BigInt(precision + 4));
+// Convert once from the invoice currency to integer ledger minor units.
+export function toHalalas(minor, precision, rate, basePrecision = 2) {
+  const converted = round(BigInt(minor) * BigInt(rate), 10n ** BigInt(precision + 6 - basePrecision));
   return converted <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(converted) : null;
 }
 
-export function priceForeignInvoice({ quantity, price, freight, vat, rate, precision }) {
+export function priceForeignInvoice({ quantity, price, freight, vat, rate, precision, basePrecision = 2 }) {
   const net = round(BigInt(quantity) * BigInt(price), 10n ** BigInt(7 - precision)) + BigInt(freight);
   const tax = round(net * BigInt(vat), 10000n);
   if (net + tax > BigInt(Number.MAX_SAFE_INTEGER)) return null;
   // Translate each posted component separately so VAT on the printed document
-  // always matches the tax account, including the last halala.
-  const bookNet = toHalalas(net, precision, rate);
-  const bookTax = toHalalas(tax, precision, rate);
+  // always matches the tax account, including the last minor unit.
+  const bookNet = toHalalas(net, precision, rate, basePrecision);
+  const bookTax = toHalalas(tax, precision, rate, basePrecision);
   if (bookNet == null || bookTax == null || !Number.isSafeInteger(bookNet + bookTax)) return null;
   return { net:Number(net), tax:Number(tax), total:Number(net + tax), bookNet, bookTax };
 }
 
-export function settlementAmounts(bill, amount, rate, originalRate) {
+export function settlementAmounts(bill, amount, rate, originalRate, basePrecision = 2) {
   const f = bill.foreign;
   if (!f || amount <= 0 || amount > f.balance) return null;
   const applied = Number(round(BigInt(bill.balance) * BigInt(amount), BigInt(f.balance)));
-  const value = rate === originalRate ? applied : toHalalas(amount, f.precision, rate);
+  const value = rate === originalRate ? applied : toHalalas(amount, f.precision, rate, basePrecision);
   if (!value || !applied || (applied === bill.balance && amount < f.balance)) return null;
   return { applied, value, realized:bill.side === 'ar' ? value - applied : applied - value };
 }
@@ -38,12 +41,12 @@ export function minorUnits(value, digits) {
   return Number.isSafeInteger(n) ? n : null;
 }
 
-// In the legacy SAR cash path, withholding is calculated on the amount
-// posted in halalas, including the historical carrying amount at parity.
-export function cashSettlementAmounts(bill, amount, invoiceRate, withholdingBps) {
+// In the base-currency cash path, withholding is calculated on the amount
+// posted in minor units, including the historical carrying amount at parity.
+export function cashSettlementAmounts(bill, amount, invoiceRate, withholdingBps, basePrecision = 2) {
   if (![amount, invoiceRate, withholdingBps].every(Number.isSafeInteger) || !bill.foreign ||
       invoiceRate <= 0 || withholdingBps < 0 || withholdingBps >= 10000) return null;
-  const base = settlementAmounts(bill, amount, invoiceRate, minorUnits(bill.foreign.fxRate,6));
+  const base = settlementAmounts(bill, amount, invoiceRate, minorUnits(bill.foreign.fxRate,6), basePrecision);
   if (!base) return null;
   const tax = Number(round(BigInt(base.value) * BigInt(withholdingBps), 10000n));
   if (tax >= base.value) return null;
@@ -51,14 +54,14 @@ export function cashSettlementAmounts(bill, amount, invoiceRate, withholdingBps)
 }
 
 // Convert the gross allocation directly between minor units. Going through
-// rounded SAR here would change the transfer, especially for 3-decimal wallets.
-export function paymentAmounts(bill, amount, invoiceRate, paymentPrecision, paymentRate, withholdingBps, sameCurrency) {
-  const f = bill.foreign, precision = f?.precision ?? 2;
+// rounded book value here would change the transfer, especially for 3-decimal wallets.
+export function paymentAmounts(bill, amount, invoiceRate, paymentPrecision, paymentRate, withholdingBps, sameCurrency, basePrecision = 2) {
+  const f = bill.foreign, precision = f?.precision ?? basePrecision;
   if (![amount, invoiceRate, paymentRate, paymentPrecision, withholdingBps].every(Number.isSafeInteger) ||
       amount <= 0 || invoiceRate <= 0 || paymentRate <= 0 || paymentPrecision < 0 || paymentPrecision > 3 ||
       withholdingBps < 0 || withholdingBps >= 10000 || (withholdingBps && bill.side !== 'ap') ||
       (sameCurrency && (precision !== paymentPrecision || invoiceRate !== paymentRate))) return null;
-  const base = f ? settlementAmounts(bill, amount, invoiceRate, minorUnits(f.fxRate,6))
+  const base = f ? settlementAmounts(bill, amount, invoiceRate, minorUnits(f.fxRate,6), basePrecision)
     : amount <= bill.balance && invoiceRate === 1_000_000 ? {applied:amount, value:amount} : null;
   if (!base) return null;
   const gross = sameCurrency ? BigInt(amount) :
@@ -70,8 +73,8 @@ export function paymentAmounts(bill, amount, invoiceRate, paymentPrecision, paym
   const paymentNet = paymentAmount - paymentTax;
   // Preserve legacy carrying amounts at the original rate. Allocate any
   // rounding residue to WH1 so net + withheld always equals the gross.
-  const value = sameCurrency ? base.value : toHalalas(gross, paymentPrecision, paymentRate);
-  const net = withholdingBps ? toHalalas(paymentNet, paymentPrecision, paymentRate) : value;
+  const value = sameCurrency ? base.value : toHalalas(gross, paymentPrecision, paymentRate, basePrecision);
+  const net = withholdingBps ? toHalalas(paymentNet, paymentPrecision, paymentRate, basePrecision) : value;
   if (!value || !net || (withholdingBps && (!paymentTax || net >= value))) return null;
   const { applied } = base;
   const realized = bill.side === 'ar' ? value - applied : applied - value;
@@ -92,7 +95,7 @@ export function remittanceAllocation(row, amount, useWallet) {
   return { applied, originalAmount };
 }
 
-// Wallet units are always thousandths. Apply incoming currency at its SAR
+// Wallet units are always thousandths. Apply incoming currency at its book
 // value. On disposal, release both the weighted cost and the revalued book
 // amount proportionally. The last unit absorbs all remaining rounding.
 export function walletTransfer({units, book, cost}, change, equivalent) {
@@ -111,7 +114,6 @@ export function walletTransfer({units, book, cost}, change, equivalent) {
 }
 
 
-const denomination = row => row.foreign?.currency ?? 'SAR';
 const outstanding = row => row.foreign?.balance ?? row.balance;
 const positiveInteger = n => Number.isSafeInteger(n) && n > 0;
 
@@ -141,9 +143,9 @@ export function advanceAllocation(advance, bill, amount) {
 
 // For a reviewed transaction validate its exact reference. For a suggestion
 // prefer the latest dated quote, then the side-specific price over market.
-export function advanceRate(rates,currency,side,date,ref) {
+export function advanceRate(rates,currency,side,date,ref,base='SAR') {
   if (!['ar','ap'].includes(side) || !date) return null;
-  if (currency === 'SAR') return ref ? null : {currency,fxRate:'1'};
+  if (currency === base) return ref ? null : {currency,fxRate:'1'};
   const purpose = side === 'ar' ? 'sell' : 'buy';
   let best = null;
   for (const rate of rates?.values() ?? []) {
@@ -157,18 +159,19 @@ export function advanceRate(rates,currency,side,date,ref) {
 // Convert once between the two minor units. When one invoice unit can be
 // bought with several advance units, cap the last installment at its nearest
 // inverse price. Never consume excess advance simply because it rounds away.
-function advanceConversion(advance,bill,rates,date,refs) {
+function advanceConversion(advance,bill,rates,date,refs,base='SAR') {
   if (!bill || advance.side !== bill.side || advance.date > date || bill.date > date ||
       ![advance,bill].every(row=>positiveInteger(outstanding(row)) && positiveInteger(row.balance))) return null;
   const available = outstanding(advance), due = outstanding(bill);
-  if (denomination(advance) === denomination(bill)) {
+  const source = advance.foreign?.currency ?? base, target = bill.foreign?.currency ?? base;
+  if (source === target) {
     if (refs.paymentRateRef || refs.settlementRateRef || advance.foreign?.precision !== bill.foreign?.precision)
       return null;
     return {limit:Math.min(available,due),numerator:1n,denominator:1n,refs:{}};
   }
-  const from = advanceRate(rates,denomination(advance),advance.side,date,refs.paymentRateRef);
-  const to = advanceRate(rates,denomination(bill),bill.side,date,refs.settlementRateRef);
-  const fp = advance.foreign?.precision ?? 2, tp = bill.foreign?.precision ?? 2;
+  const from = advanceRate(rates,source,advance.side,date,refs.paymentRateRef,base);
+  const to = advanceRate(rates,target,bill.side,date,refs.settlementRateRef,base);
+  const fp = advance.foreign?.precision ?? currencyPrecision(base), tp = bill.foreign?.precision ?? currencyPrecision(base);
   if (!from || !to || ![fp,tp].every(n=>Number.isInteger(n) && n>=0 && n<=3)) return null;
   const numerator = BigInt(minorUnits(from.fxRate,6)) * 10n ** BigInt(tp);
   const denominator = BigInt(minorUnits(to.fxRate,6)) * 10n ** BigInt(fp);
@@ -188,12 +191,12 @@ function convertAdvance(advance,bill,amount,conversion) {
   return price && {...price,invoiceAmount,...refs};
 }
 
-export function crossAdvanceAllocation(advance,bill,amount,rates,date,refs={}) {
-  return convertAdvance(advance,bill,amount,advanceConversion(advance,bill,rates,date,refs));
+export function crossAdvanceAllocation(advance,bill,amount,rates,date,refs={},base) {
+  return convertAdvance(advance,bill,amount,advanceConversion(advance,bill,rates,date,refs,base));
 }
 
-// With sub-halalas a rounded share can use the entire book value before
-// consuming the original amount. Keep at least one halala for the remainder.
+// With fractional minor units a rounded share can use the entire book value before
+// consuming the original amount. Keep at least one unit for the remainder.
 function safePartial(row,amount) {
   const units = BigInt(outstanding(row));
   if (amount === units) return amount;
@@ -201,8 +204,8 @@ function safePartial(row,amount) {
   return amount < last ? amount : last;
 }
 
-export function maxAdvanceAllocation(advance,bill,rates,date,refs={}) {
-  const conversion = advanceConversion(advance,bill,rates,date,refs);
+export function maxAdvanceAllocation(advance,bill,rates,date,refs={},base) {
+  const conversion = advanceConversion(advance,bill,rates,date,refs,base);
   if (!conversion?.limit) return null;
   const {limit,numerator,denominator} = conversion;
   let max = safePartial(advance,BigInt(limit));

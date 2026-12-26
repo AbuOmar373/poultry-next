@@ -1,3 +1,5 @@
+import { isExpenseItem } from './expense-items.js';
+
 // Only offer masters that can be selected immediately. In particular,
 // a flock, outstanding invoice or asset needs its own accounting event.
 export function linkedMasterKind(control) {
@@ -60,6 +62,7 @@ export function createLinkedMasters({ tr, E, dialog, formHTML, tf, itemDesk, far
     const targetKind = kind === 'item' && record.hasVariants ? 'template' : kind;
     form.closest('dialog').close();
     if (linkedMasterKind(control) !== targetKind) return;
+    if (control.name === 'expenseItem' && !isExpenseItem(record, control.form.elements.date.value)) return;
     for (const field of control.form?.querySelectorAll('select') ?? [control]) {
       if (linkedMasterKind(field) === targetKind)
         field.add(new Option(label(targetKind, field, record), record.code));

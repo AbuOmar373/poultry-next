@@ -30,7 +30,8 @@ export function createPlans(ui) {
   const trialPolicy = () =>
     tr('بعد انتهاء التجربة يتوقف دخول فريق المزرعة حتى تفعيل باقة أو تجديد الاشتراك من الإدارة.');
   function planTerms(offer) {
-    const price = offer.price == null ? tr('تواصل مع الإدارة لمعرفة السعر') : `${N(offer.price, 2)} ${tr('ر.س')}`;
+    // Platform subscription prices are independent of the farm's ledger.
+    const price = offer.price == null ? tr('تواصل مع الإدارة لمعرفة السعر') : `${N(offer.price, 2)} ${tr('ر.س', undefined, 'SAR')}`;
     const duration = new Intl.NumberFormat(locale(), {
       style: 'unit',
       unit: offer.unit,

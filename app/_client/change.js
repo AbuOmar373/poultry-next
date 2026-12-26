@@ -1,4 +1,4 @@
-import { accountingURL, accountingInput, invoiceAmount, settlementInput } from '../accounts/_components/index.js';
+import { accountingInput, invoiceAmount, settlementInput } from '../accounts/_components/index.js';
 
 export function createChanges(ui) {
   const { model } = ui;
@@ -28,10 +28,13 @@ export function createChanges(ui) {
       }
       if (el.id === 'language') return switchLanguage(el);
       if (model.page === 'accounts' && finance() && !model.loading) {
-        if (el.hasAttribute('data-acc-jump')) return openAccounting(accountingURL(el.value));
+        if (el.matches('[data-sales-all],[data-sales-pick],select[data-sales-filter]')) return ui.accounts.sales.filter(el);
+        if (el.id==='coa-sort' || el.id==='coa-disabled') return ui.accounts.chart.filter(el);
+        if (el.hasAttribute('data-acc-jump')) return openAccounting(ui.routing.accountingTarget(el.value));
         if (el.dataset.accFilter) {
           const [path, query] = model.accountingPath.split('?');
           const params = new URLSearchParams(query);
+          if (el.dataset.accFilter === 'category') params.delete('account');
           params.set(el.dataset.accFilter, el.value);
           return openAccounting(path + '?' + params, false);
         }
@@ -104,7 +107,7 @@ export function createChanges(ui) {
         const i = model.state.invoices?.find((x) => x.ref === el.value);
         const { amount, date } = el.form.elements;
         if (i) {
-          amount.value = amount.dataset.suggested = invoiceAmount(i);
+          amount.value = amount.dataset.suggested = invoiceAmount(i, model.state);
           if (date.value < i.date) date.value = i.date;
         } else {
           if (amount.value === amount.dataset.suggested) amount.value = '';

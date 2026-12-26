@@ -58,19 +58,21 @@ export function createWorkspace(ui) {
   // actual input nodes (including partially typed numbers) out of serialized HTML.
   function captureWorkspace() {
     const previousLanguage = model.language;
+    const previousCurrency = model.state?.baseCurrency;
     const restoreItem = ui.masters.itemDesk.capture();
     const restoreGroup = ui.masters.groupDesk.capture();
     const restoreUnit = ui.masters.unitDesk.capture();
     const dirtyCategory = ui.masters.categoryDesk.dirty();
     const restoreConversion = ui.masters.conversionDesk.capture();
     const dialog = root.querySelector('dialog[open]');
+    const currencyChanged = dialog?.querySelector('[data-currency-changed]');
     const calculator = dialog?.querySelector('#unit-calculator');
     const dialogScroll = dialog?.scrollTop;
     const editor = dialog?.querySelector('#translation-form');
     const editingAsset = dialog?.querySelector('#event-form[data-type="asset_edit"]');
     const restoreUnits = stockUnits.capture(dialog?.querySelector('#event-form'));
-    const lineEditor = dialog?.querySelector('form[id^="acc-lines-"]');
-    const taxEditor = dialog?.querySelector('form[id^="acc-ptax-"][data-version]');
+    const lineEditor = dialog?.querySelector('form[id^="acc-lines-"], #acc-feed-allocate, #acc-feed-statement');
+    const professional = dialog?.querySelector('form[id^="acc-p"][data-version]');
     const restoreLines = lineEditor && extensionFor(lineEditor.id)?.capture?.(lineEditor);
     const previousPlan = dialog?.querySelector('#renewal-form input[name=plan]:checked');
     const active = document.activeElement;
@@ -106,6 +108,8 @@ export function createWorkspace(ui) {
           );
         }
       } else if (!calculator) dialog?.reopen();
+      if (professional?.id === 'acc-pconfig-custom-dimension')
+        document.getElementById(professional.id)?.dispatchEvent(new CustomEvent('dimension-draft', { detail:professional }));
       let focus = active?.id && !active.form ? document.getElementById(active.id) : null;
       const renewal = document.getElementById('renewal-form');
       if (renewal) {
@@ -128,7 +132,10 @@ export function createWorkspace(ui) {
       const restoreParties = [];
       for (const { field, formId, focused, party } of controls) {
         if (formId === 'renewal-form' || (formId === 'item-form' && ['factor', 'altUnit'].includes(field.name))) continue;
-        const next = document.getElementById(formId)?.elements.namedItem(field.name);
+        const nextForm = document.getElementById(formId);
+        const next = field.type === 'checkbox' && formId === 'acc-pconfig-account-category'
+          ? [...(nextForm?.elements ?? [])].find(el => el.name === field.name && el.value === field.value)
+          : nextForm?.elements.namedItem(field.name);
         if (!next) continue;
         if (focused) focus = next;
         if (next.form.partyPicker?.input === next) {
@@ -147,6 +154,8 @@ export function createWorkspace(ui) {
         } else if (field.type === 'checkbox') {
           next.checked = field.checked;
         } else if (field.tagName === 'SELECT') {
+          // The restored date can make a previously expired service selectable again.
+          if (field.name === 'expenseItem') next.form.dispatchEvent(new Event('draft-restored'));
           next.value = field.value;
         } else if (field.value !== field.defaultValue || field.validity.badInput || field.name === 'ref') {
           field.setCustomValidity('');
@@ -187,8 +196,11 @@ export function createWorkspace(ui) {
         const first = root.querySelector('dialog[open] form[id^="acc-"] [name]');
         if (first) accountingInput(first, ui.accounts.accountingContext());
         if (first?.form.id.startsWith('acc-collections-')) first.form.dispatchEvent(new Event('draft-restored'));
-        const restored = taxEditor && document.getElementById(taxEditor.id);
-        if (restored && (taxEditor.dataset.stale || taxEditor.dataset.version !== restored.dataset.version)) {
+        if (first?.form.id.startsWith('acc-pbudget-')) first.form.dispatchEvent(new Event('draft-restored'));
+        if (first?.form.id === 'acc-feed-auto') first.form.dispatchEvent(new Event('draft-restored'));
+        const restored = professional && document.getElementById(professional.id);
+        if (restored && (professional.dataset.stale ||
+            ['version','versions','months','templates','centers'].some(key => professional.dataset[key] !== restored.dataset[key]))) {
           restored.dataset.stale = 'yes';
           restored.querySelector('button[type=submit]').disabled = true;
           restored.querySelector('.form-error').textContent = tr('تغيّرت إعدادات المحاسبة. حدّث الصفحة قبل التعديل.');
@@ -196,6 +208,13 @@ export function createWorkspace(ui) {
         restoreUnits?.(form);
         restoreLines?.();
         settlementInput(form, ui.accounts.accountingContext());
+        const draft = root.querySelector('dialog[open] form:is(#event-form, [id^="acc-"])');
+        if (draft && (previousCurrency !== model.state?.baseCurrency || currencyChanged)) {
+          draft.dataset.currencyChanged = draft.dataset.stale = 'yes';
+          for (const button of draft.querySelectorAll('button[type=submit]')) button.disabled = true;
+          const error = draft.querySelector('.form-error');
+          if (error) error.textContent = tr('تغيّرت عملة الشركة. أعد فتح النموذج وراجع المبالغ قبل الحفظ.');
+        }
         ui.daily.dailyPreview();
         document.getElementById('dialog').scrollTop = dialogScroll;
       }
