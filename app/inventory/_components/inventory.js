@@ -1,6 +1,7 @@
 import { moneyScale } from '../../../public/base-currency.js';
 import { itemGroupCode } from '../../item-groups/_components/item-groups.js';
 import { formulaText } from '../../../public/conversion-factors.js';
+import { findUnit } from '../../../public/units.js';
 
 export function createInventory(ui) {
   const { model } = ui;
@@ -12,14 +13,30 @@ export function createInventory(ui) {
   const { finance, wh } = ui.permissions;
   const { E, Q, M, N } = ui.format;
 
+  function quantityTotals(rows, unitOf, thousandths) {
+    const totals = new Map();
+    for (const row of rows) {
+      const unit = unitOf(row);
+      totals.set(unit, (totals.get(unit) ?? 0) + thousandths(row));
+    }
+    return Array.from(totals, ([unit, qty]) => stockUnits.amount(qty / 1000, unit.name ?? unit)).join('<br>');
+  }
+  const totalValue = (rows) => M(rows.reduce((sum, row) => sum + row.value, 0));
+
   function inventory() {
     const r = model.state.inventory;
+    const moves = periodRows(model.state.materialMoves).reverse();
+    const stockByItem = new Map(model.state.items.map((i) =>
+      [i.code, findUnit(model.state, i.unit, i.unitCode) ?? i.unit]));
+    const stockUnit = (x) => stockByItem.get(x.item) ?? '';
+    const enteredUnit = (x) => x.uom ? findUnit(model.state, x.uom) ?? x.uom : stockUnit(x);
+    const financial = finance();
     return (
       header(
         tr('المشتريات والمخزون'),
         tr('الشراء يزيد المخزون؛ الاستهلاك الفعلي وحده يدخل تكلفة القطيع'),
         eventBtn('purchase', tr('شراء مواد'), 'primary') +
-          (finance() ? btn(tr('بيع صنف'), 'sell-stock', '', '', 'sale') : '') +
+          (financial ? btn(tr('بيع صنف'), 'sell-stock', '', '', 'sale') : '') +
           eventBtn('consume', tr('استهلاك فعلي'), wh() ? '' : 'primary') +
           eventBtn('transfer', tr('نقل')) +
           eventBtn('adjust', tr('جرد')) +
@@ -36,7 +53,7 @@ export function createInventory(ui) {
             tr('الوحدة'),
             tr('المتاح'),
             tr('ما يعادله بالوحدات الأخرى'),
-            ...(finance() ? [tr('القيمة'), tr('متوسط الوحدة')] : []),
+            ...(financial ? [tr('القيمة'), tr('متوسط الوحدة')] : []),
             tr('المواقع'),
           ],
           r.map((i) => [
@@ -45,19 +62,25 @@ export function createInventory(ui) {
             E(i.unit),
             Q(i.qty),
             stockUnits.equivalents(i),
-            ...(finance() ? [M(i.value), i.qty ? N((i.value * 10) / i.qty, 4) : '—'] : []),
+            ...(financial ? [M(i.value), i.qty ? N((i.value * 10) / i.qty, 4) : '—'] : []),
             Object.entries(i.locations)
               .filter(([, q]) => q)
               .map(([k, q]) => `${E(locName(k))}: ${Q(q)}`)
               .join('<br>') || '—',
           ]),
+          { total: [
+            E(tr('المجموع')), '', '',
+            quantityTotals(r, (i) => stockByItem.get(i.code) ?? i.unit, (i) => i.qty),
+            '', ...(financial ? [totalValue(r), ''] : []), '',
+          ] },
         ),
-        finance() ? btn(tr('الأصناف'), 'nav', 'items', 'small', 'box') +
+        financial ? btn(tr('الأصناف'), 'nav', 'items', 'small', 'box') +
           btn(tr('تصدير CSV'), 'export', 'inventory', 'small', 'download') : '',
       ) +
       panel(
         tr('حركات المواد في الشهر'),
-        tr('تظهر الكمية كما سُجّلت، وأثرها في الرصيد بوحدة المخزون.'),
+        tr('تظهر الكمية كما سُجّلت، وأثرها في الرصيد بوحدة المخزون.') +
+          (moves.some((x) => x.type === 'transfer') ? ' ' + tr('لا يدخل النقل بين المواقع في صافي حركة المخزون.') : ''),
         table(
           [
             tr('التاريخ'),
@@ -69,25 +92,28 @@ export function createInventory(ui) {
             tr('الكمية المدخلة'),
             tr('حركة المخزون'),
             tr('الرصيد'),
-            ...(finance() ? [tr('قيمة الحركة')] : []),
+            ...(financial ? [tr('قيمة الحركة')] : []),
           ],
-          periodRows(model.state.materialMoves)
-            .slice()
-            .reverse()
-            .map((x) => [
-              refText(x.date),
-              refText(x.ref),
-              E(model.TYPE[x.type]),
-              E(itemName(x.item)),
-              E(locName(x.location) + (x.to ? ' → ' + locName(x.to) : '')),
-              E(x.flock || '—'),
-              stockUnits.entered(x),
-              stockUnits.amount(x.qty / 1000, stockUnits.stockLabel(x.item)),
-              stockUnits.amount(x.balance / 1000, stockUnits.stockLabel(x.item)),
-              ...(finance() ? [M(x.value)] : []),
-            ]),
+          moves.map((x) => [
+            refText(x.date),
+            refText(x.ref),
+            E(model.TYPE[x.type]),
+            E(itemName(x.item)),
+            E(locName(x.location) + (x.to ? ' → ' + locName(x.to) : '')),
+            E(x.flock || '—'),
+            stockUnits.entered(x),
+            stockUnits.amount(x.qty / 1000, stockUnits.stockLabel(x.item)),
+            stockUnits.amount(x.balance / 1000, stockUnits.stockLabel(x.item)),
+            ...(financial ? [M(x.value)] : []),
+          ]),
+          { total: [
+            E(tr('المجموع')), '', '', '', '', '',
+            quantityTotals(moves, enteredUnit, (x) => Math.round(Number(x.enteredQty) * 1000)),
+            quantityTotals(moves, stockUnit, (x) => x.type === 'transfer' ? 0 : x.qty),
+            '', ...(financial ? [totalValue(moves)] : []),
+          ] },
         ),
-        finance() ? btn(tr('تصدير الحركات'), 'export', 'moves', 'small', 'download') : '',
+        financial ? btn(tr('تصدير الحركات'), 'export', 'moves', 'small', 'download') : '',
       ) +
       `<div class="callout">${tr('نقل المواد من المستودع إلى صومعة الحظيرة لا ينشئ تكلفة. عند استهلاك العلف سجّل الكمية من الموقع الصحيح؛ تسجيل البيض لا يخصم العلف مرة أخرى.')}</div>`
     );
