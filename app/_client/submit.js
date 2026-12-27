@@ -1,4 +1,5 @@
 import { saveMaster } from '../_api/masters.js';
+import { buttonProgress, draftButtons } from '../_components/button-progress.js';
 
 export function createForms(ui) {
   const { model, root } = ui;
@@ -25,9 +26,18 @@ export function createForms(ui) {
     if (model.loading || f.dataset.stale === 'yes') return;
     if (f.id === 'item-form' && !itemDesk.validate(f)) return;
     model.loading = true;
-    const error = f.querySelector('.form-error'),
-      button = f.querySelector('button[type=submit]');
-    if (button) button.disabled = true;
+    const error = f.querySelector('.form-error');
+    // Draft actions use requestSubmit() without a native submitter.
+    const active = f.dataset.savingDraft === 'yes'
+      ? f.querySelector(draftButtons)
+      : e.submitter ?? f.querySelector('button[type=submit]');
+    const saving = !['login-form', 'forgot-password-form', 'renewal-form', 'expired-renewal-form'].includes(f.id);
+    const translates = f.matches(
+      '#event-form, #master-form, #linked-master-form, #linked-asset-form, #input-text-form, ' +
+      '#user-form, #settings-form, [data-kind=item], [id^="acc-lines-"], #acc-journal, #acc-payments-entry',
+    );
+    const finish = buttonProgress(active, saving ? tr('جارٍ الحفظ…') : null, ui.signal,
+      translates ? tr('قد تستغرق الترجمة بضع ثوانٍ.') : undefined);
     if (error) error.textContent = '';
     const raw = Object.fromEntries(new FormData(f));
     const login = document.getElementById('login-form');
@@ -195,7 +205,7 @@ export function createForms(ui) {
       model.loading = false;
       if (login) login.inert = false;
       if (f.dataset.kind === 'item' || /^(group|unit|category|conversion|linked)-/.test(f.id)) f.inert = false;
-      if (button && button.isConnected) button.disabled = false;
+      finish?.();
     }
   }
 

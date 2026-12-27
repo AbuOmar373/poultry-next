@@ -122,7 +122,7 @@ export function createSmtp(ui, api) {
     const button = byId(test ? 'smtp-test' : 'smtp-save');
     const controls = byId('admin-smtp').querySelectorAll('input,select,button');
     for (const el of controls) el.disabled = true;
-    button.textContent = t(test ? 'smtpSending' : 'smtpSaving');
+    if (test) button.textContent = t('smtpSending');
     try {
       const response = await (test ? api.test(body) : api.save(body));
       if (!form.isConnected) return;
@@ -131,7 +131,7 @@ export function createSmtp(ui, api) {
       result.textContent = t(test ? 'smtpAccepted' : 'saved');
     } finally {
       for (const el of controls) el.disabled = false;
-      button.textContent = t(test ? 'smtpSend' : 'smtpSave');
+      if (test) button.textContent = t('smtpSend');
     }
   }
 

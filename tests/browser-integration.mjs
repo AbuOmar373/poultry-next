@@ -19,6 +19,7 @@ import './accounting-sales-bulk-browser.mjs';
 import './accounting-purchase-invoice-browser.mjs';
 import './monthly-report-browser.mjs';
 import './default-item-unit-browser.mjs';
+import './button-progress-browser.mjs';
 import './expense-items-browser.mjs';
 import './invoice-items-browser.mjs';
 import './asset-items-browser.mjs';

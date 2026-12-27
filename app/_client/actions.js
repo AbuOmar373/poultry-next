@@ -1,7 +1,9 @@
 import { invoiceAmount } from '../accounts/_components/index.js';
+import { buttonProgress } from '../_components/button-progress.js';
 
 export function createActions(ui) {
   const { model, root } = ui;
+  const { tr } = ui.i18n;
   const { finance, owner } = ui.permissions;
   const { accountAction } = ui.accounts;
   const { editTextDialog } = ui.recordDialogs;
@@ -36,6 +38,9 @@ export function createActions(ui) {
       e.preventDefault();
     }
     if (model.loading && (a !== 'close-dialog' || b.closest('dialog')?.querySelector('.item-quick'))) return;
+    const updating = a.endsWith('-reload') || a.endsWith('-refresh') || a === 'reload-translations' || a === 'acc-coa-rebuild';
+    if (updating && model.refreshing) return;
+    const finish = updating ? buttonProgress(b, tr('جارٍ التحديث…'), ui.signal) : undefined;
     try {
       if (a.startsWith('acc-') && finance() && model.page === 'accounts') return await accountAction(a, b, v);
 
@@ -195,6 +200,8 @@ export function createActions(ui) {
 
     } catch (err) {
       toast(err.message, true);
+    } finally {
+      finish?.();
     }
   }
 

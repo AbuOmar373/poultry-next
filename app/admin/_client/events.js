@@ -135,7 +135,7 @@ export function bindAdminEvents(root, model, ui, signal, handlers) {
         case 'close':
           return closeDialog();
       }
-    });
+    }, undefined, action === 'refresh' ? button : undefined);
   });
   listen(root, 'input', (e) => {
     if (e.target.form?.id === 'plan-form' && !e.target.form.dataset.stale) {

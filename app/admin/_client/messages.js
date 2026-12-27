@@ -193,7 +193,7 @@ export const copy = {
   ],
   smtpDirty: ['تغييرات غير محفوظة', 'Unsaved changes', 'बदलाव सहेजे नहीं गए हैं'],
   smtpSave: ['حفظ الإعدادات', 'Save settings', 'सेटिंग सहेजें'],
-  smtpSaving: ['جارٍ الحفظ…', 'Saving…', 'सहेजा जा रहा है…'],
+  saving: ['جارٍ الحفظ…', 'Saving…', 'सहेजा जा रहा है…'],
   smtpTest: ['اختبار الإرسال', 'Test email delivery', 'ईमेल भेजकर जाँचें'],
   smtpTestHint: [
     'تستخدم الرسالة التجريبية القيم المدخلة دون حفظها، حتى عند إيقاف إرسال الرموز.',
@@ -210,6 +210,7 @@ export const copy = {
   ],
   overview: ['المزارع والاشتراكات', 'Farms and subscriptions', 'फ़ार्म और सदस्यताएँ'],
   refresh: ['تحديث', 'Refresh', 'रीफ़्रेश करें'],
+  refreshing: ['جارٍ التحديث…', 'Refreshing…', 'रीफ़्रेश किया जा रहा है…'],
   total: ['إجمالي المزارع', 'Total farms', 'कुल फ़ार्म'],
   accessible: ['متاحة للدخول', 'With access', 'प्रवेश उपलब्ध'],
   expiring: ['تنتهي خلال 7 أيام', 'Expiring within 7 days', '7 दिनों में समाप्त'],

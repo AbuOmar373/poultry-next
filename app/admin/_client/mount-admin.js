@@ -1,4 +1,5 @@
 import { adminReturnURL } from '../../../public/admin-routes.js';
+import { buttonProgress } from '../../_components/button-progress.js';
 import { createAdminRequest } from '../_api/request.js';
 import { sessionApi } from '../_api/session.js';
 import { createControls } from '../_components/controls.js';
@@ -261,12 +262,14 @@ export function mountAdmin(root, section = 'farms') {
     return tenantEditor.save(form, raw, { closeDialog, closeEditorRoute, reload, notice });
   }
 
-  async function run(work, form) {
+  async function run(work, form, refreshButton) {
     if (model.busy || model.redirecting) return;
     model.busy = true;
     root.setAttribute('aria-busy', 'true');
     const button = form?.querySelector('button[type=submit]');
-    if (button) button.disabled = true;
+    const saving = form?.matches('#tenant-form, #subscription-form, #admin-password, #plan-form, #smtp-form');
+    const message = refreshButton ? t('refreshing') : saving ? t('saving') : null;
+    const finish = buttonProgress(refreshButton ?? button, message, lifetime.signal);
     if (form) form.querySelector('.form-error').textContent = '';
     try {
       await work();
@@ -284,10 +287,10 @@ export function mountAdmin(root, section = 'farms') {
         root.innerHTML = `<div class="adm-empty"><p role="alert">${escape(err.message)}</p>${btn('retry', 'retry', 'refresh')}${model.admin ? btn('logout', 'logout', 'logout', 'ghost') : ''}</div>`;
       } else notice(err.message, true);
     } finally {
+      finish?.();
       if (lifetime.signal.aborted) return;
       model.busy = false;
       root.removeAttribute('aria-busy');
-      if (button && form.isConnected && !form.dataset.stale) button.disabled = false;
       if (byId('admin-language')) byId('admin-language').value = model.lang;
       if (model.admin && byId('adm-results')) {
         renewalFeed ??= watchRenewals(model, ui, renewals, {

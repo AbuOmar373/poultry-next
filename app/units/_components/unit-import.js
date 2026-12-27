@@ -186,6 +186,7 @@ export function openUnitImport({ dialog, tr, E, btn, csv, toast, save, done }) {
     saving = close.disabled = text.disabled = file.disabled = true;
     stop = false;
     submit.textContent = tr('إيقاف');
+    status.classList.add('import-saving');
     error.textContent = '';
     let i = 0;
     try {
@@ -202,6 +203,7 @@ export function openUnitImport({ dialog, tr, E, btn, csv, toast, save, done }) {
       modal.removeEventListener('cancel', block);
       saving = close.disabled = text.disabled = file.disabled = false;
       submit.textContent = tr('حفظ واعتماد');
+      status.classList.remove('import-saving');
       if (active() && i < rows.length) {
         const message = error.textContent;
         file.value = '';
