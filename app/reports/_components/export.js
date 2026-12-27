@@ -1,4 +1,5 @@
 import { moneyScale } from '../../../public/base-currency.js';
+import { exportCostCards } from './cost-card.js';
 export function createReportExport(ui) {
   const { model } = ui;
   const { selectedRows, csv, periodRows } = ui.widgets;
@@ -17,37 +18,7 @@ export function createReportExport(ui) {
       case 'inventory': return exportInventory(which);
       case 'moves': return exportMoves(which);
 
-      case 'cost':
-        return csv(
-          which,
-          [
-            tr('القطيع'),
-            tr('العلف'),
-            tr('الأدوية'),
-            tr('التعبئة'),
-            tr('مواد أخرى'),
-            tr('الأجور'),
-            tr('الخدمات'),
-            tr('الإهلاك'),
-            tr('تحميل التهيئة'),
-            tr('إجمالي التكلفة'),
-            tr('الإنتاج الصالح'),
-            tr('تكلفة البيضة'),
-            tr('تكلفة الطبق 30'),
-            tr('غير موزع'),
-          ],
-          rows.map((x) => [
-            x.flock,
-            ...['feed', 'medicine', 'packing', 'other', 'wages', 'services', 'depreciation', 'flockLoad'].map(
-              (k) => x.costs[k] / scale,
-            ),
-            x.productionCost / scale,
-            x.produced,
-            x.unitCost,
-            x.unitCost === null ? null : x.unitCost * 30,
-            x.unallocated / scale,
-          ]),
-        );
+      case 'cost': return exportCostCards(ui);
       case 'profit':
         return csv(
           which,

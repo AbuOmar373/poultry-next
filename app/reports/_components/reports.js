@@ -1,4 +1,5 @@
 import { currencyPrecision, moneyScale } from '../../../public/base-currency.js';
+import { renderCostCards } from './cost-card.js';
 export function createReports(ui) {
   const { model } = ui;
   const { tr } = ui.i18n;
@@ -42,7 +43,8 @@ export function createReports(ui) {
   function costReport() {
     const rows = selectedRows();
     return (
-      panel(
+      renderCostCards(ui) +
+      (rows.length > 1 ? panel(
         tr('تفصيل تكلفة الإنتاج'),
         tr('التكلفة الفعلية، وليست وصفة علف معيارية'),
         table(
@@ -72,12 +74,12 @@ export function createReports(ui) {
             refText(r.flock),
             N(r.produced),
             M(r.productionCost),
-            N(r.unitCost, 8),
-            r.unitCost == null ? '—' : N(r.unitCost * 30, currencyPrecision(model.state)),
+            r.unitCost == null ? tr('غير منطبقة') : N(r.unitCost, 8),
+            r.unitCost == null ? tr('غير منطبقة') : N(r.unitCost * 30, currencyPrecision(model.state)),
             M(r.unallocated),
           ]),
         ),
-      ) +
+      ) : '') +
       panel(
         tr('تكلفة القطيع قبل الإنتاج'),
         tr('التكلفة المجمعة حتى الجاهزية أو نهاية الفترة'),
@@ -113,7 +115,7 @@ export function createReports(ui) {
                 E(monthName(h.month)),
                 N(n),
                 M(c),
-                n ? N(c / n / moneyScale(model.state), 4) : '—',
+                n ? N(c / n / moneyScale(model.state), 4) : tr('غير منطبقة'),
                 M(rr.reduce((s, r) => s + r.result, 0)),
               ];
             }),

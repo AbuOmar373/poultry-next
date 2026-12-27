@@ -43,7 +43,7 @@ test('ترتبط الحركات والإعدادات بالطرف المختار
     const rows = [
       ['open_due', 'WAGES', 'OUT', { direction: 'wages', amount: 20 }],
       ['open_due', 'DUE', 'IN', { direction: 'ar', amount: 50 }],
-      ['expense', 'EXP', 'OTHER', { category: 'Transport', admin: 'yes', wages: 'no', amount: 10 }],
+      ['expense', 'EXP', 'OTHER', { costItemId: 'services', admin: 'yes', amount: 10 }],
       ['advance', 'NEXT', 'IN', { ...cash, direction: 'ar' }],
       ['deferred_contract', 'CONTRACT', 'IN', { ...contract, flow: 'income' }],
       ['subscription', 'SUB', 'OUT', { planRef: 'PLAN', serviceStart: date, cycles: 2 }],

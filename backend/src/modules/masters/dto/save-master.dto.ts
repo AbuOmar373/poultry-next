@@ -13,6 +13,15 @@ interface MasterValues {
   account: CreateAccountDto;
   item: SaveItemDto;
   itemGroup: SaveItemGroupDto;
+  costItem: {
+    name: string;
+    source: string;
+    group: string;
+    active: boolean;
+    serviceItem?: string;
+    sortOrder?: number;
+    version?: number;
+  };
   unit: SaveUnitDto;
   unitCategory: SaveUnitCategoryDto;
   unitConversion: SaveUnitConversionDto;

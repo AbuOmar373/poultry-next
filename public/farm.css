@@ -261,6 +261,15 @@ html[dir="rtl"] .barline .num { text-align:left; }
 .top-actions { justify-content:flex-end; }
 .panel-header, .page-head { flex-wrap:wrap; }
 .panel-header > div, .page-head > div, .summary-list span, .barline > span { min-width:0; overflow-wrap:anywhere; }
+.summary-list > [data-cost-item] { min-width: 0; }
+[data-cost-item] summary { cursor: pointer; flex-wrap: wrap; }
+[data-cost-item][open] summary { margin-bottom: 8px; }
+[data-cost-item][open] summary .btn { color: var(--green); background: var(--light); }
+.panel:has([data-cost-item]) > .grid2 { column-gap: 40px; }
+@media (max-width: 720px) {
+  [data-cost-item] summary .actions { width: 100%; justify-content: space-between; }
+  [data-cost-item] + [data-cost-item] { padding-top: 8px; border-top: 1px solid var(--line); }
+}
 .field input[name="username"], .field input[name="ref"] {direction:ltr;}
 .login-art h1 span {display:block;margin-top:8px;font-size:.72em;text-wrap:balance;}
 html[dir="ltr"] .nav a.active {box-shadow:inset 3px 0 0 #e2ba75;}

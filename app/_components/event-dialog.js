@@ -6,7 +6,8 @@ import { stockEvents } from '../inventory/_api/inventory.js';
 import { saleEvents } from '../sales/_api/sales.js';
 import { financeEvents } from '../accounts/_api/events.js';
 import { findUnit } from '../units/_components/units.js';
-import { isExpenseItem } from '../../public/expense-items.js';
+import { isAccrualCostItem } from '../../public/cost-items.js';
+import { liabilityLabel } from '../accounts/_components/ledger/cost-items.js';
 import { extraAccountingFields, settlementInput, suggestDueDate } from '../accounts/_components/index.js';
 import { suggestTax } from '../accounts/_components/ledger/professional-tax.js';
 import { collectDimensions, dimensionPrefix } from '../../public/accounting-dimensions.js';
@@ -43,8 +44,10 @@ export function createEvents(ui) {
   }
 
   function itemOptions(t, date) {
+    if (t === 'expense') return model.state.costItems
+      .filter(x => isAccrualCostItem(x, model.state.items, date))
+      .map(x => [x.id, x.code + ' · ' + x.name]);
     return model.state.items.filter((x) => {
-      if (t === 'expense') return isExpenseItem(x, date);
       if (x.disabled || x.hasVariants) return false;
       if (t === 'asset' || t === 'open_asset') return x.isFixedAsset;
       return x.isStockItem !== false && !x.isFixedAsset &&
@@ -53,23 +56,25 @@ export function createEvents(ui) {
     }).map((x) => [x.code, x.code + ' · ' + x.name + ' (' + x.unit + ')']);
   }
 
-  function watchExpenseDate(form) {
+  function watchExpense(form) {
     let date = form.elements.date.value;
     function update() {
-      const { date: input, expenseItem } = form.elements;
-      if (!input.value || input.value === date) return;
-      date = input.value;
-      const selected = expenseItem.value;
-      const options = document.createDocumentFragment();
-      for (const [code, label] of itemOptions('expense', date)) {
-        options.append(new Option(label, code, false, code === selected));
+      const { date: input, costItemId, liability, supplierBill } = form.elements;
+      if (input.value && input.value !== date) {
+        date = input.value;
+        const options = itemOptions('expense', date).map(([id, label]) =>
+          new Option(label, id, false, id === costItemId.value));
+        costItemId.replaceChildren(costItemId.options[0], ...options);
       }
-      expenseItem.replaceChildren(expenseItem.options[0], options);
+      const item = model.state.costItems.find(row => row.id === costItemId.value);
+      liability.value = liabilityLabel(model.state, item?.source);
+      supplierBill.closest('.field').hidden = supplierBill.disabled = item?.source !== 'service';
     }
-    const changed = ({ target }) => { if (target.name === 'date') update(); };
+    const changed = ({ target }) => { if (['date', 'costItemId'].includes(target.name)) update(); };
     form.addEventListener('input', changed);
     form.addEventListener('change', changed);
     form.addEventListener('draft-restored', update);
+    update();
   }
 
   function eventFields(t, preset = {}) {
@@ -157,7 +162,7 @@ export function createEvents(ui) {
       target,
     );
     const form = document.getElementById(formId);
-    if (t === 'expense') watchExpenseDate(form);
+    if (t === 'expense') watchExpense(form);
     if (t === 'asset' || t === 'open_asset' || t === 'asset_edit') {
       form.elements.barn.closest('.field').insertAdjacentHTML('afterend', assetAllocationFields(asset));
       if (asset) {
@@ -187,6 +192,12 @@ export function createEvents(ui) {
   }
   async function submitEvent(f, raw, save, saved) {
     const t = f.dataset.type;
+    if (t === 'expense') {
+      const item = model.state.costItems.find(row => row.id === raw.costItemId);
+      if (!isAccrualCostItem(item, model.state.items, raw.date))
+        throw Error(tr('اختر بند أجور أو خدمة نشطًا ومتاحًا للاستحقاق في تاريخ الحركة.'));
+      if (!raw.supplierBill) delete raw.supplierBill;
+    }
     f.partyPicker?.prepare(raw);
     stockUnits.prepare(f, raw);
     Object.assign(raw, collectDimensions(raw));

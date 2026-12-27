@@ -72,7 +72,7 @@ export function createWorkspace(ui) {
     const editingAsset = dialog?.querySelector('#event-form[data-type="asset_edit"]');
     const restoreUnits = stockUnits.capture(dialog?.querySelector('#event-form'));
     const lineEditor = dialog?.querySelector('form[id^="acc-lines-"], #acc-feed-allocate, #acc-feed-statement');
-    const professional = dialog?.querySelector('form[id^="acc-p"][data-version]');
+    const professional = dialog?.querySelector('form:is([id^="acc-p"], #acc-costitem)[data-version]');
     const restoreLines = lineEditor && extensionFor(lineEditor.id)?.capture?.(lineEditor);
     const previousPlan = dialog?.querySelector('#renewal-form input[name=plan]:checked');
     const active = document.activeElement;
@@ -143,7 +143,8 @@ export function createWorkspace(ui) {
           restoreParties.push(() => next.form.partyPicker.restore(party, field.value));
         } else if (formId === 'input-text-form' ||
             (formId === 'item-form' && next.form.dataset.original && ['name','unit'].includes(field.name)) ||
-            (field.name === 'name' && (formId === 'settings-form' || next.form.dataset.type === 'asset_edit'))) {
+            (field.name === 'name' && (formId === 'settings-form' || formId === 'acc-costitem' && next.form.dataset.original ||
+              next.form.dataset.type === 'asset_edit'))) {
           // The loaded value belongs to a different language. Keep drafts only
           // for the lifetime of this editor, including when a session switches remotely.
           const drafts = field.languageDrafts ?? new Map();
@@ -155,7 +156,7 @@ export function createWorkspace(ui) {
           next.checked = field.checked;
         } else if (field.tagName === 'SELECT') {
           // The restored date can make a previously expired service selectable again.
-          if (field.name === 'expenseItem') next.form.dispatchEvent(new Event('draft-restored'));
+          if (field.name === 'costItemId') next.form.dispatchEvent(new Event('draft-restored'));
           next.value = field.value;
         } else if (field.value !== field.defaultValue || field.validity.badInput || field.name === 'ref') {
           field.setCustomValidity('');
@@ -193,11 +194,13 @@ export function createWorkspace(ui) {
           form.querySelector('.form-error').textContent = tr('تغيّرت بيانات الأصل. انسخ مسودتك ثم أعد فتح الأصل لمراجعة التعديل.');
         }
         ui.allocation.updateAssetForm(form);
+        if (form?.dataset.type === 'expense') form.dispatchEvent(new Event('draft-restored'));
         const first = root.querySelector('dialog[open] form[id^="acc-"] [name]');
         if (first) accountingInput(first, ui.accounts.accountingContext());
         if (first?.form.id.startsWith('acc-collections-')) first.form.dispatchEvent(new Event('draft-restored'));
         if (first?.form.id.startsWith('acc-pbudget-')) first.form.dispatchEvent(new Event('draft-restored'));
         if (first?.form.id === 'acc-feed-auto') first.form.dispatchEvent(new Event('draft-restored'));
+        if (first?.form.id === 'acc-costitem') first.form.dispatchEvent(new Event('draft-restored'));
         const restored = professional && document.getElementById(professional.id);
         if (restored && (professional.dataset.stale ||
             ['version','versions','months','templates','centers'].some(key => professional.dataset[key] !== restored.dataset[key]))) {

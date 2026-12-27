@@ -3,21 +3,18 @@ import { itemBrowserTest } from './fixtures/item-browser.mjs';
 
 itemBrowserTest('يبقى مؤشر الحفظ في نموذج الشراء والجرد والبيع واستحقاق المصروف حتى استجابة الخادم',
   'transaction-progress', async ({ page, origin, post }) => {
-    await post('master', { kind: 'item', value: {
-      code: 'SERVICE', name: 'صيانة', group: 'other', unit: 'قطعة', isStockItem: false,
-    } });
     for (const [section, type, values] of [
       ['inventory', 'purchase', { item: 'F01', qty: '10', price: '5', party: 'المورد' }],
       ['inventory', 'adjust', { item: 'F01', qty: '9', note: 'جرد المخزون' }],
       ['sales', 'sale', { item: 'F01', qty: '2', price: '7', party: 'العميل' }],
-      ['accounts', 'expense', { expenseItem: 'SERVICE', party: 'المورد', admin: 'yes', amount: '10' }],
+      ['accounts', 'expense', { costItemId: 'maintenance', party: 'المورد', admin: 'yes', amount: '10' }],
     ]) {
       await page.goto(origin + '/' + section, { waitUntil: 'domcontentloaded' });
       await page.locator('.workspace [data-action=event][data-value=' + type + ']').click();
       const form = page.locator('#event-form[data-type=' + type + ']');
       for (const [key, value] of Object.entries(values)) {
         const field = form.locator('[name=' + key + ']');
-        if (['item', 'expenseItem', 'admin'].includes(key)) await field.selectOption(value);
+        if (['item', 'costItemId', 'admin'].includes(key)) await field.selectOption(value);
         else await field.fill(value);
       }
       const gate = Promise.withResolvers();

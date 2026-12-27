@@ -17,6 +17,7 @@ export function accountingMenu(tr) {
       'sales-invoices': tr('فواتير المبيعات'),
       'purchase-invoices': tr('فواتير المشتريات'),
       expenses: tr('المصروفات المستحقة'),
+      'cost-items': tr('بنود التكلفة'),
       payments: tr('سندات القبض والصرف'),
       'tax-register': tr('سجل ضريبة القيمة المضافة'),
     }],

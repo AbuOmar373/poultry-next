@@ -510,7 +510,7 @@ function partyReport(ctx) {
     ...report, title: expenses ? tr('المصروفات المستحقة') : ar ? tr('فواتير المبيعات') : tr('فواتير المشتريات'),
     subtitle: period === 'year' ? title + ' · ' +
       tr('يُحسب الصافي قبل الضريبة، وتُدرج المرتجعات والإشعارات بتاريخ تسجيلها.') : title,
-    actions: newInvoice + (expenses ? '' : btn(tr('فاتورة متعددة البنود'), ar ? 'acc-lines-sale' : 'acc-lines-purchase') +
+    actions: newInvoice + (expenses ? link('cost-items', tr('بنود التكلفة'), {}, 'btn') : btn(tr('فاتورة متعددة البنود'), ar ? 'acc-lines-sale' : 'acc-lines-purchase') +
       link('invoice-notes', tr('الإشعارات الدائنة والمدينة'), { side }, 'btn')) +
       link(agingPage(side), tr('الفواتير المفتوحة'), party && !party.startsWith('free-') ? { party } : {}, 'btn'),
     columns: [invoice, partyColumn, [expenses ? tr('البند') : tr('العملية'), 'description'], date, due,

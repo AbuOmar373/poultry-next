@@ -154,6 +154,8 @@ export function recordSearch(data, control) {
       if (row) return { name: row.party, ref: row.ref };
     });
   if (form?.id !== 'event-form') return;
+  if (name === 'costItemId') return record(['code', 'name'], value =>
+    identity(data.costItems.find(row => row.id === value)));
   if (name === 'asset') return record(['code', 'name', 'location'], (value) => {
     const asset = byCode(data.assets, value);
     if (!asset) return;

@@ -4,7 +4,7 @@ import { invoiceAmount } from './index.js';
 export function createFinanceForm(ui) {
   const { model } = ui;
   const { tr } = ui.i18n;
-  const { flag, sf } = ui.fields;
+  const { flag, sf, tf } = ui.fields;
   const { F } = ui.format;
 
   function financeFields(t, { choose, fl, amount, party, flockOpts, itemOpts }) {
@@ -20,12 +20,14 @@ export function createFinanceForm(ui) {
         break;
       case 'expense':
         specific = [
-          sf('expenseItem', tr('بند المصروف'), itemOpts, '', true,
-            tr('تظهر الخدمات المسموح بشرائها والسارية في تاريخ الحركة فقط.')),
+          sf('costItemId', tr('بند المصروف'), itemOpts, '', true,
+            tr('تظهر بنود الأجور والخدمات المتاحة للاستحقاق في تاريخ الحركة.')),
+          { ...tf('liability', tr('تصنيف الالتزام'), '', false), disabled: true },
           party(),
+          { ...tf('supplierBill', tr('رقم فاتورة المورد'), '', false,
+            tr('لا تسجّل الخدمة مجددًا إذا أُثبتت بفاتورة شراء.')), maxLength: 80 },
           fl(flockOpts, false),
           flag('admin', tr('هل المصروف إداري / توزيع؟')),
-          flag('wages', tr('هل المبلغ أجور مستحقة؟')),
           amount(),
         ];
         help = tr('حدد القطيع للتكاليف المباشرة. للإدارة المشتركة اختر نعم واترك القطيع فارغًا.');

@@ -53,13 +53,12 @@ export class CreditNoteDto extends InvoiceNoteDto {}
 export class DebitNoteDto extends InvoiceNoteDto {}
 
 export class ExpenseDto extends EventDto {
-  expenseItem?: string;
-  category?: string;
+  costItemId!: string;
+  supplierBill?: string;
   party?: string;
   partyRef?: string;
   amount!: string | number;
   admin?: 'yes' | 'no';
-  wages?: 'yes' | 'no';
   flock?: string;
   declare dueDate?: string;
 }

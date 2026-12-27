@@ -10,8 +10,8 @@ export function linkedMasterKind(control) {
   if (form === 'linked-asset-form' && control.name === 'barn') return 'barn';
   if ((form === 'acc-lines-sale' || form === 'acc-lines-purchase') && /^item_[1-9]\d*$/.test(control.name)) return 'item';
   if ((form === 'acc-ptax-item-tax' || form === 'acc-ptax-tax-rule') && control.name === 'item') return 'item';
+  if (form === 'acc-costitem' && control.name === 'serviceItem') return 'item';
   if (form !== 'event-form') return;
-  if (control.name === 'expenseItem' && control.form.dataset?.type === 'expense') return 'item';
   if (control.name === 'assetItem' && ['asset', 'open_asset'].includes(control.form.dataset?.type)) return 'item';
   if (control.name === 'item' || control.name === 'barn') return control.name;
   if (control.name === 'location' || control.name === 'to') return 'location';
@@ -62,7 +62,7 @@ export function createLinkedMasters({ tr, E, dialog, formHTML, tf, itemDesk, far
     const targetKind = kind === 'item' && record.hasVariants ? 'template' : kind;
     form.closest('dialog').close();
     if (linkedMasterKind(control) !== targetKind) return;
-    if (control.name === 'expenseItem' && !isExpenseItem(record, control.form.elements.date.value)) return;
+    if (control.name === 'serviceItem' && !isExpenseItem(record, data.start)) return;
     for (const field of control.form?.querySelectorAll('select') ?? [control]) {
       if (linkedMasterKind(field) === targetKind)
         field.add(new Option(label(targetKind, field, record), record.code));

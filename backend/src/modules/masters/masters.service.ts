@@ -27,7 +27,7 @@ export class MastersService {
     private readonly unitConversions: UnitConversionsService,
   ) {}
 
-  save(ctx: FarmContext, body: SaveMasterDto) {
+  async save(ctx: FarmContext, body: SaveMasterDto) {
     requireRole(finance(ctx.u));
     const { kind, value, originalCode } = body as MasterCommand;
     if (!value || typeof value !== 'object' || Array.isArray(value)) fail('تعريف غير صالح');
@@ -42,6 +42,11 @@ export class MastersService {
         return this.items.save(ctx, { ...value, originalCode });
       case 'itemGroup':
         return this.itemGroups.save(ctx, { ...value, originalCode });
+      case 'costItem': {
+        const record = await ctx.store.saveMaster(ctx.mode, kind, value, ctx.u.username, ctx.lang, originalCode);
+        if (!record) return ctx.error('تغيّر بند التكلفة. أعد فتحه قبل الحفظ.', 409);
+        return ctx.json(record, originalCode === undefined ? 201 : 200);
+      }
       case 'unit':
         return this.units.save(ctx, { ...value, originalCode });
       case 'unitCategory':

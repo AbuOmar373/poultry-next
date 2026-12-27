@@ -28,7 +28,7 @@ export function accountingURL(view, filters = {}, professional = false) {
   return '/accounts' + (view ? '/' + view : '') + (params.size ? '?' + params : '');
 }
 
-const dailyViews = new Set(['sales-invoices','purchase-invoices','payments','expenses','receivables','payables',
+const dailyViews = new Set(['sales-invoices','purchase-invoices','payments','expenses','cost-items','receivables','payables',
   'profit-and-loss','bank-transactions']);
 
 export function accountingSearch(tr,professional=false) {
@@ -146,6 +146,7 @@ function overview(ctx) {
       ${link('receivables', tr('الذمم المدينة وأعمار الديون'))}
       ${link('payables', tr('الذمم الدائنة وأعمار الديون'))}
       ${link('expenses',tr('المصروفات المستحقة'))}
+      ${link('cost-items',tr('بنود التكلفة'))}
       <div class="actions">${eventBtn('receive', tr('قبض'), 'small') + eventBtn('pay', tr('سداد'), 'small') +
         eventBtn('capital', tr('تمويل المالك'), 'small') + eventBtn('draw', tr('مسحوبات'), 'small')}</div>
     </div>` +

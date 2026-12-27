@@ -363,7 +363,7 @@ export function createItemDesk({
   function quick(target, query = '', template = false, control) {
     const linked = !!target;
     const fixedAsset = control?.name === 'assetItem';
-    const expense = control?.name === 'expenseItem';
+    const expense = control?.name === 'serviceItem';
     const allowService = control?.form?.id.startsWith('acc-ptax-');
     dialog(
       template ? tr('قالب صنف جديد') : fixedAsset ? tr('صنف أصل ثابت جديد') :

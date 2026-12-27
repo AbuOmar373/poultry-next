@@ -292,6 +292,7 @@
 }
 .acc-options[open] { padding-bottom: 14px; }
 .acc-options summary:focus-visible { outline: 2px solid var(--green); }
+#acc-costitem .field[hidden] { display: none; }
 .accounting .acc-professional-link { background: var(--light); border-color: var(--green); }
 .acc-professional .acc-crumbs { margin-block-end: 12px; }
 .acc-daily .acc-shortcuts { flex-wrap: wrap; }

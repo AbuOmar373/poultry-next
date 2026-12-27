@@ -15,7 +15,7 @@ export function createRecordDialogs(ui) {
   const editTextButton = (kind, key) => btn(tr('تعديل النص'), 'edit-text', JSON.stringify([kind, key]), 'small');
   function eventTextFields(event) {
     const fields = ['name', 'party'];
-    if (event.type === 'expense') fields.push('category');
+    if (event.type === 'expense' && !event.costItemId) fields.push('category');
     fields.push('note');
     return fields.filter((field) => event[field]);
   }
@@ -77,6 +77,10 @@ export function createRecordDialogs(ui) {
   }
   function detailValue(event, key, value) {
     if (key === 'type') return model.TYPE[value];
+    if (key === 'costItemId') {
+      const item = model.state.costItems.find(row => row.id === value);
+      return item ? item.code + (item.active ? '' : ' · ' + tr('معطل')) : value;
+    }
     if (key === 'item') return itemName(value) + ' · ' + value;
     if (key === 'stockQty') return value + ' ' + stockUnits.stockLabel(event.item);
     if (key === 'formula') return formulaText(value);
@@ -166,6 +170,8 @@ export function createRecordDialogs(ui) {
       waste: tr('التالف'),
       dead: tr('النفوق'),
       expenseItem: tr('رمز الصنف'),
+      costItemId: tr('رمز بند التكلفة'),
+      supplierBill: tr('رقم فاتورة المورد'),
       assetItem: tr('صنف الأصل الثابت'),
       category: e.type === 'expense' ? tr('بند المصروف') : tr('الفئة'),
       allocationScope: tr('التخصيص'),

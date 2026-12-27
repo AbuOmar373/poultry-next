@@ -108,12 +108,15 @@ test('نصوص المدخلات حسب لغة الموقع', async (t) => {
     qty: '5',
     price: '8',
   };
+  const security = await request('master', 'ar', {
+    kind: 'costItem', value: { name: 'الحراسة', group: 'services', source: 'service', active: true },
+  }, { status: 201 });
   const expense = {
     type: 'expense',
     ref: 'EXP',
     date: start,
     party: 'الحارس',
-    category: 'الحراسة',
+    costItemId: security.id,
     admin: 'yes',
     amount: '20',
   };
