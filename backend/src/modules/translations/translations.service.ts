@@ -31,6 +31,8 @@ export class TranslationsService {
     if (!account) return error('يرجى تسجيل الدخول', 401);
     if (wrongFarm(account)) return mismatch();
     const isActive = async () => {
+      // Keep the Request alive for the stream. Node forwards aborts through a weak reference.
+      if (req.signal.aborted) return false;
       const current = await session();
       return current?.tenant === account.tenant && current.username === account.username && current.role === account.role;
     };

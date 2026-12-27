@@ -22,7 +22,14 @@ itemBrowserTest('الشجرة المحاسبية تجمع الأرصدة وتف�
       await tools.waitFor();
     };
     const layout = async () => {
-      assert.equal(await tree.evaluate(el => getComputedStyle(el).direction), 'rtl');
+      // A refresh can replace the chart between locator resolution and evaluation.
+      // Read the live node and its style in the same browser task.
+      const direction = await page.waitForFunction(() => {
+        const chart = document.querySelector('.acc-coa');
+        return chart && getComputedStyle(chart).direction;
+      });
+      assert.equal(await direction.jsonValue(), 'rtl');
+      await direction.dispose();
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       assert.doesNotMatch(await tree.innerText(), /NaN|undefined|Infinity/);
     };
