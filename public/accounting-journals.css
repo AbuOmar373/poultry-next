@@ -1,0 +1,108 @@
+.dialog:has(#acc-journal[data-journal-entry]) { width: min(980px, calc(100vw - 24px)); }
+#acc-journal[data-journal-entry] { min-width: 0; }
+#acc-journal[data-journal-entry] .form-grid { grid-template-columns: repeat(3,minmax(0,1fr)); }
+#acc-journal .je-bank .form-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+#acc-journal[data-journal-entry] :is(.choice-entry,.field,.acc-line,.acc-options) { min-width: 0; }
+#acc-journal[data-journal-entry] :is(select,input) { min-width: 0; max-width: 100%; }
+#acc-journal[data-journal-entry] .acc-line {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+  gap: 9px 12px;
+}
+#acc-journal .je-title, #acc-journal .je-info, #acc-journal .je-footer, #acc-journal .je-tools {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+}
+#acc-journal .je-title, #acc-journal .je-info { justify-content: space-between; }
+#acc-journal .je-title h3 {
+  color: var(--green);
+  font-size: 1.06rem;
+  margin: 6px 0 0;
+}
+#acc-journal .je-info, #acc-journal .je-line-info { grid-column: 1 / -1; }
+#acc-journal .je-info:has(span:empty + span:empty) { display: none; }
+#acc-journal .je-info { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+#acc-journal .je-tools { gap: 0; padding-block: 2px; }
+#acc-journal .je-tools .btn { min-height: 38px; }
+#acc-journal .je-line-info { margin-block: 0; padding-inline: 0; background: transparent; }
+#acc-journal .je-line-info summary { padding-block: 3px; font-size: .9rem; }
+#acc-journal .je-line-info[open] summary { margin-block-end: 10px; }
+#acc-journal .je-footer { justify-content: space-between; }
+#acc-journal[data-journal-entry] .acc-line-totals { flex-wrap: wrap; display: flex; gap: 8px 20px; overflow-wrap: anywhere; }
+#acc-journal[data-journal-entry] .acc-line-totals strong { margin-inline-start: auto; }
+#acc-journal[data-journal-entry] [data-je-hint] { margin-block: 7px 13px; }
+#acc-journal[data-journal-entry] .form-foot {
+  position: sticky;
+  bottom: 0;
+  background: var(--panel);
+  z-index: 2;
+  padding-block: 10px;
+  flex-wrap: wrap;
+}
+@media (max-width: 760px) {
+  #acc-journal[data-journal-entry] .form-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  #acc-journal[data-journal-entry] .acc-line { grid-template-columns: repeat(2,minmax(0,1fr)) auto; }
+  #acc-journal[data-journal-entry] .acc-line > .field:first-child { grid-column: 1 / -1; }
+}
+@media (max-width: 520px) {
+  #acc-journal[data-journal-entry] .form-grid { grid-template-columns: minmax(0,1fr); }
+  #acc-journal[data-journal-entry] .acc-line { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  #acc-journal .je-tools { grid-column: 1 / -1; justify-content: end; padding: 0; }
+  #acc-journal .je-tools .btn { min-width: 44px; }
+  #acc-journal[data-journal-entry] .form-foot { position: static; }
+  #acc-journal[data-journal-entry] .acc-line-totals strong { margin-inline-start: 0; }
+}
+
+.je-desk .si-status[data-status=voucher] { background: #e6f1fd; color: #215985; }
+.je-desk .si-status:is([data-status=reversal],[data-status=reversed]) { background: #fff0db; color: #954607; }
+.je-desk .si-wrap td:is([data-col=company],[data-col=books],[data-col=centers]) {
+  white-space: normal; overflow-wrap: anywhere; min-width: 115px; max-width: 230px;
+}
+.je-document :is(h2,h3,dd,td) { overflow-wrap: anywhere; }
+.je-document td:not(.num) { white-space: normal; }
+@media print {
+  .je-document tr { break-inside: avoid; }
+  #app .je-desk .si-status { display: inline !important; }
+}
+
+#acc-journal .je-write-off {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  margin-block: 10px;
+  padding: 12px;
+  min-width: 0;
+}
+#acc-journal .je-write-off fieldset { min-width: 0; border: 0; margin: 0; padding: 0; }
+#acc-journal .je-write-off p { margin-block: 6px 12px; }
+#acc-journal [data-je-options]:not(:empty) { margin-block-start: 12px; }
+#acc-journal .je-bills { max-height: 300px; overflow: auto; margin-block-end: 12px; }
+#acc-journal .je-bills input { width: 18px; height: 18px; accent-color: var(--green); }
+#acc-journal .je-write-off output { font-weight: 700; color: var(--green); }
+#acc-journal :is(.je-periodic,.je-disposal) {
+  min-width: 0;
+  padding: 12px;
+  margin: 12px 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+#acc-journal :is(.je-periodic,.je-disposal) legend { color: var(--green); font-weight: 700; padding-inline: 6px; }
+#acc-journal [data-je-stock] { overflow: auto; margin-block-start: 10px; }
+#acc-journal:is(.je-periodic-active,.je-disposal-active) :is(.je-tools,.acc-lines + .je-footer,[data-je-hint]),
+#acc-journal.je-disposal-active.je-disposal-pending :is(.je-title,.acc-lines,.acc-line-totals,.je-preview),
+#acc-journal.je-periodic-active:not([data-periodic=yes]) :is(.je-title,.acc-lines,.acc-line-totals,.je-preview) {
+  display: none;
+}
+#acc-journal:is([data-write-off-side=ar],[data-write-off-side=ap]) :is(.je-tools,.acc-lines + .je-footer,[data-je-hint]) {
+  display: none;
+}
+
+.je-company, .je-connection {
+  border-inline-start: 3px solid var(--green);
+  background: var(--panel);
+  border-radius: 8px;
+  padding: 10px 14px;
+  margin-block: 10px;
+  overflow-wrap: anywhere;
+}
+.je-company .caption { margin-block: 8px 0; }

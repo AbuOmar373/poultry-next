@@ -86,7 +86,7 @@ export function dashboardData(ctx) {
     const key = entry.date.slice(0,7);
     const row = byMonth.get(key);
     if (!row) continue;
-    const accounts = planned.get(key);
+    const accounts = entry.periodClosing === true ? undefined : planned.get(key);
     for (const line of entry.lines) {
       if (accounts?.has(line.account)) row.actual += line.debit-line.credit;
       if (line.account===bankAccount && entry.date<=cutoff) day(entry.date).bank += line.debit-line.credit;

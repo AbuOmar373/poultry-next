@@ -26,7 +26,18 @@ for (const file of await readdir(appDir, { withFileTypes: true, recursive: true 
   if (relative.startsWith('api/') || !browserModule.test(relative)) continue;
   routes.set('/app/' + relative, [absolute, javascript]);
 }
-for (const name of ['farm', 'admin', 'accounting', 'accounting-lines', 'choice-search', 'item-units']) {
+// Preview serves native modules without Next's bundler. Expose only the
+// browser builds used by the statement importer and its PDF worker.
+const statementAssets = new Map([
+  ['exceljs/dist/exceljs.bare.min.js', '/vendor/bank-excel.js'],
+  ['pdfjs-dist/build/pdf.mjs', '/vendor/bank-pdf.mjs'],
+  ['pdfjs-dist/build/pdf.worker.min.mjs', '/vendor/bank-pdf-worker.mjs'],
+]);
+for (const [module, url] of statementAssets) routes.set(url, [new URL(import.meta.resolve(module)), javascript]);
+const farmStyles = ['item-units', 'accounting', 'accounting-lines', 'accounting-ledger',
+  'accounting-bank-feed', 'accounting-bank-editor', 'accounting-bank-directory', 'accounting-reconciliation', 'accounting-bank-entry-expanded',
+  'accounting-bank-import', 'accounting-bank-rules'];
+for (const name of ['farm', 'admin', 'choice-search', ...farmStyles]) {
   routes.set('/' + name + '.css', [path.join(publicDir, name + '.css'), 'text/css; charset=utf-8']);
 }
 for (const name of ['main', 'reports', 'forms', 'units', 'accounting']) {
@@ -39,7 +50,7 @@ function html(req, admin) {
   const { lang, dir, title, description, loading, noscript } = shell(language);
   const extra = admin
     ? '<meta name="robots" content="noindex,nofollow"><link rel="stylesheet" href="/admin.css">'
-    : '<link rel="stylesheet" href="/item-units.css"><link rel="stylesheet" href="/accounting.css"><link rel="stylesheet" href="/accounting-lines.css">';
+    : farmStyles.map(name => `<link rel="stylesheet" href="/${name}.css">`).join('');
   const startup = `<div class="startup" role="status" aria-label="${loading}">${startupMark}</div>`;
   return `<!doctype html><html lang="${lang}" dir="${dir}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><meta name="description" content="${description}"><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/farm.css">${extra}<link rel="stylesheet" href="/choice-search.css"></head><body><div id="${admin ? 'admin-app' : 'app'}">${startup}</div><noscript>${noscript}</noscript><script src="/${admin ? 'admin' : 'farm'}.js" type="module"></script></body></html>`;
 }
@@ -61,7 +72,13 @@ export async function servePreview(req, res) {
   const route = routes.get(pathname);
   if (route) {
     res.writeHead(200, { 'Content-Type': route[1], 'Cache-Control': 'no-cache' });
-    res.end(await readFile(route[0]));
+    let body = await readFile(route[0]);
+    if (pathname === '/app/accounts/_components/banking/statement-files.js') {
+      body = body.toString();
+      for (const [module, url] of statementAssets) body = body.replace(module, url);
+    }
+    if (pathname === '/vendor/bank-excel.js') body = body.toString() + '\nexport default globalThis.ExcelJS;\n';
+    res.end(body);
     return;
   }
   res.writeHead(404);

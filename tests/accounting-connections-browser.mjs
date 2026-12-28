@@ -89,7 +89,9 @@ test('الفوترة والإشعارات والجدولة البنكية وال
       const toggle = page.locator('.acc-nav-toggle > summary');
       if (width===390) await toggle.click();
       assert.equal(await pro.locator('[aria-current=page]').innerText(),'الصفحة الرئيسية');
-      assert.equal(await pro.locator('a[data-action=acc-link]').count(),41);
+      assert.equal(await pro.locator('a[data-action=acc-link]').count(),43);
+      for (const statement of ['customers','suppliers'])
+        assert.equal(await pro.locator('a[href^="/accounts/'+statement+'"]').count(),1);
       assert.equal(await pro.locator('a:last-child.acc-nav-back').innerText(),'العودة للنظام العادي');
       assert.deepEqual(await pro.locator('.acc-nav-group summary').allTextContents(),
         ['تقارير','الخدمات المصرفية','الضرائب','الميزانية','الإعدادات']);
@@ -121,23 +123,26 @@ test('الفوترة والإشعارات والجدولة البنكية وال
       await page.locator('.acc-professional-link').click();
       await page.locator('.acc-professional').waitFor();
       // Each destination must render its own view and remain selected in the professional menu.
-      const destinations = await page.evaluate(() => {
-        const selector = '.sidebar .professional-nav a[data-action=acc-link]';
-        return Array.from(document.querySelectorAll(selector), (item,index) => {
-          document.querySelectorAll(selector)[index].click();
+      const links = page.locator('.sidebar .professional-nav a[data-action=acc-link]');
+      const destinations = await links.evaluateAll(items => items.map(item => ({
+        label:item.textContent, href:item.href,
+      })));
+      assert.equal(new Set(destinations.map(row=>row.href)).size,43);
+      for (const [index, {label,href}] of destinations.entries()) {
+        await links.nth(index).evaluate(link => link.click());
+        // Bank reconciliation loads earlier transactions before updating the URL.
+        await page.waitForURL(href);
+        const row = await page.evaluate(() => {
           const active = document.querySelectorAll('.sidebar .professional-nav [aria-current=page]');
           return {
-            label:item.textContent, href:location.href, active:active.length===1 && active[0].textContent,
+            active:active.length===1 && active[0].textContent,
             rendered:!!document.querySelector('.accounting .panel') && !/NaN|undefined|Infinity/.test(document.querySelector('.accounting').innerText),
             overflow:document.documentElement.scrollWidth>innerWidth,
           };
         });
-      });
-      assert.equal(new Set(destinations.map(row=>row.href)).size,41);
-      for (const row of destinations) {
-        assert.equal(row.active,row.label);
-        assert(row.rendered && !row.overflow,row.label+' '+width);
-        assert(row.href.endsWith(period.slice(1)),row.href);
+        assert.equal(row.active,label);
+        assert(row.rendered && !row.overflow,label+' '+width);
+        assert(href.endsWith(period.slice(1)),href);
       }
     }
     await page.goto(origin+'/accounts/bank-feed?mode=demo',{waitUntil:'domcontentloaded'});

@@ -33,6 +33,7 @@ function rowTools(ctx,node) {
   const {code,isGroup,root,wallet} = row;
   const parts = [];
   if (wallet) return link('currency-ledger',tr('دفتر العملات'),{fxAccount:wallet.ref},'btn small')+
+    link('general-ledger',tr('دفتر الأستاذ العام'),{account:'FX1',fxAccount:wallet.ref,from:budgetYear(state,month).from},'btn small')+
     btn(tr('عرض التفاصيل'),'detail',wallet.ref,'small')+btn(tr('سعر الصرف'),'acc-fx-rate',wallet.currency,'small');
   if (isGroup && !disabled) parts.push(btn(tr('إضافة حساب فرعي'),'acc-account',root ? code : 'parent:'+code,'small primary','plus'));
   if (code==='FX1') parts.push(btn(tr('فتح حساب عملة أجنبية'),'acc-fx-account','','small','plus'));

@@ -5,7 +5,7 @@ export const cashMovementKey = (account, ref, lineNo) =>
 
 export function bankMovements(state) {
   const accounts = new Set(state.chartOfAccounts.filter(a => a.cash).map(a => a.code));
-  const openings = new Set((state.events ?? state.records ?? []).filter(e => e.type === 'open_cash').map(e => e.ref));
+  const openings = new Set((state.events ?? state.records ?? []).filter(e => e.type === 'open_cash' || e.opening).map(e => e.ref));
   const matches = new Map();
   for (const c of state.clearances ?? []) {
     const key = cashMovementKey(c.cashAccount,c.transactionRef,c.lineNo);
@@ -24,11 +24,62 @@ export function bankMovements(state) {
     }));
 }
 
+// Payment headers may own multiple settlement legs. Keep their common
+// reference but match against the individual ledger movement identities.
+export function bankVoucherIndex(state) {
+  const events=new Map((state.events || []).map(e=>[e.ref,e]));
+  const invoices=new Map((state.invoices || []).map(i=>[i.ref,i]));
+  const cheques=new Map((state.banking?.cheques || []).map(c=>[c.paymentRef,c]));
+  const headers=new Map();
+  for (const p of state.paymentEntries || []) for (const ref of p.refs || [p.ref]) headers.set(ref,p);
+  for (const j of state.journalEntries || []) headers.set(j.ref,j);
+  const vouchers=new Map();
+  function add(ref) {
+    if (vouchers.has(ref)) return;
+    const e=events.get(ref) || {}, header=headers.get(ref) || e;
+    const cheque=cheques.get(ref);
+    const invoice=invoices.get(e.invoice || header.partyRef || ref);
+    const kind=header.type==='transfer' || header.transfer?'transfer':
+      header.type==='journal' || header.voucherType?'journal':
+      ['pay','receive','advance','refund_advance'].includes(header.type)?'payment':'other';
+    const side=invoice?.side || e.direction || (header.type==='pay'?'ap':header.type==='receive'?'ar':'');
+    const partyType=invoice?.account==='212' || e.employee?'employee':
+      side==='ar'?'customer':side==='ap'?'supplier':'';
+    vouchers.set(ref,{kind,header:header.ref || ref,partyType,
+      party:header.party || invoice?.party || e.party || cheque?.payee || '',
+      number:cheque?.chequeNo || header.referenceNo,date:cheque?.chequeDate || header.referenceDate,
+      referenceNo:header.referenceNo});
+  }
+  for (const j of state.journal || []) add(j.ref);
+  for (const m of state.fx?.movements || []) if (m.units) add(m.ref);
+  return vouchers;
+}
+
+const canonicalParty=name=>name.trim().normalize('NFKC').toUpperCase().replace(/\s+/g,' ');
+function matchingIndex(state,options,filters) {
+  const vouchers=bankVoucherIndex(state);
+  const invoices=new Map((state.invoices || []).map(i=>[i.ref,i]));
+  const find=candidateIndex(state,{...options,filters,vouchers});
+  const candidates=row=>{
+    const options=find(row);
+    if (!row.party) return options;
+    const name=canonicalParty(invoices.get(row.partyRef)?.party || row.party);
+    return options.filter(m=>{
+      const doc=vouchers.get(m.ref);
+      return doc?.party && canonicalParty(doc.party)===name &&
+        (!doc.partyType || !row.partyType || doc.partyType===row.partyType);
+    });
+  };
+  return {candidates,references:referenceIndex(state,options.cash,vouchers)};
+}
+
 // One-click and legacy automatic matching use exact amounts. Distribution
 // (reviewed or explicitly enabled) consumes the current residual instead.
-function candidateIndex(state, {mode, cash, fx}) {
+function candidateIndex(state, {mode, cash, fx, filters, vouchers}) {
   const accounts = new Map((state.fx?.accounts ?? []).map(a => [a.ref,a]));
   const cheques = new Map((state.banking?.cheques ?? []).map(c=>[c.paymentRef,c]));
+  const byReference=filters?.referenceFrom || filters?.referenceTo;
+  if (byReference && !vouchers) vouchers=bankVoucherIndex(state);
   const index = new Map();
   const key = (account, amount, wallet, remaining) => {
     const value = mode === 'distribution' ? Math.sign(amount) :
@@ -37,6 +88,10 @@ function candidateIndex(state, {mode, cash, fx}) {
   };
   function add(account, amount, wallet, leg, allocatedAmount=0) {
     if (!amount || !Number.isSafeInteger(amount) || (mode === 'exact' && allocatedAmount)) return;
+    if (byReference) {
+      const day=vouchers.get(leg.ref)?.date;
+      if (!day || day<filters.referenceFrom || day>filters.referenceTo) return;
+    }
     const remainingAmount = Math.abs(amount) - allocatedAmount;
     if (remainingAmount <= 0) return;
     const id = key(account,amount,wallet,remainingAmount);
@@ -80,14 +135,14 @@ function candidateIndex(state, {mode, cash, fx}) {
 
 export const cashIndex = state => candidateIndex(state,{mode:'exact',cash:true});
 export const walletIndex = state => candidateIndex(state,{mode:'exact',fx:true});
-export const bankCandidateIndex = state => candidateIndex(state,{mode:'distribution',cash:true,fx:true});
+export const bankCandidateIndex = (state,filters) => candidateIndex(state,{mode:'distribution',cash:true,fx:true,filters});
 export const bankCandidates = (state,row) => bankCandidateIndex(state)(row);
 
 export function fxCandidates(state,row) {
   return walletIndex(state)(row);
 }
 
-function referenceIndex(state,cash) {
+function referenceIndex(state,cash,vouchers) {
   // A reference to a known but ineligible movement (already cleared,
   // another amount, or another wallet) must not trigger a date-only match.
   const identifiers = new Map();
@@ -102,7 +157,18 @@ function referenceIndex(state,cash) {
   if (cash) for (const j of state.journal ?? []) index(j.ref,j.ref);
   for (const m of state.fx?.movements ?? []) if (m.units) index(m.ref,m.ref);
   for (const c of state.banking?.cheques ?? []) if (cash || c.fxAccount) index(c.chequeNo,c.paymentRef);
+  for (const [ref,voucher] of vouchers) index(voucher.referenceNo,ref);
+  // A payment covering multiple invoices owns all those ledger references.
+  // A number reused by two independent documents must stay ambiguous.
+  const uniqueDocument=refs=>refs.size===1 || refs.size>1 &&
+    new Set([...refs].map(ref=>vouchers.get(ref)?.header || ref)).size===1;
   return row => {
+    // A reviewed reference overrides free text. If it cannot be resolved,
+    // never silently downgrade it to an amount- or date-only match.
+    if (row.reference) {
+      const known=identifiers.get(row.reference.toUpperCase()) || new Set();
+      return {known,ambiguous:!uniqueDocument(known)};
+    }
     const text = (row.description || '').toUpperCase();
     const known = new Set();
     const spans = [];
@@ -116,7 +182,7 @@ function referenceIndex(state,cash) {
       const numberFragment = /^\p{N}+$/u.test(key) &&
         (/[•*]$/u.test(text.slice(0,at)) || /\p{N}[.,/٫٬]$/u.test(text.slice(0,at)) ||
           /^[.,/٫٬]\p{N}/u.test(text.slice(end)));
-      if (refs.size > 1 || numberFragment || spans.some(([a,b])=>a<end && b>at)) ambiguous = true;
+      if (!uniqueDocument(refs) || numberFragment || spans.some(([a,b])=>a<end && b>at)) ambiguous = true;
       spans.push([at,end]);
       for (const ref of refs) known.add(ref);
     }
@@ -140,16 +206,16 @@ function referenceIndex(state,cash) {
 // Use exact references for delayed entries, or a single same-day leg.
 // Never take the first of two equal amounts. Uniqueness must hold in
 // both directions, including a second bank row pointing at the same leg.
-export function automaticMatches(state,rows) {
+export function automaticMatches(state,rows,filters) {
   const cash = rows.some(r=>r.cashAccount);
-  const candidates = candidateIndex(state,{mode:'automatic',cash,fx:rows.some(r=>r.fxAccount)});
-  const references = referenceIndex(state,cash);
+  const {candidates,references}=matchingIndex(state,{mode:'automatic',cash,fx:rows.some(r=>r.fxAccount)},filters);
   const claims = new Map();
   const pairs = [];
   for (const row of rows) {
     const eligible = candidates(row);
     if (!eligible.length) continue;
     const {known,ambiguous} = references(row);
+    if (ambiguous && !known.size) continue;
     const options = eligible.filter(m=>known.size ? known.has(m.ref) : (m.due ?? m.date) === row.date);
     // A matching residual can make either side ambiguous. Count the claim
     // without ever completing a partially allocated voucher or row here.
@@ -185,14 +251,14 @@ function referenced(eligible,{known,ambiguous}) {
 // Plan the entire account window before spending any amount. Two deposits
 // naming one voucher are safe together only when both fit. If they compete,
 // neither the import order nor the date should choose a winner.
-export function automaticBankAllocations(state,rows) {
-  const candidates = bankCandidateIndex(state);
-  const references = referenceIndex(state,true);
+export function automaticBankAllocations(state,rows,filters) {
+  const {candidates,references}=matchingIndex(state,{mode:'distribution',cash:true,fx:true},filters);
   const proposed = [], blocked = new Set(), claimed = new Map();
   for (const row of rows) {
     const eligible = candidates(row);
     if (!eligible.length) continue;
     const info = references(row);
+    if (info.ambiguous && !info.known.size) continue;
     const left = unallocated(row);
     let allocations;
     if (info.known.size) {
@@ -246,12 +312,14 @@ function uniqueCombination(legs,target) {
 
 // Suggestions can use amount evidence alone, but never authorize a write.
 // Use the exact same eligible legs and account precision as the server.
-export function suggestBankDistribution(state,row) {
-  const eligible = bankCandidateIndex(state)(row);
+export function suggestBankDistribution(state,row,filters) {
+  const {candidates,references}=matchingIndex(state,{mode:'distribution',cash:true,fx:true},filters);
+  const eligible = candidates(row);
   const none = {reason:'unavailable',allocations:[]};
   const ambiguous = {reason:'ambiguous',allocations:[]};
   if (!eligible.length) return none;
-  const info = referenceIndex(state,true)(row);
+  const info = references(row);
+  if (info.ambiguous && !info.known.size) return none;
   const left = unallocated(row);
   if (info.known.size) {
     const {options,complete} = referenced(eligible,info);

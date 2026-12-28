@@ -114,7 +114,9 @@ export function createRouting(ui) {
       if (destination === 'accounts') model.accountingPath = accountingTarget(code);
       model.page = destination;
       model.search = '';
-      ui.shell.draw();
+      if (destination==='accounts' && model.accountingPath.split('?')[0]==='/accounts/bank-reconciliation')
+        await ui.workspace.refresh();
+      else ui.shell.draw();
       window.scrollTo(0, 0);
     } finally {
       model.loading = false;

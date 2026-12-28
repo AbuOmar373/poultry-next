@@ -15,6 +15,7 @@ declare module '*/lib/store.mjs' {
   ): Promise<T>;
   export function ensureStore(connection: import('typeorm').DataSource): Promise<void>;
   export function runBankSchedules(connection: import('typeorm').DataSource): Promise<void>;
+  export function runJournalSchedules(connection: import('typeorm').DataSource): Promise<void>;
   export function runRateSchedules(connection: import('typeorm').DataSource): Promise<void>;
 }
 

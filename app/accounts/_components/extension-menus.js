@@ -13,7 +13,7 @@ export function taxMenu(tr) {
 
 export function feedMenu(tr) {
   return [tr('الربط البنكي المباشر'), 'wallet', {
-    'bank-feed': tr('مزامنة الحركات البنكية ومطابقتها'),
+    'bank-feed': tr('الخدمات المصرفية'),
   }];
 }
 

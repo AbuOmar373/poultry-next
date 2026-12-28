@@ -1,10 +1,12 @@
+import { registerContent } from '../register-content.js';
 import { baseCurrency, currencyPrecision, currencyStep, moneyScale } from '../../../../public/base-currency.js';
 import { exportSales, salesRegister, salesSort, salesStatuses } from './sales-register.js';
 
 export const salesColumns = (tr,purchase=false) => ({
   party:purchase?tr('اسم المورد'):tr('اسم العميل'), status:tr('الحالة'),date:tr('تاريخ الترحيل'),dueDate:tr('تاريخ الاستحقاق'),
-  ...(purchase && {supplierBill:tr('رقم فاتورة المورد')}),
+  ...(purchase && {supplierBill:tr('رقم فاتورة المورد'),supplierGroup:tr('مجموعة الموردين')}),
   total:tr('الإجمالي'),ref:tr('رقم الفاتورة'),balance:tr('الباقي'),paid:tr('المسدد'),
+  writtenOff:tr('المبلغ المشطوب'),
   net:tr('قبل الضريبة'),tax:tr('الضريبة'),currency:tr('العملة'),delivery:purchase?tr('إشعار الاستلام'):tr('إشعار التسليم'),
   ...(purchase?{billDate:tr('تاريخ فاتورة المورد'),purchaseOrder:tr('أمر الشراء'),
     releaseDate:tr('تاريخ رفع التعليق'),holdReason:tr('سبب التعليق')}:{customerOrder:tr('طلب العميل')}),
@@ -41,7 +43,7 @@ function filters(ctx,report) {
     btn(tr('فلاتر إضافية'),'acc-sales-more','','small'+(s.advanced?' primary':''),'settings')+
     btn(tr('مسح الفلاتر'),'acc-sales-clear','','small ghost')+'</div>'+
     (s.advanced ? '<div class="si-filters si-advanced">'+input('client',s.purchase?tr('اسم المورد'):tr('اسم العميل'))+
-      (s.purchase?input('order',tr('أمر الشراء')):'')+input('item',tr('الصنف أو الباركود'))+
+      (s.purchase?input('order',tr('أمر الشراء'))+input('supplierGroup',tr('مجموعة الموردين')):'')+input('item',tr('الصنف أو الباركود'))+
       input('start',tr('من تاريخ'),'date')+input('end',tr('إلى تاريخ'),'date')+
       input('dueStart',tr('الاستحقاق من'),'date')+input('dueEnd',tr('الاستحقاق إلى'),'date')+
       select('currency',tr('عملة الفاتورة'),[['',tr('الكل')],...currencies.map(c=>[c,c])],s.currency)+
@@ -95,7 +97,7 @@ function rowActions(ctx,row) {
   return (row.hold?action(tr('رفع التعليق'),'acc-sales-release','check'):
       row.balance?action(purchase?tr('سداد'):tr('قبض'),'settle','wallet'):'')+
     (row.returnable?action(tr('مرتجع'),row.lines?.length?'acc-lines-return':'acc-return','back'):'')+
-    (['purchase','sale'].includes(row.type) && row.total ? action(tr('إشعار دائن أو مدين'),'acc-lines-note','journal'):'')+
+    (['purchase','sale'].includes(row.type) && row.total && !row.writtenOff ? action(tr('إشعار دائن أو مدين'),'acc-lines-note','journal'):'')+
     action(tr('طباعة الفاتورة'),'acc-invoice','sale')+
     action(tr('عرض التفاصيل'),'acc-sales-open','list');
 }
@@ -114,57 +116,15 @@ function value(ctx,row,key) {
     case 'customerOrder': return E(row.event?.customerOrder || '—');
     case 'delivery': return row.delivery ? btn(row.delivery.ref,'acc-sales-delivery-view',row.delivery.ref,'small ghost'):'—';
     case 'tags': return E(tags || '—');
-    case 'balance': case 'total': case 'paid': case 'net': case 'tax': {
+    case 'balance': case 'total': case 'paid': case 'writtenOff': case 'net': case 'tax': {
       const f = row.foreign;
       if (row[key]==null) return '—';
-      const amount = f && f[key]!=null && ['balance','total'].includes(key) ?
+      const amount = f && f[key]!=null && ['balance','total','writtenOff'].includes(key) ?
         '<bdi dir="ltr">'+E(F(f[key]/10**f.precision,f.precision)+' '+f.currency)+'</bdi><br>' : '';
       return amount+'<bdi class="'+(amount?'caption':'')+'" dir="ltr">'+M(row[key])+' '+E(baseCurrency(state))+'</bdi>';
     }
     default: return E(row[key] || '—');
   }
-}
-
-function choice(ctx,row) {
-  const {E,tr,sales:s} = ctx;
-  const liked = s.stars.includes(row.ref);
-  return '<input type="checkbox" data-sales-pick="'+E(row.ref)+'" aria-label="'+E(tr('تحديد')+' '+row.ref)+'"'+
-    (s.selection.has(row.ref)?' checked':'')+'>'+
-    '<button type="button" class="si-star" data-action="acc-sales-star" data-value="'+E(row.ref)+
-    '" aria-pressed="'+liked+'" aria-label="'+E(tr('المفضلة')+' '+row.ref)+'">'+(liked?'★':'☆')+'</button>';
-}
-
-function resultTable(ctx,report) {
-  const {tr,E,I,sales:s} = ctx;
-  const labels = salesColumns(tr,s.purchase), sort = salesSort(tr,s.purchase);
-  const keys = s.view==='report' ? Object.keys(labels) : s.columns;
-  const all = report.visible.every(row=>s.selection.has(row.ref));
-  const headers = keys.map(key=>{
-    const active = s.sort===key;
-    return '<th scope="col"'+(active?' aria-sort="'+(s.desc?'descending':'ascending')+'"':'')+'>'+
-      (sort[key] ? '<button type="button" class="si-sort" data-action="acc-sales-sort" data-value="'+key+'">'+
-      E(labels[key])+(active?I(s.desc?'sortDown':'sortUp'):'')+'</button>' : E(labels[key]))+'</th>';
-  });
-  return '<div class="table-wrap si-wrap"><table class="compact"><thead><tr><th><input type="checkbox" data-sales-all'+
-    (all?' checked':'')+' aria-label="'+E(tr('تحديد الكل'))+'"></th>'+headers.join('')+'<th>'+E(tr('الإجراءات'))+
-    '</th></tr></thead><tbody>'+report.visible.map(row=>'<tr data-sales-ref="'+E(row.ref)+'"'+
-      (s.selection.has(row.ref)?' class="si-checked"':'')+'><td>'+choice(ctx,row)+'</td>'+
-      keys.map(key=>'<td data-col="'+key+'" data-title="'+E(labels[key])+'">'+value(ctx,row,key)+'</td>').join('')+
-      '<td class="si-row-actions">'+rowActions(ctx,row)+'</td></tr>').join('')+'</tbody></table></div>';
-}
-
-function board(ctx,report) {
-  const {tr,E} = ctx;
-  const labels = salesStatuses(tr,ctx.sales.purchase);
-  const groups = new Map();
-  for (const r of report.visible) {
-    if (!groups.has(r.badge)) groups.set(r.badge,[]);
-    groups.get(r.badge).push(r);
-  }
-  return '<div class="si-board">'+[...groups].map(([status,items])=>'<section><h3>'+E(labels[status])+
-    ' · '+items.length+'</h3>'+items.map(r=>'<article data-sales-ref="'+E(r.ref)+'"><div>'+choice(ctx,r)+
-      value(ctx,r,'ref')+'</div>'+value(ctx,r,'party')+'<p>'+E(r.date)+'</p>'+value(ctx,r,'total')+
-      '<div class="si-row-actions">'+rowActions(ctx,r)+'</div></article>').join('')+'</section>').join('')+'</div>';
 }
 
 function batch(ctx,selected) {
@@ -182,11 +142,14 @@ function batch(ctx,selected) {
       result.push(btn(tr('تعليق السداد'),'acc-sales-hold','','small'));
     if (selected.every(r=>r.balance && !r.hold)) result.push(btn(tr('تسجيل دفعة'),'acc-sales-payment','','small primary','wallet'));
     if (selected.every(r=>!r.returned && !r.delivery)) result.push(btn(purchase?tr('إشعار الاستلام'):tr('إشعار التسليم'),'acc-sales-delivery','','small','stock'));
-    result.push(btn(tr('إلغاء الفواتير'),'acc-sales-cancel','','small danger'));
+    if (!selected.some(r=>r.writtenOff)) result.push(btn(tr('إلغاء الفواتير'),'acc-sales-cancel','','small danger'));
   }
   if (only('posted')) result.push(btn(tr('طباعة'),'acc-sales-print','','small'));
-  if (selected.every(r=>r.type===type && ['draft','posted'].includes(r.kind)))
+  if (selected.every(r=>r.type===type && ['draft','posted'].includes(r.kind))) {
+    result.push(purchase ? btn(tr('بيانات الذمم الدائنة'),'acc-sales-payable','','small') :
+      btn(tr('بيانات الذمم المدينة'),'acc-sales-receivable','','small'));
     result.push(btn(tr('تكليف'),'acc-sales-assign','','small','user'),btn(tr('إضافة وسوم'),'acc-sales-tag','','small'));
+  }
   result.push(btn(tr('نسخ المراجع'),'acc-sales-copy','','small'),
     btn(tr('تصدير التقرير'),'acc-export','','small','download'),btn(tr('إلغاء التحديد'),'acc-sales-none','','small ghost'));
   return '<div class="si-batch actions"><strong>'+E(tr('المحدد'))+' · '+selected.length+'</strong>'+result.join('')+'</div>';
@@ -204,7 +167,8 @@ export function salesResults(ctx,report=salesRegister(ctx)) {
     btn(s.desc?tr('تنازلي'):tr('تصاعدي'),'acc-sales-direction','','small ghost',s.desc?'sortDown':'sortUp')+
     '<select class="select-top" data-sales-filter="size" aria-label="'+E(tr('حجم الصفحة'))+'">'+asOptions(E,sizes,String(s.size))+'</select></div>';
   const content = !report.rows.length ? empty(tr('لا توجد فواتير مطابقة'),s.purchase?tr('غيّر الفلاتر أو أضف فاتورة شراء.'):tr('غيّر الفلاتر أو أضف فاتورة مبيعات.'))
-    : s.view==='board' ? board(ctx,report) : resultTable(ctx,report);
+    : registerContent(ctx,report,{s,scope:'sales',prefix:'sales',labels:salesColumns(tr,s.purchase),
+      sort:salesSort(tr,s.purchase),states:salesStatuses(tr,s.purchase),value,rowActions,total:'total'});
   return summary+'<section class="panel si-panel">'+top+batch(ctx,report.selected)+content+
     (report.rows.length>report.visible.length?'<div class="si-load">'+btn(tr('تحميل المزيد'),'acc-sales-load','','small')+'</div>':'')+
     '<p class="caption si-foot">'+E(tr('تُستبعد المسودات والفواتير الملغاة من الإجماليات وتُحتسب الإشعارات والمرتجعات بتاريخ ترحيلها.'))+'</p></section>';

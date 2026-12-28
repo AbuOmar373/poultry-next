@@ -7,6 +7,7 @@ import { dimensionControls, dimensionReport } from './custom-dimensions.js';
 import { dimensionEntries } from '../../../../public/accounting-dimensions.js';
 import { bankMovements, cashMovementKey } from '../../../../public/bank-fx.js';
 import { accountGroups } from './account-scope.js';
+import { defaultAges } from '../../../../public/receivable-filters.js';
 
 export { bankMovements, cashMovementKey, accountGroups };
 
@@ -24,6 +25,8 @@ function settings({ state, tr, E, panel, list, btn }) {
   const values = state.accountingSettings;
   const fields = Object.entries(settingsLabels(tr)).map(([key, label]) =>
     [label, E(key === 'cashAccount' ? values.cashAccount + ' · ' + state.accounts[values.cashAccount][0] : values[key] === '' ? '—' : values[key])]);
+  fields.push([tr('حدود أعمار الذمم الافتراضية بالأيام'),'<bdi dir="ltr">'+E(values.ageingRange || defaultAges.join(', '))+'</bdi>']);
+  fields.push([tr('بداية الجرد الدوري للمواد'),E(values.periodicFrom || tr('الجرد المستمر'))]);
   return panel(tr('إعدادات المحاسبة'), tr('تظهر القيم المقترحة في النماذج الجديدة ويمكن تغييرها لكل مستند.'),
     list(fields), btn(tr('تعديل'), 'acc-settings', '', 'primary', 'edit'));
 }
@@ -53,6 +56,7 @@ function bankAccounts(ctx, exporting) {
       link('bank-reconciliation', tr('التسوية البنكية'), { account: a.code }),
     ]), { total: [E(tr('الإجمالي')), ...[0,1,2,3].map(i => M(rows.reduce((n,a) => n + a.amounts[i], 0))), ''] }),
     btn(tr('إضافة حساب نقدي'), 'acc-account', 'cash', 'primary', 'plus') +
+    (state.bankDirectory ? btn(tr('تصدير الأرصدة'),'acc-ba-cash','','small','download') : '') +
     link('bank-profiles', tr('بيانات الحسابات المصرفية'), {}, 'btn small') +
     link('bank-feed', tr('مزامنة الحركات البنكية ومطابقتها'), {}, 'btn small') +
     (rows.length > 1 ? btn(tr('تحويل داخلي'), 'acc-transfer', '', '', 'convert') : ''));
@@ -122,7 +126,8 @@ function documents(ctx, exporting) {
   const { state, tr, E, M, panel, table, TYPE, view, eventBtn, btn, csv, refText, periodRows } = ctx;
   const opening = view === 'opening-balances';
   const types = opening ? ['open_cash','open_due','open_stock','open_egg','open_asset','open_flock'] : ['capital','draw'];
-  const rows = (opening ? state.records : periodRows(state.records)).filter(r => types.includes(r.type)).reverse();
+  const rows = (opening ? state.records : periodRows(state.records))
+    .filter(r => types.includes(r.type) || (opening && r.opening)).reverse();
   const heads = [tr('التاريخ'), tr('المرجع'), tr('العملية'), tr('البيان'), tr('المبلغ'), tr('ملاحظة')];
   if (exporting) return csv(view, heads, rows.map(r => [r.date, r.ref, TYPE[r.type], r.detail, r.value / moneyScale(state), r.note]));
   return panel(opening ? tr('الأرصدة الافتتاحية') : tr('تمويل المالك ومسحوباته'), opening ? state.start : '',
@@ -134,11 +139,15 @@ function documents(ctx, exporting) {
 function journals(ctx, exporting) {
   const { state, month, tr, E, M, btn, table, panel, csv, view, refText, params } = ctx;
   const events = new Map(state.events.map(e => [e.ref, e]));
+  const transfers = new Set(state.paymentEntries?.filter(p=>p.type==='transfer').flatMap(p=>p.refs ?? [p.ref]));
+  const disposals = new Set(state.journalEntries?.filter(e=>e.voucherType==='asset_disposal').map(e=>e.ref));
+  const manual = ref => !transfers.has(ref) && !events.get(ref)?.transfer &&
+    ['journal','reverse_journal'].includes(events.get(ref)?.type);
   const reversed = new Map(state.events.filter(e => e.type === 'reverse_journal').map(e => [e.journalRef, e.ref]));
   const custom = dimensionReport(state, params, tr);
   const rows = state.journal.filter(j =>
     (params.get('period') === 'all' || j.date.slice(0, 7) === month) &&
-    (params.get('status') !== 'manual' || ['journal', 'reverse_journal'].includes(events.get(j.ref)?.type)))
+    (params.get('status') !== 'manual' || manual(j.ref)))
     .reverse().flatMap(dimensionEntries).filter(custom.matches);
   const heads = [tr('التاريخ'), tr('المرجع'), tr('البيان'), tr('مدين'), tr('دائن'), ...custom.heads];
   if (exporting) {
@@ -153,7 +162,7 @@ function journals(ctx, exporting) {
   return panel(tr('دفتر اليومية'), tr('الاستحقاق مستقل عن الدفع؛ القيود تُنشأ تلقائيًا'),
     table([...heads, ''], rows.map(j => {
       const e = events.get(j.ref);
-      const tools = e?.type === 'journal' ? (reversed.has(j.ref) ?
+      const tools = e?.type === 'journal' && manual(j.ref) && !disposals.has(j.ref) ? (reversed.has(j.ref) ?
         btn(reversed.get(j.ref), 'detail', reversed.get(j.ref), 'small ghost') :
         btn(tr('عكس القيد'), 'acc-reverse', j.ref, 'small')) : '';
       return [refText(j.date), e && e.date === j.date ? btn(j.ref, 'detail', j.ref, 'small ghost') : refText(j.ref),
@@ -169,7 +178,7 @@ export function budgetRows(state) {
   const targets = new Map(plan?.lines.map(row => [row.account, row.amount]));
   const actuals = new Map();
   for (const j of state.journal) {
-    if (j.date.slice(0, 7) !== state.month) continue;
+    if (j.periodClosing === true || j.date.slice(0, 7) !== state.month) continue;
     for (const l of j.lines) actuals.set(l.account, (actuals.get(l.account) ?? 0) + l.debit - l.credit);
   }
   return state.trial.filter(a => ['income','expense'].includes(a.group)).map(a => {
@@ -199,7 +208,7 @@ function budgetDistribution(ctx, exporting, section, edit) {
     const centers = new Map(state.setup.filter(r => r.type === 'cost_center' && !r.isGroup).map(r =>
       [r.ref, { center: r.ref, label: r.ref + ' · ' + r.name, income: 0, expense: 0 }]));
     const unassigned = { label: tr('غير موزع'), income: 0, expense: 0 };
-    for (const entry of state.journal.filter(row => row.date.slice(0, 7) === month).flatMap(splitEntry)) {
+    for (const entry of state.journal.filter(row => row.periodClosing !== true && row.date.slice(0, 7) === month).flatMap(splitEntry)) {
       const row = centers.get(entry.center) ?? unassigned;
       for (const line of entry.lines) {
         const group = state.accounts[line.account][1];

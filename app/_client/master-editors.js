@@ -8,7 +8,7 @@ import { createLinkedMasters } from '../../public/linked-masters.js';
 
 export function createMasters(ui) {
   const { model, root } = ui;
-  const { dialog, field, formHTML, tf } = ui.fields;
+  const { dialog, field, formHTML, tf, sf } = ui.fields;
   const { tr } = ui.i18n;
   const { E, I, today } = ui.format;
   const { btn, csv, toast } = ui.widgets;
@@ -115,7 +115,7 @@ export function createMasters(ui) {
     tr, E, I, field, dialog, farm: () => model.state, canCreate: finance, preset: () => masterDesks[model.page].calculatorPreset(),
   });
   const linkedMasters = createLinkedMasters({
-    tr, E, dialog, formHTML, tf, itemDesk, farm: () => model.state,
+    tr, E, dialog, formHTML, tf, sf, itemDesk, farm: () => model.state,
     onBarnAdded(form, barn) {
       const rows = form.querySelector('.share-rows');
       if (!rows) return;

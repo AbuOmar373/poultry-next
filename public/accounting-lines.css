@@ -130,7 +130,15 @@
   gap: 6px; background: #f1f3f2; color: #44564e; padding: 3px 10px; white-space: nowrap;
 }
 .si-status::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.si-status[data-status=paid] { background: #e3f4ea; color: #14613d; }
+.si-status[data-status=paid], .si-status[data-status=posted] { background: #e3f4ea; color: #14613d; }
+.si-status[data-status=unallocated] { background: #fff0db; color: #954607; }
+.pe-desk .si-wrap td:is([data-col=from],[data-col=to],[data-col=note],[data-col=invoices]) {
+  white-space: normal; overflow-wrap: anywhere; min-width: 115px; max-width: 220px;
+}
+.pe-receipt .summary-list strong { white-space: pre-line; }
+@media (max-width: 760px) {
+  .pe-desk .si-wrap td:is([data-col=from],[data-col=to],[data-col=note],[data-col=invoices]) { max-width: 100%; }
+}
 .si-status[data-status=overdue], .si-status[data-status=draft] { background: #fceae7; color: var(--bad); }
 .si-status[data-status=partial], .si-status[data-status=unpaid] { background: #fff2d9; color: #87540e; }
 .si-status[data-status=hold], .si-status[data-status=temporary] { background: #e7ebef; color: #344557; }

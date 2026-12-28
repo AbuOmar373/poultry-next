@@ -39,6 +39,7 @@
     "ipaddr.js": "^2.5.0",
     "next": "^16.0.0",
     "nodemailer": "^10.6.7",
+    "pdfjs-dist": "6.5.438",
     "pg": "^8.23.1",
     "playwright-core": "1.62.1",
     "qrcode": "^1.5.4",

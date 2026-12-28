@@ -1,6 +1,6 @@
 // Keep user-defined fields separate from both voucher fields and URL filters.
 export const dimensionPrefix = 'dimension-';
-export const dimensionTypes = new Set(['journal','purchase','sale','expense','pay','receive']);
+export const dimensionTypes = new Set(['journal','purchase','sale','expense','pay','receive','advance']);
 export const dimensionReports = new Set([
   'journal-entry','general-ledger','trial-balance','profit-and-loss','balance-sheet','cash-flow',
 ]);

@@ -7,7 +7,7 @@ import type {
   ReturnItemDto,
 } from './dto/purchases.dto.js';
 import { finance, requireRole } from '../../common/permissions.js';
-import type { CancelDeliveryDto, CancelInvoicesDto, OrganizeInvoicesDto, InvoiceDeliveryDto, InvoicePaymentDto } from '../accounting/dto/invoice.dto.js';
+import type { CancelDeliveryDto, CancelInvoicesDto, OrganizePurchasesDto, InvoiceDeliveryDto, InvoicePaymentDto } from '../accounting/dto/invoice.dto.js';
 
 @Injectable()
 export class PurchasesService {
@@ -39,7 +39,7 @@ export class PurchasesService {
     return json(await store.cancelPurchases(mode, body, u.username, lang));
   }
 
-  async organize({ store, mode, u, json, error }: FarmContext, body: OrganizeInvoicesDto) {
+  async organize({ store, mode, u, json, error }: FarmContext, body: OrganizePurchasesDto) {
     requireRole(finance(u));
     const result = await store.organizePurchases(mode, body, u.username);
     return result ? json(result) : error('تغيّر تنظيم الفواتير. حدّث الصفحة وراجع الاختيارات.', 409);

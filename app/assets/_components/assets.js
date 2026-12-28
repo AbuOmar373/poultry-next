@@ -30,6 +30,7 @@ export function createAssets(ui) {
   }
   function assets() {
     const rows = model.state.assets ?? [];
+    const active = rows.filter(a=>!a.disposed);
     const editable = finance() && !(model.state.closedThrough >= endMonth(model.month)) &&
       (model.mode === 'demo' || model.month <= today().slice(0, 7));
     const byHouse = new Map();
@@ -55,9 +56,9 @@ export function createAssets(ui) {
           eventBtn('asset', tr('أصل جديد'), 'primary'),
       ) +
       metrics([
-        [tr('إجمالي تكلفة الأصول'), F(rows.reduce((s, a) => s + a.cost, 0) / moneyScale(model.state), currencyPrecision(model.state)), tr('ريال'), 'barn'],
-        [tr('مجمع الإهلاك'), F(rows.reduce((s, a) => s + a.accumulated, 0) / moneyScale(model.state), currencyPrecision(model.state)), tr('ريال'), 'calculator'],
-        [tr('صافي قيمة الأصول'), F(rows.reduce((s, a) => s + a.cost - a.accumulated, 0) / moneyScale(model.state), currencyPrecision(model.state)), tr('ريال'), 'wallet'],
+        [tr('إجمالي تكلفة الأصول'), F(active.reduce((s, a) => s + a.cost, 0) / moneyScale(model.state), currencyPrecision(model.state)), tr('ريال'), 'barn'],
+        [tr('مجمع الإهلاك'), F(active.reduce((s, a) => s + a.accumulated, 0) / moneyScale(model.state), currencyPrecision(model.state)), tr('ريال'), 'calculator'],
+        [tr('صافي قيمة الأصول'), F(active.reduce((s, a) => s + a.cost - a.accumulated, 0) / moneyScale(model.state), currencyPrecision(model.state)), tr('ريال'), 'wallet'],
         [tr('إهلاك الشهر'), F(rows.reduce((s, a) => s + assetPeriod(a), 0) / moneyScale(model.state), currencyPrecision(model.state)), monthName(model.month), 'calendar'],
       ]) +
       panel(
@@ -67,7 +68,7 @@ export function createAssets(ui) {
       ) +
       panel(
         tr('سجل الأصول'),
-        tr('أصول تحت التنفيذ') + ' · ' + F(rows.filter((a) => !a.ready).length) + ' · ' + tr('الإهلاك بحسب تاريخ الجاهزية والأيام الفعلية للعمر'),
+        tr('أصول تحت التنفيذ') + ' · ' + F(active.filter((a) => !a.ready).length) + ' · ' + tr('الإهلاك بحسب تاريخ الجاهزية والأيام الفعلية للعمر'),
         `<div class="asset-register">${!editable && rows.length ? `<p class="callout">${tr('اختر شهرًا مفتوحًا لتعديل الأصول.')}</p>` : ''}${table(
           [
             tr('الأصل'),
@@ -79,15 +80,16 @@ export function createAssets(ui) {
             tr('الجاهزية'),
           ],
           rows.map((a) => [
-            `<bdi>${E(a.name)}</bdi><br>${refText(a.code)} · ${E(assetCategories()[a.category])}
-             <br><button type="button" class="btn small ghost" data-action="edit-asset" data-value="${E(a.code)}" ${editable ? '' : 'disabled'}>
+            `<bdi>${E(a.name)}</bdi><br>${refText(a.code)} · ${E(assetCategories()[a.category])}<br>` +
+             (a.disposed ? pill(tr('مستبعد'))+' '+refText(a.disposed.date)+' '+btn(a.disposed.ref,'detail',a.disposed.ref,'small ghost') :
+             `<button type="button" class="btn small ghost" data-action="edit-asset" data-value="${E(a.code)}" ${editable ? '' : 'disabled'}>
                ${I('edit')}${tr('تعديل أصل')}<span class="screen-reader-only"> ${E(a.code)}</span>
-             </button>`,
+             </button>`),
             `<div>${E(allocationLabel(a))}</div>${btn(tr('تفاصيل التوزيع'), 'asset-allocation', a.code, 'small ghost', 'chart')}`,
-            M(a.cost),
+            M(a.disposed?0:a.cost),
             M(assetPeriod(a)),
-            M(a.accumulated),
-            M(a.cost - a.accumulated),
+            M(a.disposed?0:a.accumulated),
+            M(a.disposed?0:a.cost - a.accumulated),
             a.ready ? refText(a.ready) : pill(tr('تحت التنفيذ'), 'open'),
           ]),
           { empty: tr('لا توجد أصول مسجّلة'), hint: tr('اختر «أصل جديد» للشراء أو الإنشاء، أو «أصل افتتاحي» لأصل تملكه عند بداية السجلات.') },
@@ -120,8 +122,16 @@ export function createAssets(ui) {
         [tr('العمر (شهر)'), N(asset.lifeMonths)],
         [tr('القيمة المتبقية'), SR(asset.residual)],
         [tr('مجمع الإهلاك حتى الافتتاح'), SR(asset.openingAccumulated)],
-        [tr('مجمع الإهلاك'), SR(asset.accumulated)],
-        [tr('القيمة الصافية'), SR(asset.cost - asset.accumulated)],
+        ...(asset.disposed ? [
+          [tr('تاريخ استبعاد الأصل'), refText(asset.disposed.date)],
+          [tr('مرجع استبعاد الأصل'), btn(asset.disposed.ref,'detail',asset.disposed.ref,'small ghost')],
+          [tr('التكلفة المستبعدة'), SR(asset.cost)],
+          [tr('مجمع الإهلاك المستبعد'), SR(asset.accumulated)],
+          [tr('صافي القيمة عند الاستبعاد'), SR(asset.cost-asset.accumulated)],
+          [tr('الحساب'), refText(asset.disposed.lossAccount)],
+        ] : []),
+        [tr('مجمع الإهلاك'), SR(asset.disposed?0:asset.accumulated)],
+        [tr('القيمة الصافية'), SR(asset.disposed?0:asset.cost - asset.accumulated)],
       ]) +
       `<p class="callout">${asset.category === 'land'
         ? tr('لا تخضع الأرض للإهلاك.')

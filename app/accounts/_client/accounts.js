@@ -1,8 +1,19 @@
 import { createSales } from './sales.js';
+import {ledgerAction,ledgerMatches} from './general-ledger.js';
+import {trialAction,trialMatches} from './trial-balance.js';
+import {profitAction,submitProfit} from './profit-loss.js';
+import {receivableAction,receivableMatches,submitReceivables} from './receivables.js';
+import {submitCustomers} from './customers.js';
+import {createPayableDrafts,payableAction} from './payable-drafts.js';
+import {ageingViews} from '../../../public/receivable-filters.js';
+import { createPayments } from './payments.js';
+import { createJournals } from './journals.js';
 import { createChart } from './chart.js';
 import { accountingPage, accountingURL, invoicePrint, extensionFor, openStatement, accountingDialog } from '../_components/index.js';
 import { isProfessional } from '../_components/professional-menu.js';
 import { farmRoute } from '../../../public/farm-routes.js';
+import { submitBankFilters,bankSelected } from './bank-feed.js';
+import {defaultBank} from '../_components/banking/reconciliation.js';
 import { saveAccountingForm } from '../_api/accounting.js';
 import { dashboardWidgets } from '../_components/reports/dashboard.js';
 import { editLayout, saveLayout } from '../_components/reports/dashboard-layout.js';
@@ -23,10 +34,14 @@ export function createAccounts(ui) {
   const { refresh } = ui.workspace;
 
   const sales = createSales(ui,accountingContext,openAccounting);
+  const payments = createPayments(ui,accountingContext,openAccounting);
+  const journals = createJournals(ui,accountingContext,openAccounting);
   const chart = createChart(ui,accountingContext);
   function accountingContext() {
     const opened = model.state;
-    return { sales: sales.current(), coa: chart.current(), state: model.state, month: model.month, tr, E, I, M, F, TYPE: model.TYPE, btn, eventBtn, pill, panel, header, table, metrics, list,
+    return { sales: sales.current(), payments: payments.current(), journals: journals.current(), coa: chart.current(),
+      state: model.state, month: model.month, tr, E, I, M, F, TYPE: model.TYPE, btn, eventBtn, pill, panel, header, table, metrics, list,
+      ledgerDetails:true, trialDetails:true, profitDetails:true, balanceDetails:true, cashDetails:true, toast,
       empty, refText, periodRows, csv, monthName, today, currentStatus, withPeriod, closeReport: ui.monthly.closeReport, stockUnits,
       field, dialog, formHTML, tf, nf, sf, df, defaultDate, newRef, noteField, download, api, isOwner:owner(),
       isCurrent:()=>model.state === opened && model.page==='accounts' && finance(),
@@ -39,7 +54,23 @@ export function createAccounts(ui) {
     const route = farmRoute(path);
     if (route?.page !== 'accounts') return;
     sales.resetSelection();
+    payments.resetSelection();
+    journals.resetSelection();
+    const previous=model.accountingPath;
     model.accountingPath = route.url;
+    if (route.url.split('?')[0]==='/accounts/bank-reconciliation' &&
+        previous.split('?')[0]!=='/accounts/bank-reconciliation' &&
+        (model.state.bankFeed?.from || model.month+'-01')>model.state.start) {
+      return refresh().then(()=>{
+        if (model.accountingPath===route.url) {
+          writeURL(currentURL(),true);
+          if (scroll) window.scrollTo(0,0);
+        }
+      },err=>{
+        if (model.accountingPath===route.url) model.accountingPath=previous;
+        toast(err.message,true);
+      });
+    }
     writeURL(currentURL(), true);
     draw();
     if (scroll) window.scrollTo(0, 0);
@@ -53,6 +84,14 @@ export function createAccounts(ui) {
       '<div class="form-foot">' + preview + btn(tr('طباعة'), 'acc-print', '', 'primary') + '</div>');
   }
   async function accountAction(a, b, v) {
+    if (a.startsWith('acc-ap-')) return payableAction(ui,a,b);
+    if (a.startsWith('acc-ar-')) return receivableAction(ui,openAccounting,a,b);
+    if (a.startsWith('acc-pl-')) return profitAction(ui,openAccounting,a,b);
+    if (a.startsWith('acc-tb-')) return trialAction(ui,openAccounting,a,b);
+    if (a.startsWith('acc-gl-')) return ledgerAction(ui,openAccounting,a,b);
+    if (a==='acc-journal' && v!=='template' && journals.current()) return journals.action('acc-journals-new',b,v);
+    if (a.startsWith('acc-journals-')) return journals.action(a,b,v);
+    if (a.startsWith('acc-payments-')) return payments.action(a,b,v);
     if (a.startsWith('acc-sales-')) return sales.action(a,b,v);
     if (a.startsWith('acc-coa-')) return chart.action(a,b,v);
     if (a==='acc-account' && !v && b.closest('.acc-coa')) {
@@ -85,14 +124,31 @@ export function createAccounts(ui) {
     const extension = extensionFor(a);
     if (extension?.open) {
       const d = document.getElementById('dialog');
-      d.reopen = () => extension.open(accountingContext(), a, v);
+      const picked=a.startsWith('acc-feed-') || a.startsWith('acc-ba-') || a.startsWith('acc-br-')?bankSelected(ui.root):null;
+      d.reopen = () => {
+        const ctx=accountingContext();
+        if (picked) {
+          const [path,query]=model.accountingPath.split('?');
+          Object.assign(ctx,{bankSelection:picked,view:path.split('/')[2],params:new URLSearchParams(query)});
+          if (ctx.view==='bank-reconciliation') defaultBank(ctx);
+        }
+        return extension.open(ctx,a,v);
+      };
       return await d.reopen();
     }
     if (a === 'acc-link') {
       b.closest('dialog')?.close();
       return openAccounting(b.pathname + b.search);
     }
-    if (a === 'acc-export') return accountingPage(accountingContext(), model.accountingPath, true);
+    if (a === 'acc-export') {
+      const ctx=accountingContext();
+      if (['/accounts/customers','/accounts/suppliers'].includes(model.accountingPath.split('?')[0]) || ageingViews.includes(model.accountingPath.split('?')[0].split('/')[2]))
+        ctx.arMatches=receivableMatches(ui.root);
+      if (['/accounts/trial-balance','/accounts/profit-and-loss','/accounts/balance-sheet','/accounts/cash-flow'].includes(model.accountingPath.split('?')[0]))
+        ctx.trialMatches=trialMatches(ui.root);
+      if (model.accountingPath.split('?')[0]==='/accounts/general-ledger') ctx.ledgerMatches=ledgerMatches(document);
+      return accountingPage(ctx, model.accountingPath, true);
+    }
     if (a === 'acc-print') return window.print();
     if (a === 'acc-invoice') return showInvoice(v);
     if (a === 'acc-statement') {
@@ -103,6 +159,20 @@ export function createAccounts(ui) {
     return accountingDialog(accountingContext, a, a === 'acc-remove' ? b : v);
   }
   async function submitAccounting(f, raw, save, saved) {
+    if (f.id==='acc-ba-filters' || f.id==='acc-ba-day') {
+      const params=new URLSearchParams(model.accountingPath.split('?')[1]);
+      if (f.id==='acc-ba-day') params.set('day',raw.day);
+      else for (const key of ['baTerm','baOwner','baBank','baStatus','baOrder'])
+        raw[key]?params.set(key,raw[key]):params.delete(key);
+      return openAccounting('/accounts/bank-accounts?'+params,false);
+    }
+    if (f.id==='acc-bf-filters' || f.id==='acc-br-filters') return submitBankFilters(ui,openAccounting,f,raw);
+    if (f.id==='acc-ap-create') return createPayableDrafts(ui,f,save);
+    if (f.id==='acc-ar-filters') return submitReceivables(ui,openAccounting,f);
+    if (f.id==='acc-cs-filters') return submitCustomers(ui,openAccounting,f);
+    if (f.id==='acc-profit-filters') return submitProfit(ui,openAccounting,f);
+    if (f.id==='acc-journals-settings') return journals.saveSettings(f,raw);
+    if (f.id==='acc-payments-settings') return payments.saveSettings(f,raw);
     if (f.id==='acc-sales-settings') return sales.saveSettings(f,raw);
     if (f.id==='acc-dash-layout') {
       const id = saveLayout(accountingContext(),dashboardWidgets(tr),f.dataset.board,raw);
@@ -118,18 +188,32 @@ export function createAccounts(ui) {
     const { path, result } = await saveAccountingForm(save, f, raw, model.month);
 
     sales.saved(f,draft);
+    payments.saved(f);
+    journals.saved(f);
     if (f.id==='acc-account' || f.id.startsWith('acc-coa-') || f.id==='acc-fx-account') chart.saved(f,result);
     f.closest('dialog').close();
-    if (!draft && raw.date && raw.date.slice(0, 7) > model.month) model.month = raw.date.slice(0, 7);
+    const postingMonth = (raw.date || f.dataset.postingDate)?.slice(0,7);
+    if (!draft && postingMonth > model.month) model.month = postingMonth;
+    if (f.id==='acc-feed-statement') {
+      const days=Array.from(f.querySelectorAll('[data-statement-row]'),line=>raw['date'+line.dataset.statementRow]).sort();
+      const account=raw.account.startsWith('fx:')?{fxAccount:raw.account.slice(3)}:{account:raw.account};
+      if (days[0]?.slice(0,7)<model.month) Object.assign(account,{bfFrom:days[0],bfTo:days.at(-1)});
+      if (f.dataset.reconcile) Object.assign(account,{bfFrom:days[0],bfTo:days.at(-1),bfView:'match'});
+      model.accountingPath=accountingURL(f.dataset.reconcile?'bank-reconciliation':'bank-feed',account,isProfessional(model.accountingPath));
+    }
+    if (path==='accounting/bank-account' && (result.deleted || f.id==='acc-ba-save' || f.id==='acc-ba-import')) {
+      const filters=f.id==='acc-ba-save'?{baRef:result.ref}:{};
+      model.accountingPath=accountingURL('bank-accounts',filters,isProfessional(model.accountingPath));
+    }
     await refresh();
+    if (path==='accounting/bank-account') openAccounting(model.accountingPath);
     if (draft) saved(tr('حُفظت المسودة دون ترحيل.'));
     else if (path==='accounting/purchase-draft' && result.paymentRef)
       saved(tr('تم الحفظ بنجاح')+' · '+tr('دفع')+' '+result.paymentRef);
     else if (path==='accounting/sales-draft' && result.paymentRef)
       saved(tr('تم الحفظ بنجاح')+' · '+tr('قبض')+' '+result.paymentRef);
     else if (f.id === 'acc-feed-statement') {
-      const account = raw.account.startsWith('fx:') ? {fxAccount:raw.account.slice(3)} : {account:raw.account};
-      openAccounting(accountingURL('bank-feed',account,isProfessional(model.accountingPath)));
+      openAccounting(model.accountingPath);
       saved(tr('الحركات الجديدة')+' · '+result.count);
     } else if (path === 'accounting/tax-send' && !['reported','cleared'].includes(result.status))
       toast(result.status==='rejected' ? tr('مرفوض') : result.status==='review' ?
@@ -146,5 +230,5 @@ export function createAccounts(ui) {
     else saved(tr('تم الحفظ بنجاح'));
   }
 
-  return { accountingContext, chart, sales, render: accounts, accountAction, openAccounting, submitAccounting };
+  return { accountingContext, chart, sales, payments, journals, render: accounts, accountAction, openAccounting, submitAccounting };
 }

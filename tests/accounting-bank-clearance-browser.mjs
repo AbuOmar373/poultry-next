@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import {itemBrowserTest} from './fixtures/item-browser.mjs';
+
+itemBrowserTest('تحديد تاريخ موحّد لبندي قيد وتعديله وإلغاؤه والتصفية بتاريخ مرجع التحويل',
+  'bank-date-batch',async ({page,origin,post,submit})=>{
+    const start='2025-01-01',date='2025-01-05',day='2025-01-09',later='2025-01-10',refDate='2025-01-13';
+    await post('settings?mode=demo',{name:'مزرعة التسوية',start});
+    await post('master?mode=demo',{kind:'account',value:{code:'119',cash:true,group:'asset',name:'Bank'}});
+    await post('event?mode=demo',{event:{type:'journal',ref:'BR-PAIR',date,note:'إيداعان',lines:[
+      {account:'111',debit:'4.12'},{account:'213',credit:'6.13'},{account:'111',debit:'2.01'}]}});
+    await post('accounting/payment-entry?mode=demo',{action:'submit',version:0,event:{type:'transfer',ref:'BR-TRANSFER',
+      date,cashAccount:'111',toAccount:'119',amount:'1',referenceNo:'BR-REF',referenceDate:refDate}});
+    const url=origin+'/accounts/bank-reconciliation?mode=demo&month=2025-01&desk=professional&account=111&bfView=dates';
+    await page.goto(url,{waitUntil:'domcontentloaded'});
+    const list=page.locator('[data-br-dates]');
+    const pair=list.locator('tbody tr').filter({hasText:'BR-PAIR'});
+    const checks=pair.locator('[data-br-date-select]');
+    const edit=page.locator('#acc-br-dates');
+    const days=edit.locator('[data-br-date]');
+    const selected=page.locator('[data-action=acc-br-dates][data-value=""]');
+    const filters=page.locator('#acc-br-filters');
+    const apply=filters.locator('[type=submit]');
+    const update='accounting/bank-clearance';
+    await checks.nth(0).check();
+    await checks.nth(1).check();
+    await selected.click();
+    await edit.locator('[name=date]').fill(day);
+    await edit.locator('[data-br-apply]').click();
+    assert.equal(await days.nth(1).inputValue(),day);
+    const request=await submit(edit,update);
+    assert.deepEqual(request.entries.map(e=>[e.transactionRef,e.lineNo,e.date]),[['BR-PAIR',1,day],['BR-PAIR',3,day]]);
+    await pair.first().waitFor({state:'detached'});
+    await filters.locator('[name=brCleared]').check();
+    await apply.click();
+    await pair.filter({hasText:day}).nth(1).waitFor();
+    await checks.nth(0).check();
+    await checks.nth(1).check();
+    await selected.click();
+    await edit.locator('[data-br-unset]').click();
+    await days.first().fill(later);
+    await edit.locator('[name=reason]').fill('تاريخ جديد لأحد البندين فقط');
+    const fixed=await submit(edit,update);
+    assert.deepEqual(fixed.entries.map(e=>[e.lineNo,e.previousDate,e.date]),[[1,day,later],[3,day,null]]);
+    await pair.filter({hasText:later}).waitFor();
+    await filters.locator('[name=brBasis]').check();
+    await filters.locator('[name=brFrom]').fill(refDate);
+    await filters.locator('[name=brTo]').fill(refDate);
+    await apply.click();
+    await page.waitForURL(u=>u.searchParams.get('brBasis')==='reference');
+    await pair.first().waitFor({state:'detached'});
+    await list.locator('tr').filter({hasText:'BR-REF'}).locator('[data-action=acc-br-dates]').click();
+    assert.equal(await days.getAttribute('min'),refDate);
+    await days.fill(day);
+    assert(await days.evaluate(input=>input.validity.rangeUnderflow));
+    await days.fill(refDate);
+    const transfer=await submit(edit,update);
+    assert.equal(transfer.basis,'reference');
+    assert.equal(transfer.entries[0].transactionRef,'BR-TRANSFER');
+    await page.reload({waitUntil:'domcontentloaded'});
+    await list.locator('tr').filter({hasText:'BR-REF'}).waitFor();
+    assert.equal(await list.locator('[data-br-date-select]').count(),1);
+  });

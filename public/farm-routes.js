@@ -1,4 +1,10 @@
 import { accountingViews, professionalSections } from './accounting-menu.js';
+import { ledgerDate, ledgerParams } from './ledger-filters.js';
+import { trialParams } from './trial-filters.js';
+import {statementParams,statementViews} from './customer-filters.js';
+import {bankParams} from './bank-filters.js';
+import { profitParams } from './profit-filters.js';
+import {ageingSide,ageingViews,payableViews,receivableParams,receivableViews} from './receivable-filters.js';
 import { dimensionPrefix, dimensionReports, validDimensionCode, validDimensionValue } from './accounting-dimensions.js';
 
 // The Next.js page, preview server and browser accept the same set of paths.
@@ -72,25 +78,50 @@ export function farmRoute(candidate) {
       if (name === 'account' && !/^(?:\d{1,12}|[A-Z]{2}\d{1,3})$/.test(value) &&
           !(section === 'general-ledger' && ['asset','liability','equity','income','expense'].includes(value)) &&
           !(section==='dashboard' && /^fx:.{1,80}$/u.test(value))) continue;
-      if (name === 'side' && !['ar','ap'].includes(value)) continue;
+      if (name === 'side' && !['ar','ap'].includes(value) && !(section==='payments' && value==='transfer')) continue;
       if (name === 'day' && !/^20\d\d-\d\d-\d\d$/.test(value)) continue;
       if (name === 'variance' && value !== 'yes') continue;
       if (name === 'groupBy' && value !== 'account') continue;
       if (name === 'period' && !['month','all'].includes(value) &&
-          !(value==='year' && ['sales-invoices','purchase-invoices','payments'].includes(section))) continue;
+          !(value==='year' && ['sales-invoices','purchase-invoices','payments','journal-entry'].includes(section))) continue;
       if (name === 'status' && !['paid','partial','unpaid','free','returned','overdue','cleared','pending','manual'].includes(value) &&
-          !(['sales-invoices','purchase-invoices'].includes(section) && ['draft','posted','cancelled','return','credit','debit','open','credited','delivered','credits'].includes(value)) &&
+          !(receivableViews.includes(section) && value==='credit') &&
+          !(payableViews.includes(section) && ['debit','hold'].includes(value)) &&
+          !(section==='journal-entry' && ['draft','posted','cancelled','automatic','reversed','reversal','bank_cash','opening','depreciation'].includes(value)) &&
+          !(section==='payments' && ['draft','posted','cancelled','unallocated','uncleared'].includes(value)) &&
+          !(['sales-invoices','purchase-invoices'].includes(section) && ['draft','posted','cancelled','return','credit','debit','open','credited','delivered','credits','written_off'].includes(value)) &&
           !(section==='sales-invoices' && value==='financed') &&
           !(section==='purchase-invoices' && ['hold','temporary','debits'].includes(value)) &&
           !(section==='purchase-invoices' && value==='credited')) continue;
     }
     params.set(name, value);
   }
+  const aging=['receivables','payables'].includes(section) && params.has('account') &&
+    ledgerDate(input.get('glFrom')) && ledgerDate(input.get('glTo'));
+  if (section==='general-ledger' || aging) ledgerParams(input,params);
+  if (ageingViews.includes(section)) receivableParams(input,params,ageingSide(section));
+  if (section==='trial-balance') trialParams(input,params);
+  if (section==='bank-feed' || section==='bank-reconciliation') bankParams(input,params,section==='bank-reconciliation');
+  if (section==='bank-accounts') {
+    for (const name of ['baRef','baTerm','baBank']) {
+      const value=input.get(name)?.trim();
+      if (value && value.length<=(name==='baRef'?80:160) && !/[\p{Cc}\p{Cf}]/u.test(value)) params.set(name,value);
+    }
+    for (const [key,list] of Object.entries({baOwner:['company','parties','customer','supplier','employee'],
+      baStatus:['active','disabled','default','linked','card'],baOrder:['name','bank','recent']})) {
+      if (list.includes(input.get(key))) params.set(key,input.get(key));
+    }
+  }
+  if (statementViews.includes(section)) statementParams(input,params,section==='suppliers');
+  if (section==='payments' && ['customer','supplier','other'].includes(input.get('partyType')))
+    params.set('partyType',input.get('partyType'));
+  if (['balance-sheet','profit-and-loss','cash-flow'].includes(section))
+    profitParams(input,params,section==='balance-sheet',section==='cash-flow');
   if (section==='dashboard') for (const key of dashboardFilters) {
     const value = input.get(key);
     if (value && validDashboardFilter(key,value)) params.set(key,value);
   }
-  if (dimensionReports.has(section)) for (const [key, value] of input) {
+  if (aging || statementViews.includes(section) || ageingViews.includes(section) || dimensionReports.has(section)) for (const [key, value] of input) {
     if (key.startsWith(dimensionPrefix) && validDimensionCode(key.slice(dimensionPrefix.length)) &&
         validDimensionValue(value) && !params.has(key)) params.set(key, value);
   }

@@ -1,4 +1,5 @@
 import { loadFarmState } from '../dashboard/_api/state.js';
+import { bankStart } from '../../public/bank-filters.js';
 import { extensionFor, accountingInput, settlementInput } from '../accounts/_components/index.js';
 
 export function createWorkspace(ui) {
@@ -10,7 +11,7 @@ export function createWorkspace(ui) {
 
   async function loadView(lang, signal) {
     const options = { lang, signal };
-    const data = await loadFarmState(api, model.month, options);
+    const data = await loadFarmState(api, model.month, options,model.page==='accounts' && bankStart(model.accountingPath));
     const accounts = model.page === 'settings' && owner() ? await ui.preferences.users(options) : [];
     const entries = model.page === 'audit' && finance() ? await ui.records.entries(options) : [];
     const translations = model.translationView && finance() ? (await ui.preferences.translations(options)).rows : null;
@@ -71,7 +72,7 @@ export function createWorkspace(ui) {
     const editor = dialog?.querySelector('#translation-form');
     const editingAsset = dialog?.querySelector('#event-form[data-type="asset_edit"]');
     const restoreUnits = stockUnits.capture(dialog?.querySelector('#event-form'));
-    const lineEditor = dialog?.querySelector('form[id^="acc-lines-"], #acc-feed-allocate, #acc-feed-statement');
+    const lineEditor = dialog?.querySelector('form[id^="acc-lines-"], #acc-feed-allocate, #acc-feed-statement, #acc-feed-entry, #acc-feed-rule-save, #acc-ba-save');
     const professional = dialog?.querySelector('form:is([id^="acc-p"], #acc-costitem)[data-version]');
     const restoreLines = lineEditor && extensionFor(lineEditor.id)?.capture?.(lineEditor);
     const previousPlan = dialog?.querySelector('#renewal-form input[name=plan]:checked');
@@ -200,7 +201,9 @@ export function createWorkspace(ui) {
         if (first?.form.id.startsWith('acc-collections-')) first.form.dispatchEvent(new Event('draft-restored'));
         if (first?.form.id.startsWith('acc-pbudget-')) first.form.dispatchEvent(new Event('draft-restored'));
         if (first?.form.id === 'acc-feed-auto') first.form.dispatchEvent(new Event('draft-restored'));
+        if (first?.form.id === 'acc-payments-entry') first.form.dispatchEvent(new Event('draft-restored'));
         if (first?.form.id === 'acc-costitem') first.form.dispatchEvent(new Event('draft-restored'));
+        if (first?.form.dataset.journalEntry || first?.form.id==='acc-journals-quick') first.form.dispatchEvent(new Event('draft-restored'));
         const restored = professional && document.getElementById(professional.id);
         if (restored && (professional.dataset.stale ||
             ['version','versions','months','templates','centers'].some(key => professional.dataset[key] !== restored.dataset[key]))) {

@@ -10,6 +10,8 @@ import * as imports from './ledger/imports.js';
 import * as audit from './reports/audit.js';
 import * as credit from './parties/credit.js';
 import * as feed from './banking/feed.js';
+import * as ba from './banking/account-directory.js';
+import * as br from './banking/reconciliation.js';
 import * as tax from './invoices/e-invoicing.js';
 import * as lines from './invoices/lines.js';
 import * as pconfig from './ledger/professional-setup.js';
@@ -19,7 +21,7 @@ import * as policy from './ledger/policy.js';
 import * as costitem from './ledger/cost-items.js';
 
 const extensions = { lines, tax, feed, fx, collections, credit, audit, setup, performance, accruals, shares, banking, consolidation, import: imports };
-const handlers = { ...extensions, pconfig, ptax, pbudget, policy, costitem };
+const handlers = { ...extensions, pconfig, ptax, pbudget, policy, costitem, ba, br };
 const pages = new Map([['cost-items', costitem]]);
 for (const extension of Object.values(extensions)) {
   for (const view of Object.keys(extension.menu(key => key)[2])) pages.set(view, extension);

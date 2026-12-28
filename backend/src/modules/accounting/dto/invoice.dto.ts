@@ -32,3 +32,15 @@ export class OrganizeInvoicesDto {
   assignee?: string;
   tags?: string;
 }
+
+export class OrganizeSalesDto extends OrganizeInvoicesDto {
+  customerGroup?: string;
+  territory?: string;
+  salesPerson?: string;
+  salesPartner?: string;
+}
+
+export class OrganizePurchasesDto extends OrganizeInvoicesDto {
+  supplierGroup?: string;
+  supplierTaxId?: string;
+}

@@ -1,0 +1,44 @@
+.pl-report .gl-quick { grid-template-columns: repeat(auto-fit,minmax(min(100%,165px),1fr)); }
+.pl-report .gl-field[hidden], .pl-report .gl-flags label[hidden] { display: none; }
+.pl-report .gl-flags { row-gap: 5px; }
+.pl-report .gl-field input[type=date] { box-sizing: border-box; }
+.pl-report .form-error { margin: 10px 0 0; }
+.pl-report .pl-templates { margin-top: 12px; }
+.pl-report .gl-balances strong { font-size: clamp(1.1rem,1.7vw,1.45rem); }
+.pl-report .gl-balances small { color: var(--muted); font-size: .8rem; }
+.pl-report .pl-statements {
+  display: flex; gap: 9px 22px; flex-wrap: wrap; align-items: center;
+}
+.pl-report .table-wrap .pl-table th { min-width: 9rem; }
+.pl-report .table-wrap .pl-table th:first-child { min-width: 17rem; }
+.pl-report .table-wrap .pl-table :is(td,th):not(:first-child) { border-inline-start: none; }
+.pl-report .table-wrap .pl-table .pl-subtotal td {
+  font-weight: 700; border-block-start: 1px solid var(--line);
+}
+.pl-report .pl-table td:not(:first-child) .acc-link {
+  color: inherit; font-weight: inherit; text-decoration: none; font-variant-numeric: tabular-nums;
+}
+.pl-report .pl-table td:not(:first-child) .acc-link:is(:hover,:focus-visible) {
+  color: var(--green); text-decoration: underline; text-underline-offset: 3px;
+}
+.pl-report .table-wrap .pl-table td.pl-negative, .pl-report .gl-balances .pl-negative { color: var(--red,#ad3838); }
+.pl-report .pl-sheet { display: none; }
+.pl-report .tb-account span:empty { display: none; }
+@media (max-width: 760px) {
+  .pl-report .table-wrap .pl-table th:first-child { min-width: 10rem; }
+  .pl-report .gl-quick { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .pl-report .gl-quick .gl-field:first-child { grid-column: 1 / -1; }
+  .pl-report .gl-balances { grid-auto-flow: row; grid-template-columns: 1fr; gap: 6px; }
+  .pl-report .gl-balances > div { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; padding: 10px; }
+}
+@media (max-width: 480px) {
+  .pl-report .gl-quick .gl-field:has(input[type=date]) { grid-column: 1 / -1; }
+}
+@media print {
+  .pl-report .pl-statements,.pl-report .table-wrap:has(.pl-sheet) > .pl-table:not(.pl-sheet) { display: none !important; }
+  .pl-report .pl-sheet { display: table; }
+  .pl-report .pl-sheet + .pl-sheet { break-before: page; }
+  .pl-report .gl-balances { margin-block: 8px; break-inside: avoid; }
+  .pl-report .gl-balances > div { padding: 5px; }
+  .pl-report .pl-chart:has(.dash-sample:nth-of-type(n+16)) { display: none; }
+}

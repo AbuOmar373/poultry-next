@@ -24,9 +24,13 @@ export function createWidgets(ui) {
     `<header class="page-head"><div><h1>${E(title)}</h1><p>${E(sub)}</p></div><div class="actions">${actions}</div></header>`;
   const empty = (msg = tr('لا توجد حركات في الفترة'), hint = tr('أضف حركة جديدة من الأزرار أعلاه.')) =>
     `<div class="empty">${I('box')}<strong>${E(msg)}</strong>${E(hint)}</div>`;
+  const tableHead = (title, search) => {
+    const input = search ? `<input type="search" data-column-search aria-label="${E(search + ' · ' + title)}" placeholder="${E(search)}">` : '';
+    return `<th scope="col">${E(title)}${input}</th>`;
+  };
   const table = (heads, rows, options = {}) =>
     rows.length
-      ? `<div class="table-wrap"><table class="${options.compact ? 'compact' : ''}"><thead><tr>${heads.map((h) => `<th scope="col">${E(h)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c ?? '—'}</td>`).join('')}</tr>`).join('')}${options.total ? `<tr class="total">${options.total.map((c) => `<td>${c}</td>`).join('')}</tr>` : ''}</tbody></table></div>`
+      ? `<div class="table-wrap"><table class="${options.compact ? 'compact' : ''}"><thead><tr>${heads.map((h) => tableHead(h, options.columnSearch)).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c,i) => `<td${options.mobileLabels?' data-label="'+E(heads[i] || '')+'"':''}>${c ?? '—'}</td>`).join('')}</tr>`).join('')}${options.total ? `<tr class="total">${options.total.map((c) => `<td>${c}</td>`).join('')}</tr>` : ''}</tbody></table></div>`
       : empty(options.empty, options.hint);
   const list = (rows) =>
     `<div class="summary-list">${rows.map(([l, v]) => `<div><span>${E(l)}</span><strong>${v}</strong></div>`).join('')}</div>`;

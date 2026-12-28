@@ -20,6 +20,7 @@ export class AuditService {
       dataset: await store.load(mode, true),
       exchangeRates: await store.rates.status(mode),
       bankSchedules: await store.bank.schedules(mode),
+      bankRules: (await store.bank.ruleSettings(mode)).rules,
       ...await store.connectionArchive(mode),
       inputTexts: await store.inputTexts(mode),
       audit: await store.getAudit(mode),

@@ -7,7 +7,7 @@ import {
   ReturnItemDto,
 } from './dto/purchases.dto.js';
 import { PurchasesService } from './purchases.service.js';
-import { CancelDeliveryDto, CancelInvoicesDto, OrganizeInvoicesDto, InvoiceDeliveryDto, InvoicePaymentDto } from '../accounting/dto/invoice.dto.js';
+import { CancelDeliveryDto, CancelInvoicesDto, OrganizePurchasesDto, InvoiceDeliveryDto, InvoicePaymentDto } from '../accounting/dto/invoice.dto.js';
 
 @Controller('api')
 @FarmEntry()
@@ -45,7 +45,7 @@ export class PurchasesController {
   }
 
   @Post('accounting/purchase-organize')
-  organize(@Context() ctx: FarmContext, @Body() body: OrganizeInvoicesDto) {
+  organize(@Context() ctx: FarmContext, @Body() body: OrganizePurchasesDto) {
     return this.purchases.organize(ctx, body);
   }
 

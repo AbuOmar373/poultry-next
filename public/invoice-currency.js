@@ -135,8 +135,14 @@ function release(advance,bill,amount,invoiceAmount) {
   return applied ? { value, applied, realized:advance.side === 'ar' ? value - applied : applied - value } : null;
 }
 
+// Wages and purchases share the AP side. An explicit employee advance
+// can settle wages only, even if a supplier has the same party identity.
+export function advanceAppliesTo(advance,bill) {
+  return advance.side===bill.side && (!advance.employee || bill.side==='ap' && bill.account==='212');
+}
+
 export function advanceAllocation(advance, bill, amount) {
-  if (bill && (advance.side !== bill.side || advance.foreign?.currency !== bill.foreign?.currency ||
+  if (bill && (!advanceAppliesTo(advance,bill) || advance.foreign?.currency !== bill.foreign?.currency ||
       advance.foreign?.precision !== bill.foreign?.precision)) return null;
   return release(advance,bill,amount,amount);
 }
@@ -160,7 +166,7 @@ export function advanceRate(rates,currency,side,date,ref,base='SAR') {
 // bought with several advance units, cap the last installment at its nearest
 // inverse price. Never consume excess advance simply because it rounds away.
 function advanceConversion(advance,bill,rates,date,refs,base='SAR') {
-  if (!bill || advance.side !== bill.side || advance.date > date || bill.date > date ||
+  if (!bill || !advanceAppliesTo(advance,bill) || advance.date > date || bill.date > date ||
       ![advance,bill].every(row=>positiveInteger(outstanding(row)) && positiveInteger(row.balance))) return null;
   const available = outstanding(advance), due = outstanding(bill);
   const source = advance.foreign?.currency ?? base, target = bill.foreign?.currency ?? base;

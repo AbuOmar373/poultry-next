@@ -1,0 +1,48 @@
+.cs-desk .gl-quick {
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,180px),1fr));
+  align-items: start;
+}
+.cs-desk .gl-quick .gl-multi { margin-block-start: 1.7rem; }
+.cs-desk .gl-multi [hidden] { display: none; }
+.cs-desk input[type=checkbox] { flex: none; width: 17px; height: 17px; min-height: 0; margin: 0; accent-color: var(--green); }
+.cs-desk .form-error { margin: 8px 0 0; }
+.cs-desk form:not(:has([name=csMode] option[value=ledger]:checked)) .cs-only-ledger,
+.cs-desk form:not(:has([name=csMode] option[value=receivables]:checked)) .cs-only-receivables,
+.cs-desk form:not(:has([name=csMode] option[value=payables]:checked)) .cs-only-payables,
+.cs-desk form:has([name=csMode] option[value=summary]:checked) .cs-only-detail { display: none; }
+.cs-desk .cs-sheet .panel-header { flex-wrap: wrap; }
+.cs-sheet h2, .cs-sheet p, .cs-sheet h3 { overflow-wrap: anywhere; }
+.cs-sheet .cs-age { margin-top: 18px; }
+.cs-age h3 { color: var(--muted); font-size: .92rem; margin-block: 0 8px; }
+.cs-desk .cs-sheet .table-wrap :is(th,td):first-child { min-width: 8rem; }
+.cs-desk .cs-age .table-wrap :is(th,td) { text-align: center; }
+.cs-desk .cs-sheet :is(td,th) { max-width: 19rem; white-space: normal; overflow-wrap: anywhere; }
+.cs-sheet .btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.cs-sheet .num { white-space: nowrap; }
+.cs-sheet .cs-open td:first-child small { display: block; color: var(--muted); }
+.cs-desk .cs-sheet tr:has(.cs-group,.cs-opening,.cs-subtotal) td { background: var(--bg); }
+.cs-sheet .cs-closing, .cs-desk .cs-summary td strong { color: var(--green); }
+@media(max-width:760px) {
+  .cs-desk .gl-quick { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .cs-desk .gl-quick :is(.gl-field:first-child,.gl-multi) { grid-column: 1 / -1; }
+  .cs-desk .gl-quick .gl-multi { margin-block-start: 0; }
+  .cs-desk .gl-quick input[type=date] { padding-inline: 5px; }
+  .cs-sheet .panel-header .actions { flex-wrap: wrap; }
+  .cs-desk .cs-sheet .table-wrap :is(th,td):first-child { min-width: 6rem; max-width: 8rem; }
+}
+@media(max-width:355px) {
+  .cs-desk .gl-quick { grid-template-columns: minmax(0,1fr); }
+}
+@media print {
+  #app .cs-desk :is(.cs-navigation,.panel-header .actions,.tb-matches),
+  #app .acc-detail:has(.cs-sheet) :is(.page-head,.gl-tags) { display: none !important; }
+  #app .cs-desk .cs-sheet { display: block; break-inside: auto; box-shadow: none; border: 0; padding: 0; }
+  #app .cs-desk .cs-sheet + .cs-sheet { break-before: page; }
+  #app .cs-desk .cs-sheet .panel-header { display: block; break-after: avoid; }
+  #app .cs-desk .cs-sheet .table-wrap :is(td,th):first-child { width: 10%; min-width: 0; }
+  #app .cs-desk .cs-sheet .table-wrap button[data-action=detail] {
+    display: inline !important; color: inherit; border: 0; padding: 0; font: inherit; white-space: normal;
+  }
+  #app .cs-desk .cs-sheet .cs-age { break-inside: avoid; }
+  #app .cs-desk .table-wrap :is(.btn,.num) { white-space: normal; overflow-wrap: anywhere; }
+}

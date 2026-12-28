@@ -1,6 +1,8 @@
 import { adjustAccount, openChartForm } from './chart-dialog.js';
+import { defaultAges } from '../../../../public/receivable-filters.js';
 import { baseCurrency, currencyPrecision, currencyStep, moneyScale } from '../../../../public/base-currency.js';
 import { accountLabel } from './account-scope.js';
+import { restrictedAccounts } from '../../../../public/account-types.js';
 import { bankMovements, budgetRows, settingsLabels } from './books.js';
 import { allocationField } from '../banking/allocations.js';
 import { journalIndices as indices } from '../../_api/ledger.js';
@@ -63,7 +65,16 @@ export function selectQuote(field, rates, currency, initial, tr, base = baseCurr
 
 // Recompute on every invoice, date, wallet, rate or withholding change. Domestic
 // invoices only need a wallet quote, matching currencies share one quote.
-export function settlementInput(form, {state, tr, F}, changed) {
+export function settlementInput(form, {state, tr, F, month, monthName}, changed) {
+  const source = form?.elements.cashAccount;
+  if (form?.dataset?.type === 'pay' && source) {
+    const policy = state.professional?.find(r => r.kind === 'policy' && !r.disabled);
+    const value = policy?.showBalances === false ? null : state.balances?.[source.value];
+    const balance = value == null ? '' : [tr('الرصيد الدفتري'), month && monthName?.(month),
+      F(value / moneyScale(state), currencyPrecision(state)) + ' ' + baseCurrency(state)].filter(Boolean).join(' · ');
+    const hint = source.options.length <= 2 ? tr('يمكنك إضافة حساب بنك أو صندوق من القائمة.') : '';
+    helpFor(source).textContent = [balance, hint].filter(Boolean).join(' · ');
+  }
   const field = form?.elements.settlementRateRef;
   if (!field) return;
   const { invoice, date, amount, fxAccount, cashAccount, paymentRateRef, withholdingRate } = form.elements;
@@ -186,15 +197,24 @@ export function extraAccountingFields(type, { state, tr, df, nf, sf }) {
   if (['sale', 'purchase'].includes(type))
     fields.push({ ...nf('taxRate', tr('ضريبة القيمة المضافة (%)'), settings?.[type + 'Tax'] ?? '', '0.01'), max: 100, required: false,
       help: tr('تضاف إلى المبلغ قبل الضريبة، شاملًا نقل المشتريات.') });
-  if (type === 'pay') fields.push({ ...nf('withholdingRate', tr('نسبة الاستقطاع'), '', '0.01'), max:99.99, required:false,
-    help: tr('للموردين فقط. أدخل مبلغ السداد قبل الاستقطاع. يُدفع الصافي ويُثبت الفرق كمستحق.') });
-  if (['capital','draw','open_cash','receive','pay'].includes(type)) {
+  const setup = setupFields(type,{state,tr,sf});
+  const mode = setup.find(field => field.name === 'paymentMode')?.value;
+  const selected = mode && state.setup.find(row => row.ref === mode)?.defaultAccount;
+  const preferred = selected || settings?.cashAccount || '111';
+  if (type === 'pay') {
+    fields.push({ ...nf('withholdingRate', tr('نسبة الاستقطاع'), '', '0.01'), max:99.99, required:false,
+      help: tr('للموردين فقط. أدخل مبلغ السداد قبل الاستقطاع. يُدفع الصافي ويُثبت الفرق كمستحق.') });
+    const blocked = restrictedAccounts(state.chartOfAccounts);
+    const cash = state.chartOfAccounts.filter(a => a.cash && !a.isGroup && !blocked.has(a.code))
+      .map(a => [a.code, accountLabel(a)]);
+    // A blocked default requires a new choice, never a silent switch to another ledger.
+    fields.unshift({ ...sf('cashAccount', tr('حساب الدفع'), cash,
+      cash.some(([code]) => code === preferred) ? preferred : '', true, tr('الرصيد الدفتري')), full: true });
+  } else if (['capital','draw','open_cash','receive'].includes(type)) {
     const cash = state.chartOfAccounts.filter(a => a.cash).map(a => [a.code, accountLabel(a)]);
-    const ref = ['receive','pay'].includes(type) && state.professional?.find(r => r.kind === 'policy')?.paymentMode;
-    const selected = ref && state.setup.find(r => r.ref === ref)?.defaultAccount;
-    if (cash.length > 1) fields.push(sf('cashAccount', tr('حساب نقدي'), cash, selected || settings.cashAccount));
+    if (cash.length > 1) fields.push(sf('cashAccount', tr('حساب نقدي'), cash, preferred));
   }
-  return fields.concat(setupFields(type,{state,tr,sf}));
+  return fields.concat(setup);
 }
 
 function journalRow({ field, sf, nf, btn, tr, state }, index) {
@@ -225,12 +245,16 @@ function updateLines(form, { M, tr, E, state }) {
 export function accountingInput(el, ctx) {
   if (el.id === 'f-statement') {
     const output = el.closest('.acc-check').querySelector('[data-acc-difference]');
-    const diff = Math.round(Number(el.value) * moneyScale(ctx.state)) - Number(output.dataset.accDifference);
-    output.innerHTML = el.value && el.validity.valid ? ctx.M(diff) : '—';
+    const digits=Number(output.dataset.precision);
+    const scale=Number.isInteger(digits)?10**digits:moneyScale(ctx.state);
+    const diff = Math.round(Number(el.value) * scale) - Number(output.dataset.accDifference);
+    if (Number.isInteger(digits)) output.textContent=el.value && el.validity.valid && Number.isSafeInteger(diff)?
+      ctx.F(diff/scale,digits):'—';
+    else output.innerHTML = el.value && el.validity.valid ? ctx.M(diff) : '—';
     output.className = diff && el.value ? 'bad' : 'good';
   }
   if (el.form?.id === 'acc-account') adjustAccount(el.form, ctx, el.name);
-  if (el.form?.id === 'acc-journal') updateLines(el.form, ctx);
+  if (el.form?.id === 'acc-journal' && !el.form.journalEditor) updateLines(el.form, ctx);
   if (el.form?.id === 'acc-transfer') {
     const { source, destination } = el.form.elements;
     if (source.value === destination.value) destination.value = '';
@@ -244,6 +268,7 @@ export function accountingDialog(context, action, value, previous) {
   const { state, tr, E, M, btn, dialog, formHTML, nf, tf, sf, df, defaultDate, newRef, month, monthName } = ctx;
   if (action === 'acc-add' || action === 'acc-remove') {
     const form = document.getElementById('acc-journal');
+    if (form.journalEditor) return form.journalEditor.changeRows(action,value);
     const lines = indices(form);
     if (action === 'acc-add' && lines.length < 100) {
       const index = Math.max(...lines) + 1;
@@ -264,6 +289,10 @@ export function accountingDialog(context, action, value, previous) {
       { ...sf('cashAccount', labels.cashAccount, cash, values.cashAccount), full: true },
       ...['saleDays','purchaseDays'].map(name => ({ ...nf(name, labels[name], values[name], '1'), max: 3650 })),
       ...['saleTax','purchaseTax'].map(name => ({ ...nf(name, labels[name], values[name], '0.01'), max: 100, required: false })),
+      { ...tf('ageingRange',tr('حدود أعمار الذمم الافتراضية بالأيام'),values.ageingRange || defaultAges.join(', '),false,
+        tr('أدخل حدودًا متزايدة للأعمار وافصل بينها بفواصل.')),maxLength:96,full:true },
+      ...(ctx.isOwner ? [{...df('periodicFrom',tr('بداية الجرد الدوري للمواد'),values.periodicFrom,false),full:true,
+        help:tr('اتركه فارغًا للجرد المستمر. من هذا التاريخ تُسجّل حركات المواد في المصروفات ويجب تسوية المخزون قبل الإقفال. لا يمكن تغيير الطريقة بعد استخدامها.')}] : []),
     ];
   } else if (action === 'acc-account') {
     return openChartForm(ctx,action,value);

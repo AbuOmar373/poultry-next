@@ -127,6 +127,9 @@ function taxRegister({ state, tr, TYPE }, from, invoices) {
 
 function ledgerHealth({ state, tr }) {
   const balance = (...codes) => sum(codes, (code) => state.balances[code]);
+  // Operating history includes the result already transferred to equity.
+  const transferred = sum(state.journal, entry => entry.periodClosing === true ?
+    sum(entry.lines, line => state.accounts[line.account][1] === 'equity' ? line.credit - line.debit : 0) : 0);
   // Each wallet disposal and each obligation can realize its own difference.
   // Unlinks reverse the obligation only. Keep the original movements intact.
   const realized = [state.fx.movements, state.fx.settlements, state.collections.allocations,
@@ -142,7 +145,7 @@ function ledgerHealth({ state, tr }) {
     lines: [
       match(tr('ميزان المراجعة'), sum(state.trial, (r) => r.debit), sum(state.trial, (r) => r.credit)),
       match(tr('المركز المالي'), state.netAssets, state.liabilities + state.equity),
-      match(tr('النتائج التراكمية'), state.earnings, sum(state.history, (r) => r.result)),
+      match(tr('النتائج التراكمية'), state.earnings + transferred, sum(state.history, (r) => r.result)),
       match(ledger('112'), balance('112'), outstanding('112')),
       match(ledger('211'), -balance('211'), outstanding('211')),
       match(ledger('212'), -balance('212'), outstanding('212')),
@@ -159,7 +162,7 @@ function ledgerHealth({ state, tr }) {
       match(tr('مخزون المواد'), balance('121', '122', '123', '125'), sum(state.inventory, (r) => r.value)),
       match(ledger('124'), balance('124'), sum(state.flocks, (r) => r.eggValue)),
       match(tr('صافي الأصول الثابتة والإنشاءات'), balance('130', '131', '132', '133', '134', '135', '139'),
-        sum(state.assets, (r) => r.cost - r.accumulated)),
+        sum(state.assets, (r) => r.disposed ? 0 : r.cost - r.accumulated)),
       match(tr('صافي قيمة القطعان'), balance('141', '142', '149'), sum(state.flocks, (r) => r.rear + r.gross - r.loaded)),
       match(ledger('501'), balance('501'), 0),
     ],

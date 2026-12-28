@@ -39,6 +39,8 @@ export class ReconcilePaymentsDto {
 
 export class AccountingSettingsDto {
   version!: number;
+  periodicFrom?: string;
+  ageingRange?: string;
   cashAccount!: string;
   saleDays!: string | number;
   purchaseDays!: string | number;
@@ -68,4 +70,42 @@ export class InvoiceDraftDto {
 export class VoidEventDto {
   ref!: string;
   reason!: string;
+}
+
+class EntryCommandDto<Extra extends string = never> {
+  action!: 'save' | 'submit' | 'delete' | 'cancel' | 'organize' | Extra;
+  originalRef?: string;
+  version?: number;
+  event?: Record<string, unknown>;
+  drafts?: { originalRef: string; version: number }[];
+  refs?: string[];
+  reason?: string;
+  entries?: { ref: string; version: number }[];
+  tags?: string;
+  assignee?: string;
+}
+
+export class PaymentEntryDto extends EntryCommandDto<'previewPayables' | 'draftPayables'> {
+  date?: string;
+  token?: string;
+}
+export class JournalEntryDto extends EntryCommandDto<'grant' | 'pair' | 'repeat' | 'disposal'> {
+  asset?: string;
+  lossAccount?: string;
+  date?: string;
+  sender?: string;
+  enabled?: boolean;
+  debit?: string;
+  credit?: string;
+  limit?: string;
+  expires?: string;
+  rateRef?: string;
+  target?: string;
+  grantVersion?: number;
+  operation?: 'configure' | 'pause' | 'resume';
+  start?: string;
+  end?: string;
+  lastDay?: boolean;
+  frequency?: string;
+  output?: 'save' | 'submit';
 }

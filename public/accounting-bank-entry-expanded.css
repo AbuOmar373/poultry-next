@@ -1,0 +1,41 @@
+#dialog:has(#acc-feed-entry) [data-entry-expand] {
+  margin-inline-start:auto;
+  flex:none;
+}
+#dialog:has(#acc-feed-entry) .dialog-head [data-action="close-dialog"] {
+  order:1;
+}
+#dialog:has(#acc-feed-entry[data-expanded]) {
+  width:100vw;
+  max-width:100vw;
+  height:100dvh;
+  max-height:100dvh;
+  border:0;
+  border-radius:0;
+}
+#dialog:has(#acc-feed-entry[data-expanded]) .dialog-head {
+  z-index:3;
+  flex-wrap:wrap;
+}
+#dialog:has(#acc-feed-entry[data-expanded]) .dialog-body {
+  max-width:1240px;
+  margin-inline:auto;
+}
+#acc-feed-entry[data-expanded] .form-foot {
+  position:sticky;
+  bottom:0;
+  padding-block:14px;
+  background:var(--panel,#fff);
+  z-index:2;
+}
+@media (min-width:900px) {
+  #acc-feed-entry[data-expanded] .form-grid {
+    grid-template-columns:repeat(3,minmax(0,1fr));
+  }
+  #acc-feed-entry[data-expanded] [data-entry-line] .form-grid {
+    grid-template-columns:minmax(14rem,1.8fr) repeat(2,minmax(7rem,.75fr)) repeat(2,minmax(0,1.1fr));
+  }
+  #acc-feed-entry[data-expanded] [data-entry-line] .field.full {
+    grid-column:auto;
+  }
+}

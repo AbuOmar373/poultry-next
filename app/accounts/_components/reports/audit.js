@@ -93,6 +93,7 @@ function journals(ctx, exporting) {
 
 const categories = { land: '131', building: '132', equipment: '133', vehicle: '134', other: '135' };
 const fixed = new Set(['130', ...Object.values(categories)]);
+const disposedIn = (a,month) => a.disposed?.date.slice(0,7)===month;
 
 function balances(ctx, exporting) {
   const { state, tr, params, link } = ctx;
@@ -110,12 +111,22 @@ function balances(ctx, exporting) {
       changes.set(key, (changes.get(key) || 0) + line.debit - line.credit);
   }
   const rows = new Map();
+  const removals = state.assets.some(a=>disposedIn(a,state.month));
+  const references = !grouped && state.assets.some(a=>a.disposed);
   for (const a of state.assets) {
     const id = a.ready ? categories[a.category] : '130';
     const key = grouped ? id : a.code;
-    const delta = changes.get(a.code) || 0;
+    const removed = disposedIn(a,state.month);
+    const cost = a.disposed ? 0 : a.cost;
+    const accumulated = a.disposed ? 0 : a.accumulated;
+    const removedCost = removed ? a.cost : 0;
+    const removedDepreciation = removed ? a.accumulated : 0;
+    const delta = (changes.get(a.code) || 0) - removedCost;
     const charge = [...a.allocations, ...a.priorAllocations].reduce((n, r) => n + r.periodDepreciation, 0);
-    const values = [a.cost - delta, delta, a.cost, a.accumulated - charge, charge, a.accumulated, a.cost - a.accumulated];
+    // A disposal removes the full accumulated amount, including the charge
+    // booked earlier this month. It does not reverse that month's expense.
+    const values = [cost - delta, delta, cost, accumulated + removedDepreciation - charge, charge,
+      accumulated, cost - accumulated, ...(removals ? [removedCost,removedDepreciation] : [])];
     if (!rows.has(key)) rows.set(key, [
       grouped ? { text: 0 } : jump('asset-depreciation-ledger', assetName(a), { asset: a.code }),
       account(state, id), ...values.map(() => 0),
@@ -123,14 +134,17 @@ function balances(ctx, exporting) {
     const row = rows.get(key);
     if (grouped) row[0].text++;
     values.forEach((v, i) => { row[i + 2] += v; });
+    if (references) row.push(a.disposed?.date ?? '',a.disposed ? doc(a.disposed.ref) : '');
   }
   const controls = exporting ? '' : select(ctx, 'groupBy', tr('تجميع حسب'), grouped ? 'account' : '',
     [['', tr('الأصل')], ['account', tr('الحساب')]]) +
     link('asset-depreciation-ledger', tr('دفتر إهلاك الأصول'), {}, 'btn small');
   return grid(ctx, exporting, tr('يُعرض الأصل بتصنيفه الحالي. تشمل تكلفة أول المدة الأصول الافتتاحية وتشمل حركة التكلفة التعديلات.'),
     [grouped ? tr('العدد') : tr('الأصل'), tr('الحساب'), tr('تكلفة أول المدة'), tr('حركة التكلفة'), tr('تكلفة آخر المدة'),
-      tr('مجمع أول المدة'), tr('إهلاك الشهر'), tr('مجمع الإهلاك'), tr('صافي القيمة الدفترية')],
-    [...rows.values()], [2, 3, 4, 5, 6, 7, 8], controls);
+      tr('مجمع أول المدة'), tr('إهلاك الشهر'), tr('مجمع الإهلاك'), tr('صافي القيمة الدفترية'),
+      ...(removals ? [tr('التكلفة المستبعدة'),tr('مجمع الإهلاك المستبعد')] : []),
+      ...(references ? [tr('تاريخ استبعاد الأصل'),tr('مرجع استبعاد الأصل')] : [])],
+    [...rows.values()], [2, 3, 4, 5, 6, 7, 8, ...(removals ? [9,10] : [])], controls);
 }
 
 function depreciation(ctx, exporting) {
@@ -141,6 +155,8 @@ function depreciation(ctx, exporting) {
   const barn = barns.has(params.get('barn')) ? params.get('barn') : '';
   const accumulated = new Map(state.assets.map(a => [a.code, a.openingAccumulated]));
   const rows = [];
+  const disposals = state.assets.filter(a=>disposedIn(a,state.month) && (!asset || a.code===asset) &&
+    (!barn || [...a.allocations,...a.priorAllocations].some(s=>s.barn===barn)));
   // Apply the full asset's history before filtering by barn. Filtering must
   // never drop prior allocations from its accumulated depreciation.
   for (const m of [...state.depreciationMoves].sort((a, b) => a.date.localeCompare(b.date))) {
@@ -149,8 +165,15 @@ function depreciation(ctx, exporting) {
     if (m.date.slice(0, 7) !== state.month || (asset && m.asset !== asset) || (barn && m.barn !== barn)) continue;
     const a = assets.get(m.asset);
     rows.push([m.date, jump('asset-depreciation-ledger', assetName(a), { asset: a.code }), barns.get(m.barn),
-      m.cost, before, m.amount, before + m.amount, m.cost - before - m.amount]);
+      m.cost, before, m.amount, before + m.amount, m.cost - before - m.amount,
+      ...(disposals.length ? [0,0,''] : [])]);
   }
+  // One closing movement for the asset, never one per barn or allocation.
+  // Sort it after any same-day depreciation.
+  for (const a of disposals) rows.push([a.disposed.date,
+    jump('asset-depreciation-ledger',assetName(a),{asset:a.code}),'—',
+    0,a.accumulated,0,0,0,a.cost,a.accumulated,doc(a.disposed.ref)]);
+  if (disposals.length) rows.sort((a,b)=>a[0].localeCompare(b[0]));
   const tools = exporting ? '' : select(ctx, 'asset', tr('الأصل'), asset,
     [['', tr('الكل')], ...state.assets.map(a => [a.code, assetName(a)])]) +
     select(ctx, 'barn', tr('الحظيرة'), barn, [['', tr('الكل')], ...barns]) +
@@ -159,7 +182,9 @@ function depreciation(ctx, exporting) {
   return grid(ctx, exporting,
     tr('كل سطر يمثل حصة حظيرة. يظهر المجمع وصافي القيمة للأصل كله بعد احتساب كل حصة، حتى عند تصفية الحظائر.'),
     [tr('التاريخ'), tr('الأصل'), tr('الحظيرة'), tr('التكلفة'), tr('المجمع السابق'), tr('حصة الإهلاك'),
-      tr('مجمع الإهلاك'), tr('صافي القيمة الدفترية')], rows, [5], tools);
+      tr('مجمع الإهلاك'), tr('صافي القيمة الدفترية'),
+      ...(disposals.length ? [tr('التكلفة المستبعدة'),tr('مجمع الإهلاك المستبعد'),tr('مرجع استبعاد الأصل')] : [])],
+    rows, disposals.length ? [5,8,9] : [5], tools);
 }
 
 export function render(ctx, exporting = false) {

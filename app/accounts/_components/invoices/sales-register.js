@@ -17,13 +17,13 @@ export const salesStatuses = (tr,purchase=false) => ({
 });
 
 export const salesSort = (tr,purchase=false) => ({
-  ...(purchase && {supplierBill:tr('رقم فاتورة المورد'),billDate:tr('تاريخ فاتورة المورد'),releaseDate:tr('تاريخ رفع التعليق')}),
+  ...(purchase && {supplierBill:tr('رقم فاتورة المورد'),supplierGroup:tr('مجموعة الموردين'),billDate:tr('تاريخ فاتورة المورد'),releaseDate:tr('تاريخ رفع التعليق')}),
   date:tr('تاريخ الترحيل'),dueDate:tr('تاريخ الاستحقاق'),ref:tr('رقم الفاتورة'),party:purchase?tr('اسم المورد'):tr('اسم العميل'),
   total:tr('الإجمالي'),balance:tr('الباقي'),status:tr('الحالة'),
 });
 
 export function salesPreferences(purchase=false) {
-  return {purchase,bill:'',order:'',selection:new Set(),text:'',client:'',item:'',tag:'',assignee:'',currency:'',start:'',end:'',min:'',max:'',
+  return {purchase,bill:'',supplierGroup:'',order:'',selection:new Set(),text:'',client:'',item:'',tag:'',assignee:'',currency:'',start:'',end:'',min:'',max:'',
     dueStart:'',dueEnd:'',onlyStarred:false,view:'list',sort:'date',desc:true,limit:20,size:20,
     advanced:false,columns:['party','status','date','dueDate',...(purchase?['supplierBill']:[]),'total','ref'],stars:[]};
 }
@@ -104,6 +104,7 @@ export function salesRows(ctx) {
     row.party = customers.get(row.key);
     if (purchase) {
       row.supplierBill = row.event?.supplierBill;
+      row.supplierGroup = assignments.get(row.original || row.ref)?.supplierGroup;
       row.billDate = row.event?.billDate;
       row.hold = row.balance ? activeHolds.get(row.ref) : undefined;
       row.releaseDate = row.hold?.releaseDate;
@@ -136,8 +137,9 @@ export function salesRegister(ctx) {
     const tags = r.organization?.tags ?? '';
     if (s.assignee && s.assignee!==r.organization?.assignee) return false;
     if (s.tag && !matchesSearch(s.tag,tags)) return false;
-    if (s.text && !matchesSearch(s.text,r.ref,r.party,r.event?.customerOrder,r.event?.purchaseOrder,r.supplierBill,tags,r.delivery?.ref,r.original)) return false;
+    if (s.text && !matchesSearch(s.text,r.ref,r.party,r.event?.customerOrder,r.event?.purchaseOrder,r.supplierBill,r.supplierGroup,tags,r.delivery?.ref,r.original)) return false;
     if (s.bill && !matchesSearch(s.bill,r.supplierBill)) return false;
+    if (s.supplierGroup && !matchesSearch(s.supplierGroup,r.supplierGroup)) return false;
     if (s.order && !matchesSearch(s.order,r.event?.purchaseOrder)) return false;
     if (s.client && !matchesSearch(s.client,r.party)) return false;
     if (s.item && !(r.event?.lines ?? [r.event]).some(line=>{
@@ -165,16 +167,22 @@ export function salesRegister(ctx) {
 export function exportSales(ctx,report) {
   const {tr,state,csv} = ctx;
   const rows = report.selected.length ? report.selected : report.rows;
+  const writeOff = rows.some(r=>r.writtenOff);
+  const foreignWriteOff = rows.some(r=>r.foreign?.writtenOff);
   const scale = moneyScale(state);
   const amount = n=>n==null ? '' : n/scale;
   const purchase = ctx.view==='purchase-invoices';
   return csv(ctx.view,[tr('الفاتورة'),purchase?tr('المورد'):tr('العميل'),tr('الحالة'),tr('تاريخ الترحيل'),tr('تاريخ الاستحقاق'),
     tr('العملة'),tr('المبلغ بعملة الفاتورة'),tr('العملة الأساسية'),tr('قبل الضريبة'),tr('الضريبة'),tr('الإجمالي'),
     tr('المرتجعات'),tr('صافي الإشعارات'),tr('المسدد'),tr('الباقي'),tr('المبلغ المتأخر'),purchase?tr('إشعار الاستلام'):tr('إشعار التسليم'),tr('المكلّف'),tr('الوسوم'),
-    ...(purchase?[tr('رقم فاتورة المورد'),tr('تاريخ فاتورة المورد'),tr('أمر الشراء'),tr('سبب التعليق'),tr('تاريخ رفع التعليق')]:[])],
+    ...(writeOff?[tr('المبلغ المشطوب'),tr('قيد شطب')]:[]),
+    ...(foreignWriteOff?[tr('المبلغ المشطوب بعملة الفاتورة')]:[]),
+    ...(purchase?[tr('رقم فاتورة المورد'),tr('تاريخ فاتورة المورد'),tr('أمر الشراء'),tr('سبب التعليق'),tr('تاريخ رفع التعليق'),tr('مجموعة الموردين')]:[])],
     rows.map(r=>[r.ref,r.party,r.statusText,r.date,r.dueDate??'',r.currency,
       r.foreign ? r.foreign.total/10**r.foreign.precision : amount(r.total),baseCurrency(state),
       ...['net','tax','total','returned','adjusted','paid','balance','overdue'].map(key=>amount(r[key])),
       r.delivery?.ref??'',r.assignee??'',r.organization?.tags ?? '',
-      ...(purchase?[r.supplierBill??'',r.billDate??'',r.event?.purchaseOrder??'',r.hold?.reason??'',r.releaseDate??'']:[])]));
+      ...(writeOff?[amount(r.writtenOff),r.writeOffRef ?? '']:[]),
+      ...(foreignWriteOff?[r.foreign ? (r.foreign.writtenOff || 0)/10**r.foreign.precision : amount(r.writtenOff)]:[]),
+      ...(purchase?[r.supplierBill??'',r.billDate??'',r.event?.purchaseOrder??'',r.hold?.reason??'',r.releaseDate??'',r.supplierGroup??'']:[])]));
 }

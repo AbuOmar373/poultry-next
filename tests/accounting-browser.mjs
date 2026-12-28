@@ -62,7 +62,7 @@ export async function checkAccounting(owner, origin) {
   await jump('journal-entry');
   await action('acc-journal').click();
   await submit({ ref: 'ACCT-DEMO', account0: '1108', debit0: '175.25', account1: '301',
-    credit1: '175.25', note: 'تمويل للتدريب' });
+    credit1: '175.25', note: 'تمويل للتدريب' }, 'accounting/journal-entry');
   await jump('general-ledger');
   await owner.locator('[data-acc-filter=account]').selectOption('1108');
   await owner.reload({ waitUntil: 'domcontentloaded' });
@@ -254,8 +254,7 @@ export async function checkAccounting(owner, origin) {
   await action('acc-consolidation-clear').click();
   assert.doesNotMatch(await owner.locator('.accounting').innerText(), /demo-peer/);
 
-  // Use one journal template twice. The center includes both expenses, while
-  // adding the book filter should keep only the second one and its amount.
+  // Verify the common book, all books and then the selected book separately.
   await jump('cost-centers');
   await enter('acc-setup-cost_center', { ref: 'ACCT-CC', name: 'مركز التدريب' });
   await jump('finance-books');
@@ -274,6 +273,10 @@ export async function checkAccounting(owner, origin) {
   const book = owner.locator('[data-acc-filter=book]');
   const expense = owner.locator('.accounting tbody tr').filter({ hasText: '513 ·' });
   await center.selectOption('ACCT-CC');
+  assert.equal(await expense.locator('.num').nth(2).innerText(), '13.25');
+  await owner.locator('.tb-options > summary').click();
+  await owner.locator('[data-tb-flag=allBooks]').check();
+  await action('acc-tb-apply').click();
   assert.equal(await expense.locator('.num').nth(2).innerText(), '15.75');
   await book.selectOption('ACCT-BOOK');
   assert.equal(await expense.locator('.num').nth(2).innerText(), '2.50');

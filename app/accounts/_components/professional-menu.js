@@ -25,6 +25,8 @@ export function professionalMenu(tr) {
       link('profitability', tr('تحليل الربحية')),
       link('receivables', tr('الذمم المدينة')),
       link('payables', tr('الذمم الدائنة')),
+      link('customers', tr('كشوف حساب العملاء')),
+      link('suppliers', tr('كشوف حساب الموردين')),
     ]),
     group('banking', tr('الخدمات المصرفية'), 'bank', [
       link('bank-feed', tr('الخدمات المصرفية')),

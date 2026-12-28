@@ -18,6 +18,10 @@ export class DashboardService {
       result.monthlyReports = reports;
       result.cancelledPurchases = await store.cancelledPurchases(mode, month);
       result.cancelledSales = await store.cancelledSales(mode, month);
+      result.cancelledJournals = await store.cancelledJournals(mode, month, data);
+      result.cancelledLedger = await store.cancelledLedger(mode, month, data);
+      result.journalAutomation = await store.journalAutomation(mode, data);
+      result.cancelledPayments = await store.cancelledPayments(mode, month);
       result.salesAssignees = await store.salesAssignees(lang);
       if (owner(u) && data.closedThrough) {
         const last = data.closedThrough.slice(0, 7);
@@ -25,7 +29,10 @@ export class DashboardService {
           ? reports.find(r => r.status === 'current')?.version ?? null
           : await store.monthly.currentVersion(mode, last);
       }
-      result.bankFeed = await store.bank.status(mode, month, totals.fx.accounts, totals.baseCurrency);
+      const bankFrom=url.searchParams.get('bankFrom');
+      result.bankFeed = await store.bank.status(mode, month, totals.fx.accounts, totals.baseCurrency,
+        bankFrom==='all'?data.start:bankFrom || undefined);
+      result.bankDirectory = await store.bankDirectory.list(mode,data,result);
       result.exchangeRates = await store.rates.status(mode);
       result.taxDocuments = await store.tax.status(mode, month, totals.baseCurrency);
     }

@@ -88,9 +88,29 @@ export function createSales(ui,context,openAccounting) {
     openAccounting(path+'?'+params,false);
   }
   async function action(a,b,ref) {
+    const name = a.slice('acc-sales-'.length);
+    const address = model.page==='accounts' && model.accountingPath.split('?')[0];
+    if (address==='/accounts/receivables' || address==='/accounts/payables') {
+      const purchase = address==='/accounts/payables';
+      // Opening a linked note must not switch to the invoice register or
+      // expose cancellation actions in a historical report.
+      if (name!=='delivery-view' && name!==(purchase?'payable':'receivable')) return;
+      // Preserve the revision the user opened when a live refresh restores
+      // a partially edited dialog over a newer copy of the same invoice.
+      const assignments = purchase ? model.state.purchaseOrganization : model.state.salesOrganization;
+      const organization = assignments?.find(o=>o.ref===ref);
+      const d = document.getElementById('dialog');
+      d.reopen = ()=>{
+        const ctx = {...page(),sales:{purchase}};
+        if (name==='delivery-view') return deliveryDialog(ctx,name,ref);
+        const invoice = ctx.state.events.find(e=>e.type===(purchase?'purchase':'sale') && e.ref===ref);
+        if (!invoice) return;
+        return salesBatchForm(ctx,name,[{...invoice,organization}]);
+      };
+      return d.reopen();
+    }
     const s = current();
     if (!s) return;
-    const name = a.slice('acc-sales-'.length);
     const menu = b.closest('details');
     if (menu) menu.open = false;
     if (name==='clear') {
@@ -155,7 +175,7 @@ export function createSales(ui,context,openAccounting) {
     if (!s) return;
     resetSelection();
     if (['acc-lines-sale','acc-lines-purchase','acc-sales-cancel','acc-sales-submit'].includes(form.id)) {
-      s.text = s.client = s.bill = s.order = s.item = s.start = s.end = s.min = s.max = s.currency = s.dueStart = s.dueEnd = s.tag = s.assignee = '';
+      s.text = s.client = s.bill = s.supplierGroup = s.order = s.item = s.start = s.end = s.min = s.max = s.currency = s.dueStart = s.dueEnd = s.tag = s.assignee = '';
       s.onlyStarred = false;
       const params = new URLSearchParams(model.accountingPath.split('?')[1]);
       params.delete('party');

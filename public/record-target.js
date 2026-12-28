@@ -76,7 +76,10 @@ export function recordTarget(data, control) {
   if (!selected) return;
   const { kind, row, code } = selected;
   const name = row.name || code;
-  return links[kind] ? { kind, code, name, href: links[kind](code) } : { kind, code, name };
+  if (!links[kind]) return { kind, code, name };
+  const fields = control.form?.elements;
+  const wages = kind === 'supplier' && (fields?.direction?.value === 'wages' || fields?.wages?.value === 'yes');
+  return { kind, code, name, href: links[kind](code) + (wages ? '&csType=other' : '') };
 }
 
 // Only expose display fields from the current farm snapshot. A role may

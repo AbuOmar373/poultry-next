@@ -51,7 +51,7 @@ function outstanding(rows, side, tr) {
 // Do not export invoices, parties, notes, user information or journal references.
 export function snapshot(ctx) {
   const { state, tenant, month, tr } = ctx;
-  const opening = new Set(state.events.filter(e => e.type.startsWith('open_')).map(e => e.ref));
+  const opening = new Set(state.events.filter(e => e.type.startsWith('open_') || e.opening).map(e => e.ref));
   const cash = new Set(state.chartOfAccounts.filter(a => a.cash).map(a => a.code));
   const rows = new Map(state.trial.map(({ account, name, group, debit, credit }) => [account,
     { account, name, group, cash: cash.has(account), opening: debit - credit, debit: 0, credit: 0 }]));
@@ -61,6 +61,10 @@ export function snapshot(ctx) {
       const row = rows.get(account);
       row.debit = checked(row.debit + debit, tr);
       row.credit = checked(row.credit + credit, tr);
+      // Keep closing transfers in posted balances but distinguish them from
+      // operating activity without exporting individual journal documents.
+      if (entry.periodClosing === true)
+        row.closingTransfer = checked((row.closingTransfer ?? 0) + (debit - credit), tr);
     }
   }
   for (const row of rows.values()) row.opening = checked(row.opening - (row.debit - row.credit), tr);
@@ -84,20 +88,26 @@ export function readSnapshot(raw, { month, state, tr }) {
   if (doc.currency !== baseCurrency(state) || doc.month !== month || doc.mode !== state.mode)
     throw Error(tr('اختر ملفًا بالريال السعودي للشهر ووضع العمل الحاليين.'));
   const codes = new Set();
-  let initial = 0, dr = 0, cr = 0;
+  let initial = 0, dr = 0, cr = 0, transfers = 0;
   const rows = doc.rows.map(row => {
     if (!row || typeof row.account !== 'string' || !/^[A-Z0-9]{1,12}$/.test(row.account) || codes.has(row.account) ||
         !validText(row.name) || !groups.has(row.group) || typeof row.cash !== 'boolean' || (row.cash && row.group !== 'asset') ||
         ![row.opening, row.debit, row.credit].every(Number.isSafeInteger) || row.debit < 0 || row.credit < 0) throw invalid();
-    const { account, name, group, cash, opening, debit, credit } = row;
+    const { account, name, group, cash, opening, debit, credit, closingTransfer } = row;
+    if (closingTransfer !== undefined) {
+      if (!Number.isSafeInteger(closingTransfer) || closingTransfer > debit || closingTransfer < -credit ||
+          !['income','expense','equity'].includes(group)) throw invalid();
+      transfers = checked(transfers + closingTransfer, tr);
+    }
     codes.add(account);
     initial = checked(initial + opening, tr);
     dr = checked(dr + debit, tr);
     cr = checked(cr + credit, tr);
     checked(opening + (debit - credit), tr);
-    return { account, name, group, cash, opening, debit, credit };
+    return { account, name, group, cash, opening, debit, credit,
+      ...(closingTransfer !== undefined ? {closingTransfer} : {}) };
   });
-  if (initial !== 0 || dr !== cr) throw invalid();
+  if (initial !== 0 || dr !== cr || transfers !== 0) throw invalid();
   const farm = { tenant: doc.tenant, name: doc.name, currency: doc.currency, rows };
   if (doc.aging === undefined) return farm; // Earlier v1 files contain ledger totals only.
   const cutoff = doc.aging?.cutoff;
@@ -125,8 +135,9 @@ function amounts(rows, tr) {
     if (row.group === 'liability') add('liabilities', -end);
     if (row.group === 'equity') add('capital', -end);
     if (row.group === 'income' || row.group === 'expense') add('retained', -end);
-    if (row.group === 'income') add('income', -movement);
-    if (row.group === 'expense') add('expense', movement);
+    const operating = checked(movement - (row.closingTransfer ?? 0), tr);
+    if (row.group === 'income') add('income', -operating);
+    if (row.group === 'expense') add('expense', operating);
     if (row.cash) {
       add('opening', row.opening);
       add('cash', end);
@@ -149,7 +160,7 @@ export function consolidate(sources, entries, tr) {
     if (farms.has(source.tenant)) throw Error(tr('أُضيفت هذه المزرعة من قبل.'));
     farms.add(source.tenant);
     for (const row of source.rows) {
-      const { account, group, name, cash, opening, debit, credit } = row;
+      const { account, group, name, cash, opening, debit, credit, closingTransfer = 0 } = row;
       if (!accounts.has(account)) accounts.set(account, { account, group, name, cash,
         opening: 0, debit: 0, credit: 0, elimDr: 0, elimCr: 0 });
       const total = accounts.get(account);
@@ -158,8 +169,9 @@ export function consolidate(sources, entries, tr) {
       total.opening = checked(total.opening + opening, tr);
       total.debit = checked(total.debit + debit, tr);
       total.credit = checked(total.credit + credit, tr);
+      total.closingTransfer = checked((total.closingTransfer ?? 0) + closingTransfer, tr);
       const current = group === 'income' || group === 'expense';
-      const balance = checked((current ? 0 : opening) + (debit - credit), tr);
+      const balance = checked((current ? -closingTransfer : opening) + (debit - credit), tr);
       if (!cash && balance) available.set(source.tenant + ':' + account, { account, balance, name });
     }
   }

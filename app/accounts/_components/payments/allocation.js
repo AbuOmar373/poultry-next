@@ -1,0 +1,86 @@
+import { baseCurrency, currencyPrecision } from '../../../../public/base-currency.js';
+import { cashSettlementAmounts, minorUnits, paymentAmounts } from '../../../../public/invoice-currency.js';
+import { activePurchaseHolds } from '../parties/matching.js';
+import { matchesSearch } from '../../../../public/search-text.js';
+
+const compare = (a,b) => a<b ? -1 : a>b ? 1 : 0;
+const due = row => row.dueDate || row.date;
+export const outstanding = row => (row.foreign ?? row).balance;
+export const decimal = (value,precision) => {
+  // Avoid rounding a large integer through a floating point quotient.
+  const digits = String(value).padStart(precision+1,'0');
+  return precision ? digits.slice(0,-precision)+'.'+digits.slice(-precision) : digits;
+};
+
+export function outstandingInvoices(state,party,date,filter={}) {
+  if (!party || !date) return [];
+  const holds = activePurchaseHolds(state,date);
+  const base = baseCurrency(state);
+  const events = filter.center || filter.invoiceSearch ? new Map((state.events ?? []).map(e=>[e.ref,e])) : null;
+  return state.invoices.filter(row=>{
+    if (row.side!==party.side || (row.partyKey ?? row.party)!==party.key ||
+      !row.balance || row.date>date || holds.has(row.ref)) return false;
+    if (filter.currency && (row.foreign?.currency ?? base)!==filter.currency) return false;
+    if (filter.invoiceSearch && !matchesSearch(filter.invoiceSearch,row.ref,row.supplierBill,events.get(row.ref)?.supplierBill)) return false;
+    if ((filter.from && row.date<filter.from) || (filter.to && row.date>filter.to) ||
+      (filter.dueFrom && due(row)<filter.dueFrom) || (filter.dueTo && due(row)>filter.dueTo)) return false;
+    const precision = row.foreign?.precision ?? currencyPrecision(state);
+    if ((filter.minimum && outstanding(row)<minorUnits(filter.minimum,precision)) ||
+      (filter.maximum && outstanding(row)>minorUnits(filter.maximum,precision))) return false;
+    if (filter.center) {
+      const event = events.get(row.ref);
+      if (event?.center!==filter.center && !event?.lines?.some(line=>line.center===filter.center)) return false;
+    }
+    return true;
+  }).sort((a,b)=>compare(due(a),due(b)) || compare(a.date,b.date) || compare(a.ref,b.ref));
+}
+
+// References use the invoice currency. The header and any advance use the
+// payment account currency, so always round at the same boundaries as posting.
+export function quoteAllocation(row,amount,terms) {
+  const {basePrecision,wallet,rate,settlement,withholding} = terms;
+  const invoiceRate = row.foreign ? settlement : 1_000_000;
+  if (!amount || amount>outstanding(row) || !Number.isSafeInteger(withholding) ||
+      withholding<0 || withholding>=10000 || (withholding && row.account!=='211')) return null;
+  if (wallet) return paymentAmounts(row,amount,invoiceRate,wallet.precision,rate,withholding,
+    wallet.currency===row.foreign?.currency,basePrecision);
+  if (row.foreign) return cashSettlementAmounts(row,amount,invoiceRate,withholding,basePrecision);
+  const tax = Number((BigInt(amount)*BigInt(withholding)+5000n)/10000n);
+  if (tax>=amount) return null;
+  return {paymentAmount:amount,paymentTax:tax,paymentNet:amount-tax,realized:0};
+}
+
+// Largest invoice share that fits the remaining payment. A converted share
+// may round to zero, or consume the final ledger unit too soon. Only accept
+// shares that the posting arithmetic can represent in both currencies.
+function shareOf(row,terms,remaining) {
+  const max = outstanding(row);
+  const full = quoteAllocation(row,max,terms);
+  if (!full) return null;
+  if (full.paymentAmount<=remaining) return {amount:max,spent:full.paymentAmount};
+  let low = 1, high = max-1;
+  let result;
+  while (low<=high) {
+    const mid = low+Math.floor((high-low)/2);
+    const price = quoteAllocation(row,mid,terms);
+    if (price && price.paymentAmount<=remaining) {
+      result = {amount:mid,spent:price.paymentAmount};
+      low = mid+1;
+    } else if (!price && mid<max/2) low = mid+1;
+    else high = mid-1;
+  }
+  return result;
+}
+
+export function distributePayment(rows,terms,limit=Infinity) {
+  const entries = [];
+  let total = 0;
+  for (const row of rows) {
+    if (total>=limit) break;
+    const share = shareOf(row,terms,limit-total);
+    if (!share) continue;
+    entries.push({invoice:row.ref,amount:decimal(share.amount,row.foreign?.precision ?? terms.basePrecision)});
+    total += share.spent;
+  }
+  return {entries,total};
+}

@@ -5,18 +5,27 @@ import { isProfessional, professionalSelection } from './professional-menu.js';
 import { professionalSetup } from './ledger/professional-setup.js';
 import { policyPanel } from './ledger/policy.js';
 import { extensionPage } from './extensions.js';
+import {render as bankReconciliation,defaultBank} from './banking/reconciliation.js';
 import { accountingReport, exportAccountingReport } from './reports/financial.js';
 import { partyView, partyExport, invoiceSide, invoiceCutoff } from './parties/statements.js';
+import { renderBalanceAging } from './parties/balance-aging.js';
+import { renderReceivables } from './parties/receivable-view.js';
+import {renderCustomers} from './parties/customer-view.js';
+import {statementViews,statementItems} from '../../../public/customer-filters.js';
+import { ageingSide,ageingViews } from '../../../public/receivable-filters.js';
 import { analyticsView } from './reports/analytics.js';
 import { salesList } from './invoices/sales-list.js';
+import { paymentList } from './payments/list.js';
+import { journalList } from './journals/list.js';
 import { chartOfAccounts } from './ledger/chart-of-accounts.js';
 import { accountingDashboard } from './reports/dashboard.js';
 import { bookView, bankMovements } from './ledger/books.js';
+import { render as bankDirectory } from './banking/account-directory.js';
 
 const reports = new Set(['profit-and-loss', 'balance-sheet', 'cash-flow', 'trial-balance',
   'general-ledger', 'financial-ratios', 'comparison']);
-const parties = new Set(['sales-invoices', 'purchase-invoices', 'expenses', 'payments',
-  'receivables', 'payables', 'customers', 'suppliers', 'party-trial-balance']);
+const parties = new Set(['sales-invoices', 'purchase-invoices', 'expenses',
+  'receivables', 'payables', 'party-trial-balance']);
 const analytics = new Set(['profitability', 'item-sales', 'item-purchases', 'invoice-trends', 'tax-register', 'ledger-health']);
 
 export function accountingURL(view, filters = {}, professional = false) {
@@ -45,7 +54,8 @@ function followUp(ctx) {
   const documents = state.taxDocuments?.rows ?? [];
   const accepted = new Set(documents.filter(d => ['reported','cleared'].includes(d.status)).map(d=>d.ref));
   const pending = new Set(documents.filter(d => !accepted.has(d.ref)).map(d=>d.ref));
-  const bank = (state.bankFeed?.rows ?? []).filter(row => !row.clearanceRef).length;
+  const bank = (state.bankFeed?.rows ?? []).filter(row => !row.clearanceRef &&
+    (!state.bankFeed.from || row.date.startsWith(ctx.month))).length;
   const failures = (state.bankFeed?.schedules ?? []).filter(s => s.enabled && s.failed).length;
   const suggestions = ctx.suggestions.length;
   if (!pending.size && !bank && !failures && !suggestions) return '';
@@ -183,6 +193,8 @@ export function accountingPage(context, path, exporting = false) {
   const { tr, E, header, btn, state, monthName, month, closeReport, view, params, professional, link, menu } = ctx;
   const chart = view==='chart-of-accounts';
   const register = view==='sales-invoices' || view==='purchase-invoices';
+  const payments = view==='payments';
+  const journals = view==='journal-entry';
   if (view === 'dashboard') return accountingDashboard(ctx,exporting);
   if (!view || view === 'professional') {
     const cutoff = invoiceCutoff(ctx);
@@ -193,9 +205,23 @@ export function accountingPage(context, path, exporting = false) {
   if (view === 'professional') return professionalDirectory(ctx);
   const [group, , items] = menu.find(([, , entries]) => Object.hasOwn(entries, view));
   const focus = params.has('section') ? professionalSelection(path, tr) : null;
-  const title = focus?.current?.label ?? items[view];
+  const directory=view==='bank-accounts' && state.bankDirectory;
+  const reconciliation=view==='bank-reconciliation' && state.bankFeed;
+  if (reconciliation) defaultBank(ctx);
+  const title = directory?tr('حساب مصرفي'):focus?.current?.label ?? items[view];
   const extension = extensionPage(view);
+  const aging=['receivables','payables'].includes(view) && params.has('account') && params.has('glFrom') && params.has('glTo');
+  const openBalances=ageingViews.includes(view) && !aging;
+  const partyStatement=statementViews.includes(view);
+  const side=ageingSide(view);
   if (exporting) {
+    if (reconciliation) return bankReconciliation(ctx,true);
+    if (directory) return bankDirectory(ctx,true);
+    if (partyStatement) return renderCustomers(ctx,true);
+    if (openBalances) return renderReceivables(ctx,true);
+    if (aging) return renderBalanceAging(ctx,true);
+    if (journals) return journalList(ctx,true);
+    if (payments) return paymentList(ctx,true);
     if (chart) return chartOfAccounts(ctx,true);
     if (register) return salesList(ctx,true);
     if (extension) return extension.render(ctx, true);
@@ -204,14 +230,15 @@ export function accountingPage(context, path, exporting = false) {
     if (analytics.has(view)) return analyticsView(ctx, true);
     return bookView(ctx, true);
   }
-  const body = chart ? chartOfAccounts(ctx) : register ? salesList(ctx) : view === 'settings' && focus ? professionalSetup(ctx) :
+  const body = reconciliation ? bankReconciliation(ctx,false) : partyStatement ? renderCustomers(ctx) : openBalances ? renderReceivables(ctx) : aging ? renderBalanceAging(ctx) : journals ? journalList(ctx) : payments ? paymentList(ctx) : chart ? chartOfAccounts(ctx) :
+    register ? salesList(ctx) : view === 'settings' && focus ? professionalSetup(ctx) :
     extension ? extension.render(ctx, false) :
     reports.has(view) ? accountingReport(view, ctx) : parties.has(view) ? partyView(ctx)
     : analytics.has(view) ? analyticsView(ctx) : view === 'period-closing' ? closeReport() : bookView(ctx);
   const settings = !professional ? '' : view === 'subscription-plans' ? policyPanel(ctx, 'subscriptions')
     : view === 'settings' && !focus ? policyPanel(ctx, 'policy') : '';
-  const bankPanel = view === 'bank-accounts' ? 'bank-profiles' :
-    view === 'bank-reconciliation' ? 'bank-clearance-summary' : null;
+  const bankPanel = !reconciliation && view === 'bank-reconciliation' ? 'bank-clearance-summary' : null;
+  const content=directory?bankDirectory(ctx,false)+(params.has('baRef')?'':body):body;
   const banking = professional && bankPanel ? extensionPage(bankPanel).render({ ...ctx, view: bankPanel }, false) : '';
   const picker = menu.map(([label, , entries]) =>
     `<optgroup label="${E(label)}">${Object.entries(entries).map(([key, name]) =>
@@ -219,9 +246,22 @@ export function accountingPage(context, path, exporting = false) {
   const unavailable = ['e-invoicing','zatca-archive'].includes(view) && baseCurrency(state) !== 'SAR';
   const tools = (!unavailable && !['period-closing','settings'].includes(view) ? btn(tr('تصدير التقرير'), 'acc-export', '', 'small', 'download') : '') +
     btn(tr('طباعة'), 'acc-print', '', 'small');
+  const statement=['balance-sheet','profit-and-loss','cash-flow'].includes(view);
+  const bank=view==='bank-feed' || reconciliation;
+  const currency=directory?(directory.accounts.find(a=>a.ref===params.get('baRef'))?.currency || baseCurrency(state)):
+    bank?((state.fx?.accounts || []).find(a=>a.ref===params.get('fxAccount'))?.currency || baseCurrency(state)):
+    partyStatement?(params.get('csMode')===statementItems(view==='suppliers') && params.get('csFlags')?.split(',').includes('currency')?
+    tr('عملة الطرف'):params.get('csMode')==='ledger' && params.get('glCurrency') || baseCurrency(state)):
+    openBalances?(params.get(side+'Flags')?.split(',').includes('currency')?tr('عملة الطرف'):baseCurrency(state)):
+    aging?params.get('glCurrency') || baseCurrency(state):
+    statement?(!params.has('plTemplate') && params.get('plCurrency')) || baseCurrency(state):tr('ريال');
+  const period=bank && params.has('bfFrom') && params.has('bfTo')?
+    tr('من تاريخ')+' '+params.get('bfFrom')+' · '+tr('إلى تاريخ')+' '+params.get('bfTo'):
+    monthName(openBalances && params.get(side+'Date')?.slice(0,7) || partyStatement && params.get('glTo')?.slice(0,7) || month);
   return `<div class="accounting acc-detail${chart?' acc-coa':''}"><div class="acc-crumbs">
     ${link('', tr('المحاسبة'))}${context.I('arrow')}${link('professional',tr('النظام الأحترافي'))}
     ${context.I('arrow')}<span>${E(focus?.group?.label ?? group)}</span>
     <select class="select-top" data-acc-jump aria-label="${tr('الانتقال إلى صفحة محاسبية')}">${picker}</select></div>
-    ${register || chart?'':header(title, state.name + ' · ' + monthName(month) + ' · ' + tr('ريال'), tools)}${settings}${body}${banking}</div>`;
+    ${journals || payments || register || chart?'':header(title, state.name + ' · ' +
+      period + ' · ' + currency, tools)}${settings}${content}${banking}</div>`;
 }

@@ -4,6 +4,8 @@ import { FarmData, TranslatedInput } from '../../common/route.js';
 import {
   ImportAccountingDto,
   InvoiceDraftDto,
+  JournalEntryDto,
+  PaymentEntryDto,
   SaveBudgetDto,
   ReconcilePaymentsDto,
   AccountingSettingsDto,
@@ -53,6 +55,18 @@ export class AccountingController {
   @TranslatedInput()
   purchaseDraft(@Context() ctx: FarmContext, @Body() body: InvoiceDraftDto) {
     return this.accounting.invoiceDraft(ctx, body, 'purchaseDraft');
+  }
+
+  @Post('accounting/journal-entry')
+  @TranslatedInput()
+  journalEntry(@Context() ctx: FarmContext, @Body() body: JournalEntryDto) {
+    return this.accounting.entry(ctx, body, 'journalEntry');
+  }
+
+  @Post('accounting/payment-entry')
+  @TranslatedInput()
+  paymentEntry(@Context() ctx: FarmContext, @Body() body: PaymentEntryDto) {
+    return this.accounting.entry(ctx, body, 'paymentEntry');
   }
 
   @Post('void')

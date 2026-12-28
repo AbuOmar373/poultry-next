@@ -2,6 +2,7 @@ import { baseCurrency, currencyPrecision, moneyScale } from '../../../../public/
 import { budgetYear } from '../../../../public/budget-period.js';
 import { invoiceDocuments, invoiceSide } from './invoice-documents.js';
 import { activePurchaseHolds } from './matching.js';
+import { payableAdvanceSources } from './receivable-ledger.js';
 export { invoiceSide };
 
 // Amounts stay in base currency minor units until displayed or written to CSV.
@@ -13,6 +14,7 @@ const agingPage = (side) => side === 'ar' ? 'receivables' : 'payables';
 
 export function invoiceStatus(invoice) {
   if (!invoice.total) return 'free';
+  if (invoice.writtenOff && !invoice.balance) return 'written_off';
   if (invoice.returned === invoice.total && !invoice.balance) return 'returned';
   if (!invoice.balance && !invoice.paid && invoice.adjusted < 0) return 'credited';
   if (!invoice.balance) return 'paid';
@@ -27,6 +29,7 @@ export function returnableLine(line) {
 export function invoiceLabels(tr) {
   return {
     paid: tr('مسددة'), partial: tr('مسددة جزئيًا'), unpaid: tr('غير مسددة'), overdue: tr('متأخرة'),
+    written_off: tr('شُطب الرصيد المتبقي'),
     free: tr('مجانية'), returned: tr('مرتجعة بالكامل'), returns: tr('بها مرتجع'), credited: tr('إشعار دائن'),
   };
 }
@@ -56,8 +59,9 @@ export function partyDocuments({ state, view, TYPE }, cutoff) {
       tax: invoice.tax ?? 0,
       returned: invoice.returned || 0,
       adjusted: invoice.adjusted ?? 0,
-      returnable: invoice.lines?.length ? invoice.lines.some(returnableLine) :
-        returnableLine({ ...invoice, item:event.item, qty:event.qty }),
+      writtenOff: invoice.writtenOff ?? 0,
+      returnable: !invoice.writtenOff && (invoice.lines?.length ? invoice.lines.some(returnableLine) :
+        returnableLine({ ...invoice, item:event.item, qty:event.qty })),
       overdue: days ? invoice.balance : 0,
       status: invoiceStatus(invoice),
     };
@@ -71,7 +75,7 @@ export function partyDocuments({ state, view, TYPE }, cutoff) {
       invoices.push({
         key: 'free-' + event.ref, ref: event.ref, date: event.date, party: event.party,
         side: type === 'sale' ? 'ar' : 'ap', type, description: TYPE[type], dueDate: '',
-        net: 0, tax: 0, total: 0, returned: 0, adjusted: 0, paid: 0, balance: 0, overdue: 0, days: 0, status: 'free',
+        net: 0, tax: 0, total: 0, returned: 0, adjusted: 0, writtenOff: 0, paid: 0, balance: 0, overdue: 0, days: 0, status: 'free',
       });
     }
   }
@@ -117,14 +121,14 @@ function partySummary(invoices, advances) {
   function group(row) {
     if (!parties.has(row.key)) parties.set(row.key, {
       key: row.key, party: row.party, side: row.side, count: 0, total: 0, returned: 0,
-      adjusted: 0, paid: 0, balance: 0, overdue: 0, next: '', credit:0,
+      adjusted: 0, writtenOff: 0, paid: 0, balance: 0, overdue: 0, next: '', credit:0,
     });
     return parties.get(row.key);
   }
   for (const row of invoices) {
     const party = group(row);
     party.count++;
-    for (const key of ['total', 'returned', 'adjusted', 'paid', 'balance', 'overdue']) party[key] += row[key];
+    for (const key of ['total', 'returned', 'adjusted', 'writtenOff', 'paid', 'balance', 'overdue']) party[key] += row[key];
     if (row.balance && (!party.next || row.dueDate < party.next)) party.next = row.dueDate;
   }
   for (const a of advances) group(a).credit += a.balance;
@@ -146,6 +150,19 @@ function movements(state, events, invoices, advances) {
   for (const entry of state.journal) {
     const event = events.get(entry.ref);
     if (!event) continue;
+    // The journal can settle several parties. Each control line maps to
+    // its own invoice. Keep both postings visible after a later reversal.
+    const writeOff = (event.type==='reverse_journal' ? events.get(event.journalRef) : event)?.postedWriteOff;
+    if (writeOff) {
+      for (const [index,ref] of writeOff.refs.entries()) {
+        const bill = byRef.get(ref);
+        const line = entry.lines[index];
+        if (!bill || line?.account!==bill.account) continue;
+        rows.push({ref:entry.ref,date:entry.date,invoice:ref,type:event.type,key:bill.key,
+          party:bill.party,side:bill.side,account:line.account,debit:line.debit,credit:line.credit});
+      }
+      continue;
+    }
     const invoice = event.type === 'asset_edit' ? assets.get(event.asset) : byRef.get(event.invoice || event.ref);
     const advance = deposits.get(source.get(entry.ref) ?? entry.ref);
     if (!invoice && !advance) continue;
@@ -192,6 +209,21 @@ function partyTrial(state, entries, inPeriod) {
   }
   return rows.sort((a, b) => a.account.localeCompare(b.account) || a.party.localeCompare(b.party));
 }
+
+// A refund reverses the direction of cash, but keeps the original party.
+// A wage allocation may also identify an older advance as an employee's.
+export function paymentPartyTypes(state,cutoff) {
+  const advance=payableAdvanceSources(state,cutoff);
+  return (doc,side=doc?.side)=>{
+    if (side==='ar') return 'customer';
+    if (side!=='ap') return '';
+    const employee=doc?.employee || doc?.account==='212' ||
+      (!doc?.account && doc?.ref && advance({account:'AD1',ref:doc.ref})?.employee);
+    return employee?'other':'supplier';
+  };
+}
+
+export const paymentPartyLabels=tr=>({customer:tr('العميل'),supplier:tr('المورد'),other:tr('موظف أو طرف آخر')});
 
 // The dashboard and the vouchers register must use the same bank-side value.
 // Allocation and unlink only reclassify amounts. Count the original voucher
@@ -246,7 +278,7 @@ function partyReport(ctx) {
   const selectedSide = params.get('side') || '';
   const statuses = invoiceLabels(tr);
   const options = aging ? ['overdue', 'partial', 'unpaid'] : ['paid', 'partial', 'unpaid', 'overdue'];
-  if (view === 'purchase-invoices' || view === 'sales-invoices') options.push('returned', 'credited', 'free');
+  if (view === 'purchase-invoices' || view === 'sales-invoices') options.push('returned', 'credited', 'free', 'written_off');
   const status = options.includes(params.get('status')) ? params.get('status') : '';
   function applies(row) {
     if (payments || trial) return true;
@@ -272,6 +304,8 @@ function partyReport(ctx) {
   const choices = [...names].sort((a, b) => a[1].localeCompare(b[1]));
   if (party && !names.has(party)) choices.unshift([party, tr('الطرف غير موجود في الفترة')]);
   filters.push(['party', partyTitle, party, [['', tr('جميع الأطراف')], ...choices]]);
+  if (payments) filters.push(['partyType',tr('نوع الطرف'),params.get('partyType') || '',
+    [['',tr('الكل')],...Object.entries(paymentPartyLabels(tr))]]);
   if (payments || trial) filters.push(['side', tr('نوع الحركة'), selectedSide, [
     ['', tr('جميع الحركات')], ['ar', trial ? tr('العملاء') : tr('قبض')],
     ['ap', trial ? tr('الموردون والأجور') : tr('سداد')],
@@ -287,18 +321,20 @@ function partyReport(ctx) {
   function invoiceActions(_, row) {
     const print = row.total && invoiceSide(row.type) ? btn(tr('طباعة الفاتورة'), 'acc-invoice', row.ref, 'small') : '';
     const credit = row.returnable ? btn(tr('مرتجع'), row.lines?.length ? 'acc-lines-return' : 'acc-return', row.ref, 'small') : '';
-    const note = row.total && ['sale','purchase'].includes(row.type)
+    const note = row.total && !row.writtenOff && ['sale','purchase'].includes(row.type)
       ? btn(tr('إشعار دائن أو مدين'), 'acc-lines-note', row.ref, 'small') : '';
     return `<div class="actions">${settlement(_, row)}${credit}${note}${print}</div>`;
   }
   const partyLink = (name, row) => row.status === 'free' ? E(name) :
-    link(partyPage(row.side), name, trial ? { party: row.key, period } : { party: row.key });
+    link(partyPage(row.side), name, { party: row.key, ...(trial ? {period} : {}),
+      ...(row.account==='212' || row.employee ? {csType:'other'} : {}) });
   const date = [tr('التاريخ'), 'date', refText];
   const invoice = [tr('الفاتورة'), 'ref', detail];
   const partyColumn = [partyTitle, 'party', partyLink];
   const due = [tr('تاريخ الاستحقاق'), 'dueDate', refText];
   const amounts = [money(tr('الإجمالي'), 'total'), ...expenses ? [] : [money(tr('المرتجعات'), 'returned')],
     ...(selected.some(row => row.adjusted) ? [money(tr('صافي الإشعارات'), 'adjusted')] : []),
+    ...(selected.some(row => row.writtenOff) ? [money(tr('المبلغ المشطوب'), 'writtenOff')] : []),
     money(tr('المسدد'), 'paid'), money(tr('الباقي'), 'balance')];
   const title = tr('الأرصدة حتى {date}', { date: cutoff });
   const metric = (name, amount, icon, color = '') => [name, F(amount / moneyScale(state), currencyPrecision(state)), tr('ريال'), icon, color];
@@ -321,6 +357,7 @@ function partyReport(ctx) {
   }
   if (payments) {
     const rows = [];
+    const partyType=paymentPartyTypes(state,cutoff);
     const wallets = new Map((state.fx?.accounts ?? []).map(row => [row.ref, row]));
     const detached = new Set(state.collections?.detached);
     const reclassified = new Map((state.collections?.unlinks ?? []).map(r=>[r.source,r.advance]));
@@ -328,6 +365,7 @@ function partyReport(ctx) {
     for (const payment of paymentAmounts(state,{records,byRef,advances})) {
       const {e,doc,advance,refund,incoming,fx,movement,tax,gross,value} = payment;
       if (!inPeriod(e) || (party && doc.key !== party)) continue;
+      if (params.get('partyType') && params.get('partyType')!==partyType(doc)) continue;
       if (selectedSide && selectedSide !== (incoming ? 'ar' : 'ap')) continue;
       const fxAccount = e.fxAccount || fx?.fxAccount || movement?.fxAccount;
       const wallet = wallets.get(fxAccount);
@@ -339,7 +377,7 @@ function partyReport(ctx) {
       rows.push({
         date: e.date, ref: e.ref, invoice: detached.has(e.ref) ? tr('فُك الارتباط') : e.invoice,
         operation: TYPE[e.type], advance: advance?.ref ?? reclassified.get(e.ref), advanceRealized:refund?.realized,
-        detached: detached.has(e.ref), party: doc.party, key: doc.key, side: doc.side,
+        detached: detached.has(e.ref), party: doc.party, key: doc.key, side: doc.side, employee:partyType(doc)==='other',
         account, fxAccount, accountName: fxAccount
           ? [account, wallet?.fxName, wallet?.currency].filter(Boolean).join(' · ')
           : account + ' · ' + state.accounts[account][0],
@@ -433,7 +471,7 @@ function partyReport(ctx) {
     return !status || (status === 'overdue' ? row.days > 0 : status === row.status);
   };
   const rows = selected.filter(row => summary || ((aging ? row.balance : inPeriod(row)) && matchesStatus(row)));
-  const total = totals(rows, 'total', 'returned', 'adjusted', 'paid', 'balance', 'overdue');
+  const total = totals(rows, 'total', 'returned', 'adjusted', 'writtenOff', 'paid', 'balance', 'overdue');
   report.metrics = [
     metric(tr('الإجمالي'), total.total, 'sale'), metric(tr('المسدد'), total.paid, 'cash'),
     metric(tr('الباقي'), total.balance, 'wallet'),

@@ -49,10 +49,10 @@ function withholding(state, month) {
     if (date.slice(0, 7) < month) row.opening += tax;
     else { row.tax += tax; row.gross += gross; }
   }
-  for (const w of state.collections.withheld) {
+  for (const w of [...state.collections.withheld,...(state.collections.reversedWithholding ?? [])]) {
     if (w.date.slice(0, 7) > month) continue;
-    const i = invoices.get(w.invoice);
-    const id = key(i);
+    const i = w.journal ? w : invoices.get(w.invoice);
+    const id = w.side==='customer' ? 'customer:'+w.party : key(i);
     if (!groups.has(id)) groups.set(id, { name:i.party, ref:i.ref, currencies:new Map(), ...amounts() });
     const g = groups.get(id);
     const currency = w.paymentCurrency ?? baseCurrency(state);
@@ -60,9 +60,12 @@ function withholding(state, month) {
       g.currencies.set(currency,{currency,precision:w.paymentPrecision ?? currencyPrecision(state),book:amounts(),...amounts()});
     const original = g.currencies.get(currency);
     payments.set(w.ref,{g,original});
-    accrue(g,w.date,w.amount,w.tax);
-    accrue(original.book,w.date,w.amount,w.tax);
-    accrue(original,w.date,w.paymentAmount ?? w.amount,w.paymentTax ?? w.tax);
+    const gross = w.taxable ?? w.amount;
+    accrue(g,w.date,gross,w.tax);
+    accrue(original.book,w.date,gross,w.tax);
+    accrue(original,w.date,w.taxable ?? w.paymentAmount ?? w.amount,w.paymentTax ?? w.tax);
+    if (w.reversedOn && w.reversedOn.slice(0,7)<=month)
+      for (const row of [g,original.book,original]) accrue(row,w.reversedOn,-gross,-w.tax);
   }
   let vouchers = state.collections.remittances;
   if (!vouchers) {
@@ -119,7 +122,7 @@ export function render(ctx, exporting) {
   if (view === 'supplier-withholding-summary') {
     const groups = withholding(state,month);
     const values = g => [g.opening,g.gross,g.tax,g.remitted,g.opening + g.tax - g.remitted];
-    const heads = [tr('المورد'),tr('رصيد افتتاحي'),tr('المدفوعات الخاضعة'),
+    const heads = [state.collections.withheld.some(w=>w.journal)?tr('الطرف'):tr('المورد'),tr('رصيد افتتاحي'),tr('المدفوعات الخاضعة'),
       tr('الاستقطاع'),tr('تم التوريد'),tr('الرصيد الختامي')];
     const rows = groups.map(g=>[g.label,...values(g)]);
     const original = groups.flatMap(g=>Array.from(g.currencies.values())

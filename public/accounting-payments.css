@@ -1,0 +1,89 @@
+.dialog:has(#acc-payments-entry,#acc-feed-entry) {
+  width: min(940px, calc(100vw - 24px));
+}
+:is(#acc-payments-entry,#acc-feed-entry) [hidden] { display: none; }
+:is(#acc-payments-entry,#acc-feed-entry) .form-grid { grid-template-columns: repeat(3,minmax(0,1fr)); }
+:is(#acc-payments-entry,#acc-feed-entry) :is(.field, .choice-entry) { min-width: 0; }
+:is(#acc-payments-entry,#acc-feed-entry) .pe-refs {
+  border: 0;
+  padding-inline: 0;
+  margin-inline: 0;
+  min-width: 0;
+  border-block: 1px solid var(--line);
+  padding-block: 15px;
+  margin-block: 18px 10px;
+}
+#acc-payments-entry [data-pe-reset] { margin-top: 10px; }
+#acc-payments-entry [data-pe-remove] { min-height: 36px; }
+:is(#acc-payments-entry,#acc-feed-entry) .pe-bar, #acc-payments-entry .pe-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+:is(#acc-payments-entry,#acc-feed-entry) h3 {
+  color: var(--green);
+  font-size: 1.06rem;
+  margin: 0;
+  margin-inline-end: auto;
+}
+#acc-payments-entry .pe-tools { margin-block: 8px; align-items: end; }
+#acc-payments-entry .pe-tools .form-grid {
+  grid-template-columns: repeat(auto-fit,minmax(min(180px,100%),1fr));
+  flex: 1 1 380px;
+}
+#acc-payments-entry .pe-tools .form-grid:not(:has(.field:not([hidden]))) { display:none; }
+#acc-payments-entry .pe-section summary { color: var(--green); cursor: pointer; font-weight: 700; padding-block: 6px; }
+#acc-payments-entry .pe-section[open] summary { margin-block-end: 4px; }
+#acc-payments-entry .pe-section, #acc-payments-entry .pe-bank { margin-block: 10px; }
+#acc-payments-entry .pe-bank .form-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+#acc-payments-entry .pe-grid {
+  overflow: auto;
+  max-height: 320px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+#acc-payments-entry .pe-grid table { width: 100%; min-width: 600px; margin: 0; }
+#acc-payments-entry .pe-grid :is(td, th) { padding: 7px 10px; white-space: nowrap; }
+#acc-payments-entry .pe-grid th { position: sticky; inset-block-start: 0; background: var(--light); }
+#acc-payments-entry .pe-grid input {
+  width: 120px;
+  min-height: 34px;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+#acc-payments-entry .pe-grid input:focus { outline: 2px solid var(--green); outline-offset: 1px; }
+#acc-payments-entry .pe-grid input:invalid { border-color: var(--bad); }
+#acc-payments-entry .pe-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(145px,100%),1fr));
+  gap: 10px;
+  padding: 14px 16px;
+  color: var(--green);
+  background: var(--light);
+  border-radius: 12px;
+}
+#acc-payments-entry .pe-summary span { display:block; color:var(--muted); font-size:.88rem; }
+#acc-payments-entry .pe-summary bdi { font-weight: 750; font-variant-numeric: tabular-nums; overflow-wrap:anywhere; }
+#acc-payments-entry .caption:not(:empty) { margin-block: 9px 0; }
+#acc-payments-entry .caption:empty { display:none; }
+:is(#acc-payments-entry,#acc-feed-entry) .form-foot {
+  position: sticky;
+  bottom: 0;
+  background: var(--panel);
+  z-index: 2;
+  padding-block: 10px;
+  flex-wrap: wrap;
+}
+@media (max-width: 760px) {
+  :is(#acc-payments-entry,#acc-feed-entry) .form-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  :is(#acc-payments-entry,#acc-feed-entry) .pe-bar h3 { width:100%; }
+}
+@media (max-width: 520px) {
+  :is(#acc-payments-entry,#acc-feed-entry) .form-grid, #acc-payments-entry .pe-bank .form-grid { grid-template-columns: minmax(0,1fr); }
+  :is(#acc-payments-entry,#acc-feed-entry) .form-foot { position: static; }
+}

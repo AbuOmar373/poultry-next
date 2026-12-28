@@ -1,4 +1,4 @@
-import { advanceRate, crossAdvanceAllocation, maxAdvanceAllocation } from '../../../../public/invoice-currency.js';
+import { advanceAppliesTo, advanceRate, crossAdvanceAllocation, maxAdvanceAllocation } from '../../../../public/invoice-currency.js';
 import { baseCurrency, currencyPrecision } from '../../../../public/base-currency.js';
 
 // Compare opaque party identities on translated screens and names on the server.
@@ -18,7 +18,7 @@ function endDate(state) {
 }
 
 export function matchesAdvance(advance,bill) {
-  return advance.balance > 0 && bill.balance > 0 && advanceGroup(advance) === invoiceGroup(bill) &&
+  return advance.balance > 0 && bill.balance > 0 && advanceAppliesTo(advance,bill) && advanceGroup(advance) === invoiceGroup(bill) &&
     (advance.foreign?.currency !== bill.foreign?.currency || advance.foreign?.precision === bill.foreign?.precision);
 }
 

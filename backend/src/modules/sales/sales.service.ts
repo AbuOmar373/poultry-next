@@ -3,7 +3,7 @@ import type { FarmContext } from '../../common/context.js';
 import { saveEvent } from '../../common/event.js';
 import { finance, requireRole } from '../../common/permissions.js';
 import type { SaleDto } from './dto/sales.dto.js';
-import type { CancelDeliveryDto, CancelInvoicesDto, OrganizeInvoicesDto, InvoiceDeliveryDto, InvoicePaymentDto } from '../accounting/dto/invoice.dto.js';
+import type { CancelDeliveryDto, CancelInvoicesDto, OrganizeSalesDto, InvoiceDeliveryDto, InvoicePaymentDto } from '../accounting/dto/invoice.dto.js';
 
 @Injectable()
 export class SalesService {
@@ -31,7 +31,7 @@ export class SalesService {
     return json(await store.cancelSales(mode, body, u.username, lang));
   }
 
-  async organize({ store, mode, u, json, error }: FarmContext, body: OrganizeInvoicesDto) {
+  async organize({ store, mode, u, json, error }: FarmContext, body: OrganizeSalesDto) {
     requireRole(finance(u));
     const result = await store.organizeSales(mode, body, u.username);
     return result ? json(result) : error('تغيّر تنظيم الفواتير. حدّث الصفحة وراجع الاختيارات.', 409);

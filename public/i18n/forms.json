@@ -1,4 +1,6 @@
 {
+  "استخدام كلمة المرور المحفوظة لهذا الحساب إذا طلبها ملف PDF": ["Use this account's saved password if the PDF requires one", "यदि PDF को पासवर्ड चाहिए तो इस खाते के सहेजे गए पासवर्ड का उपयोग करें"],
+  "تعذّر استرجاع كلمة مرور الكشف. حدّث الحساب أو أدخلها يدويًا.": ["Could not retrieve the statement password. Refresh the account or enter the password manually.", "विवरण का पासवर्ड नहीं मिल सका। खाता रीफ़्रेश करें या पासवर्ड स्वयं दर्ज करें।"],
   "فتح {name} في تبويب جديد": ["Open {name} in a new tab", "{name} को नए टैब में खोलें"],
   "فتح السجل {name}": ["Open record {name}", "रिकॉर्ड {name} खोलें"],
   "معادلة تحويل الكمية": ["Quantity conversion formula", "मात्रा रूपांतरण सूत्र"],

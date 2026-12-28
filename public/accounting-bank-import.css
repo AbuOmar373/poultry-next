@@ -1,0 +1,31 @@
+#dialog:has(#acc-feed-statement) { width: min(96vw, 970px); }
+#acc-feed-statement .acc-options { margin-bottom: 16px; }
+#acc-feed-statement .bank-map {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(185px, 100%), 1fr));
+  gap: 12px;
+}
+#acc-feed-statement .bank-map .field { min-width: 0; overflow-wrap: anywhere; }
+#acc-feed-statement .bank-map select { max-width: 100%; }
+#acc-feed-statement [data-statement-preview]:not([hidden]) {
+  display: grid;
+  margin-block: 14px;
+  grid-template-columns: minmax(0,1fr);
+  gap: 12px;
+}
+#acc-feed-statement [data-statement-preview] .actions { justify-content: space-between; }
+#acc-feed-statement .table-wrap { max-height: 34vh; overflow: auto; }
+#acc-feed-statement .table-wrap th { position: sticky; top: 0; background: var(--light); }
+#acc-feed-statement .table-wrap td { white-space: normal; max-width: 15rem; overflow-wrap: anywhere; }
+#acc-feed-statement input[type="checkbox"] { width: 18px; height: 18px; min-height: 0; accent-color: var(--green); }
+#acc-feed-statement input[type="file"] { max-width: 100%; }
+#acc-feed-statement [data-import-result] { overflow-wrap: anywhere; }
+#acc-feed-statement [data-bank-region]:empty { display: none; }
+#acc-feed-statement [data-bank-region] canvas {
+  display: block;
+  width: 100%;
+  max-width: 650px;
+  margin: 12px auto;
+  cursor: crosshair;
+  touch-action: none;
+}

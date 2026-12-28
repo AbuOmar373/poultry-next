@@ -1,6 +1,8 @@
 import { minorUnits } from '../../../public/invoice-currency.js';
+import { ruleRequest } from './bank-rules.js';
 
 export function bankRequest(form, raw) {
+  if (form.id.startsWith('acc-feed-rule-')) return ruleRequest(form,raw);
   const { cashAccount, fxAccount, from, to, transactionRef, ref } = raw;
   const account = fxAccount ? { fxAccount } : { cashAccount };
   if (form.id === 'acc-feed-statement' || form.id === 'acc-feed-remove') {
@@ -13,6 +15,7 @@ export function bankRequest(form, raw) {
       const i = line.dataset.statementRow;
       const amount = minorUnits(raw['amount'+i],precision);
       return {reference:raw['reference'+i].trim(),date:raw['date'+i],
+        ...(raw['memo'+i]?.trim() && {memo:raw['memo'+i].trim()}),
         amount:raw['direction'+i]==='payment' ? -amount : amount};
     });
     return ['accounting/bank-statement',values];
@@ -30,7 +33,9 @@ export function bankRequest(form, raw) {
   const checked = name => form.elements?.[name]?.checked ?? (raw[name] === 'on' || raw[name] === true);
   const partial = checked('autoPartial') ? {autoPartial:true} : {};
   if (form.id === 'acc-feed-auto') return ['accounting/bank-auto',
-    {...account,from,to,...(form.dataset?.manual==='1' && {manual:true}),...partial}];
+    {...account,from,to,...(raw.referenceFrom && {referenceFrom:raw.referenceFrom,referenceTo:raw.referenceTo}),
+      ...(form.dataset?.reconcile==='1' && {reconciliation:true}),
+      ...(form.dataset?.manual==='1' && {manual:true}),...partial}];
   if (form.id === 'acc-feed-disable') {
     return ['accounting/bank-schedule', { connectionId: form.dataset.bankConnection, enabled: false }];
   }

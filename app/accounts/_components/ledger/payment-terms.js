@@ -63,7 +63,8 @@ export function paymentTermPayload(raw) {
 export function installmentRows(invoice, term) {
   const amounts = invoice.foreign ?? invoice;
   let remaining = amounts.paid;
-  const total = BigInt(amounts.balance) + BigInt(remaining);
+  let relief = amounts.writtenOff ?? 0;
+  const total = BigInt(amounts.balance) + BigInt(remaining) + BigInt(relief);
   let previous = 0, cumulative = 0;
   return term.installments.map(({ days, percent }) => {
     cumulative += Math.round(Number(percent) * 100);
@@ -72,7 +73,9 @@ export function installmentRows(invoice, term) {
     previous = through;
     const paid = Math.min(remaining, due);
     remaining -= paid;
+    const writtenOff = Math.min(relief,due-paid);
+    relief -= writtenOff;
     const date = new Date(Date.parse(invoice.date + 'T00:00:00Z') + days * 86400000).toISOString().slice(0,10);
-    return { date, percent, due, paid, balance:due - paid };
+    return { date, percent, due, paid, ...(amounts.writtenOff && {writtenOff}), balance:due - paid - writtenOff };
   });
 }

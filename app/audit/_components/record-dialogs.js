@@ -3,6 +3,7 @@ import { formulaText } from '../../../public/conversion-factors.js';
 import { dimensionDefinitions, dimensionKey } from '../../../public/accounting-dimensions.js';
 import { invoiceInstallments } from '../../accounts/_components/invoices/print.js';
 import { scopeLabel } from '../../accounts/_components/ledger/custom-dimensions.js';
+import { accountLabel } from '../../accounts/_components/ledger/account-scope.js';
 
 export function createRecordDialogs(ui) {
   const { model } = ui;
@@ -111,7 +112,7 @@ export function createRecordDialogs(ui) {
       transactionRef: tr('مرجع الحركة'),
       allocatedAmount: tr('مبلغ المطابقة'),
       postedBankRow: tr('معرّف الحركة البنكية'),
-      cashAccount: tr('حساب نقدي'),
+      cashAccount: e.type === 'pay' ? tr('حساب الدفع') : tr('حساب نقدي'),
       dueDate: tr('تاريخ الاستحقاق'),
       taxRate: tr('ضريبة القيمة المضافة (%)'),
       refundAmount: tr('المبلغ المسترد'), withholdingRate: tr('نسبة الاستقطاع'),
@@ -203,6 +204,10 @@ export function createRecordDialogs(ui) {
       model.state.invoices?.find(row => row.ref === (e.invoice ?? e.ref))?.foreign;
     const details = e.type === 'asset_edit' && !e.barn && !e.allocationScope ? { ...e, allocationScope: null } :
       foreign ? { ...e, currency:foreign.currency, fxRate:foreign.fxRate } : { ...e };
+    if (e.type === 'pay' && !e.fxAccount) {
+      const account = model.state.chartOfAccounts?.find(row => row.code === (e.cashAccount ?? '111'));
+      if (account) details.cashAccount = accountLabel(account);
+    }
     // Reversals and invoice adjustments inherit their original posting dimensions.
     const dimensions = e.dimensions ?? postings.find(j => j.dimensions)?.dimensions;
     if (dimensions) for (const rule of dimensionDefinitions(model.state)) {

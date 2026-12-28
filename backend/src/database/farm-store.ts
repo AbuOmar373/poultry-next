@@ -40,7 +40,7 @@ export interface FarmStore extends FinanceStore {
   editText(mode: Mode, kind: string, key: string, fields: object, lang: string, actor: string): Promise<unknown>;
   listTranslations(mode: Mode, owner: boolean): Promise<unknown[]>;
   editTranslations(mode: Mode, body: object, actor: string): Promise<boolean>;
-  localizedData(mode: Mode, lang: string, t: Translate): Promise<{ closedThrough?: string }>;
+  localizedData(mode: Mode, lang: string, t: Translate): Promise<{ start: string; closedThrough?: string }>;
   saveMaster(mode: Mode, kind: string, value: unknown, actor: string, lang: string, originalCode?: string): Promise<unknown>;
   saveEvent(mode: Mode, event: object, actor: string, lang: string): Promise<{ ref: string; alreadySaved: boolean }>;
 }

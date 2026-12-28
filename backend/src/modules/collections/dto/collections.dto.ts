@@ -2,6 +2,7 @@ import { EventDto } from '../../../common/event.js';
 
 export class AdvanceDto extends EventDto {
   direction!: 'ar' | 'ap';
+  employee?: boolean;
   amount!: string | number;
   // A previous invoice or advance can supply the original party name.
   party?: string;

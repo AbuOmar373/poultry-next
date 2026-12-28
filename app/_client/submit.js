@@ -31,7 +31,7 @@ export function createForms(ui) {
     const active = f.dataset.savingDraft === 'yes'
       ? f.querySelector(draftButtons)
       : e.submitter ?? f.querySelector('button[type=submit]');
-    const saving = !['login-form', 'forgot-password-form', 'renewal-form', 'expired-renewal-form'].includes(f.id);
+    const saving = !['login-form', 'forgot-password-form', 'renewal-form', 'expired-renewal-form', 'acc-profit-filters','acc-ar-filters','acc-cs-filters','acc-bf-filters','acc-br-filters','acc-ba-filters','acc-ba-day'].includes(f.id);
     const translates = f.matches(
       '#event-form, #master-form, #linked-master-form, #linked-asset-form, #input-text-form, ' +
       '#user-form, #settings-form, [data-kind=item], [id^="acc-lines-"], #acc-journal, #acc-payments-entry',

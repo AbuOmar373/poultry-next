@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { randomBytes } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import test from 'node:test';
 import { chromium } from 'playwright-core';
@@ -14,6 +15,7 @@ export function itemBrowserTest(title, tenant, run) {
 async function withItemBrowser(t, tenant, run) {
   await isolate(t);
   const env = { ...process.env, DATABASE_URL: process.env.DATABASE_URL ?? '', FARM_PUBLIC_ORIGIN: '',
+    FARM_BANK_ACCOUNT_KEY: randomBytes(32).toString('base64'),
     FARM_SECURE_COOKIE: '0', NEXT_TELEMETRY_DISABLED: '1' };
   delete env.FARM_TEST_POSTGRES;
   delete env.FARM_BANK_CONNECTIONS;

@@ -1,0 +1,13 @@
+.br-rules > summary { font-weight:700; color:var(--dark); cursor:pointer; }
+.br-tools, .br-check { display:flex; gap:12px; align-items:center; justify-content:space-between; flex-wrap:wrap; }
+.br-tools { margin-block:12px; }
+.br-rules small { display:block; color:var(--muted); max-width:24rem; white-space:normal; overflow-wrap:anywhere; }
+.br-fields { margin-block-start:12px; display:grid; gap:12px; }
+.br-fields[hidden] { display:none; }
+.br-fields button { justify-self:start; align-self:end; }
+.br-check { align-items:flex-end; margin-block-end:8px; }
+.br-check .field { flex:1 1 130px; min-width:0; }
+.br-check .field:nth-child(2) { flex:2 1 180px; }
+.br-fields fieldset { min-width:0; border-radius:10px; border:1px solid var(--line); margin-block-end:8px; }
+.br-fields output { overflow-wrap:anywhere; }
+@media print { #app .br-rules { display:none; } }

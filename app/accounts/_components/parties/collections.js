@@ -1,4 +1,5 @@
 import { baseCurrency, currencyPrecision, moneyScale } from '../../../../public/base-currency.js';
+import { collectDimensions, dimensionPrefix } from '../../../../public/accounting-dimensions.js';
 import { collectionsMenu as menu } from '../extension-menus.js';
 import { reconcilePayments } from '../../_api/ledger.js';
 import { invoiceCutoff } from './statements.js';
@@ -80,6 +81,8 @@ export function render(ctx, exporting) {
   const cutoff = invoiceCutoff(ctx);
   const money = value => ({ text:value / moneyScale(state), html:M(value) });
   const ref = text => text ? { text, html:btn(text,'detail',text,'small ghost') } : '—';
+  const bankLink = row => row.bankAccountRef ?
+    link('bank-accounts',tr('حساب مصرفي'),{baRef:row.bankAccountRef},'btn small') : '';
   const issue = (type, source='', label=TYPE[type]) => btn(label, 'acc-collections-' + type, source, source ? 'small' : 'primary','plus');
   const side = key => key === 'ar' ? tr('عميل') : tr('مورد');
   const date = tr('التاريخ'), reference = tr('المرجع'), party = tr('الطرف'), invoice = tr('الفاتورة'),
@@ -120,7 +123,7 @@ export function render(ctx, exporting) {
     const rows = advances.map(a => {
       const f = a.foreign ?? a;
       const canMatch = available.has(a.ref);
-      return [a.date,ref(a.ref),side(a.side),a.party,
+      return [a.date,ref(a.ref),a.employee?tr('سلفة موظف'):side(a.side),a.party,
         ...(mixed ? [f.currency ?? base,...[f.total,f.total-f.balance,f.balance].map(n=>denomination(ctx,a.foreign,n)),f.fxRate ?? '—'] : []),
         money(a.total),money(a.total-a.balance),money(a.balance),
         a.balance ? (canMatch ? issue('allocate_advance',a.ref) : '') + issue('refund_advance',a.ref) : ''];
@@ -171,7 +174,7 @@ export function render(ctx, exporting) {
   if (view === 'bank-guarantees') return report([date,reference,bank,party,due,amount,tr('غطاء الضمان'),tr('الحالة')],
     guarantees.map(g => [g.date,ref(g.ref),g.bank,g.party,g.dueDate,money(g.value),money(g.cover),
       g.released ? ref(g.released) : g.dueDate < cutoff ? tr('منتهي') : tr('قائم'),
-      g.released ? '' : issue('guarantee_release',g.ref)]), issue('bank_guarantee'),
+      bankLink(g)+(g.released ? '' : issue('guarantee_release',g.ref))]), issue('bank_guarantee'),
     tr('يُحجز الغطاء فقط من الحساب النقدي ويعود عند تحرير الضمان.'));
   if (view === 'tax-withholding') {
     const total = key => withheld.reduce((n,r) => n+r[key],0);
@@ -184,7 +187,7 @@ export function render(ctx, exporting) {
     headers.push(column(amount),tr('نسبة الاستقطاع'),column(tr('الاستقطاع')),column(remaining));
     if (showStatus) headers.push(tr('الحالة'));
     const body = report(headers,withheld.map(w => {
-      const row = [w.date,ref(w.ref),ref(w.invoice),docs.get(w.invoice).party];
+      const row = [w.date,ref(w.ref),w.journal?tr('قيد يومية'):ref(w.invoice),w.journal?w.party:docs.get(w.invoice).party];
       if (mixed) row.push(w.paymentCurrency,...[w.paymentAmount,w.paymentTax,w.paymentNet,w.paymentBalance]
         .map(n=>paymentCell(ctx,w,n)),w.paymentFxRate ?? '—');
       return [...row,money(w.amount),w.rate+'%',money(w.tax),money(w.balance),
@@ -215,7 +218,7 @@ export function render(ctx, exporting) {
   const rows = reminders.filter(r => r.type === type).map(r => {
     const bill = docs.get(r.invoice);
     return [r.date,ref(r.ref),ref(r.invoice),bill.party,bill.dueDate,money(r.amount),money(bill.balance),
-      btn(tr('معاينة'),'acc-collections-preview',r.ref,'small') +
+      btn(tr('معاينة'),'acc-collections-preview',r.ref,'small') + bankLink(r) +
       (bill.balance && !holds.has(bill.ref) ? btn(bill.side === 'ar' ? tr('قبض') : tr('سداد'),'settle',bill.ref,'small') : '')];
   });
   return report([date,reference,invoice,party,due,tr('عند الإصدار'),remaining],rows,issue(type),
@@ -226,7 +229,8 @@ function certificate(ctx,w) {
   const {tr,state,E,M,btn,list,table,dialog} = ctx;
   const bill = state.invoices.find(i=>i.ref===w.invoice);
   const title = tr('شهادة استقطاع');
-  const fields = [[tr('المورد'),E(bill.party)],[tr('الفاتورة'),E(w.invoice)],
+  const fields = [[w.side==='customer'?tr('العميل'):tr('المورد'),E(w.journal?w.party:bill.party)],
+    ...(w.journal?[[tr('المبلغ الخاضع'),M(w.taxable)]]:[[tr('الفاتورة'),E(w.invoice)]]),
     [tr('المرجع'),E(w.ref)],[tr('التاريخ'),E(w.date)],[tr('نسبة الاستقطاع'),E(w.rate+'%')]];
   if (state.collections.detached.includes(w.ref)) fields.push([tr('الحالة'),E(tr('فُك الارتباط'))]);
   const base = baseCurrency(state);
@@ -242,7 +246,7 @@ function certificate(ctx,w) {
     <div class="rowline"><b>${E(state.name)}</b>${E(tr('نسخة إدارية'))}</div>
     ${state.mode==='demo' ? '<p class="callout warning">'+E(tr('وضع التدريب'))+'</p>' : ''}
     <h2>${E(title)}</h2>${list(fields)}
-    ${table([tr('رمز العملة'),tr('المدفوعات الخاضعة'),tr('الاستقطاع'),tr('صافي المدفوع للمورد'),tr('تم التوريد'),tr('الباقي')],amounts)}
+    ${table([tr('رمز العملة'),w.journal?tr('المبلغ قبل الاستقطاع'):tr('المدفوعات الخاضعة'),tr('الاستقطاع'),w.journal?tr('الصافي'):tr('صافي المدفوع للمورد'),tr('تم التوريد'),tr('الباقي')],amounts)}
     ${entries.length ? table([tr('التاريخ'),tr('مرجع الحركة'),tr('توريد الاستقطاع'),tr('القيمة الدفترية')+' · '+base,
       tr('فرق صرف الاستقطاع')+' · '+base],entries) : ''}
     <p class="caption">${E(tr('الأرصدة حتى {date}',{date:invoiceCutoff(ctx)}))}</p></article>
@@ -515,6 +519,8 @@ export function open(ctx, action, source) {
     const lines = [[tr('المرجع'), E(r.ref)], [tr('التاريخ'), E(r.date)], [tr('الطرف'),E(bill.party)],
       [tr('الفاتورة'),E(bill.ref)],[tr('تاريخ الاستحقاق'),E(bill.dueDate)],
       [tr('عند الإصدار'),M(r.amount)],[tr('الباقي'),M(bill.balance)]];
+    const account=state.bankDirectory?.accounts.find(a=>a.ref===r.bankAccountRef);
+    if (account) lines.push([tr('حساب مصرفي'),E([account.accountName,account.bank,account.currency].join(' · '))]);
     dialog(TYPE[r.type],state.name,`<article class="acc-invoice">
       <div class="rowline"><b>${E(state.name)}</b>${E(state.mode === 'demo' ? tr('وضع التدريب') : base)}</div>
       <h2>${E(TYPE[r.type])}</h2>${ctx.list(lines)}
@@ -531,7 +537,7 @@ export function open(ctx, action, source) {
   let extra = '';
   if (source && !fromInvoice) fields.push({ ...tf('transactionRef',tr('مرجع الحركة'),source),readOnly:true });
   if (type === 'advance')
-    fields.push(sf('direction',tr('النوع'),[['ar',tr('قبض من عميل')],['ap',tr('دفع لمورد')]]));
+    fields.push(sf('direction',tr('النوع'),[['ar',tr('قبض من عميل')],['ap',tr('دفع لمورد')],['employee',tr('سلفة موظف')]]));
   if (type === 'advance' || type === 'bank_guarantee')
     fields.push({ ...tf('party', tr('الطرف')), partyType: type });
   if (['invoice_finance','allocate_advance','electronic_record',...Object.values(notices)].includes(type)) {
@@ -616,8 +622,36 @@ export function open(ctx, action, source) {
   if (!f && ['advance','refund_advance','finance_repay','invoice_finance','bank_guarantee','guarantee_release','remit_tax'].includes(type))
     fields.push(sf('cashAccount',tr('حساب نقدي'),state.chartOfAccounts.filter(a=>a.cash)
       .map(a => [a.code,a.code+' · '+a.name]),state.accountingSettings.cashAccount));
+  const profiles=['payment_request','payment_order','bank_guarantee'].includes(type)?
+    (state.bankDirectory?.accounts || []).filter(a=>a.isCompanyAccount && !a.disabled &&
+      (type!=='bank_guarantee' || a.cashAccount)):[];
+  if (profiles.length) fields.push(sf('bankAccountRef',tr('حساب مصرفي'),
+    profiles.map(a=>[a.ref,[a.accountName,a.bank,a.currency].join(' · ')]),
+    profiles.find(a=>a.isDefault && a.date<=date)?.ref || '',false));
   fields.push(...setupFields(type,ctx),noteField(type === 'unlink_payment'));
   dialog(TYPE[type],state.name,formHTML(action,fields,extra));
+  if (profiles.length) {
+    const form=document.getElementById(action).elements;
+    const syncAccount=()=>{
+      for (const opt of form.bankAccountRef.options)
+        opt.disabled=profiles.find(a=>a.ref===opt.value)?.date>form.date.value;
+      if (form.bankAccountRef.selectedOptions[0]?.disabled) form.bankAccountRef.value='';
+      if (type!=='bank_guarantee') return;
+      const account=profiles.find(a=>a.ref===form.bankAccountRef.value);
+      form.bank.readOnly=!!account;
+      if (account) {
+        form.bank.value=account.bank;
+        form.cashAccount.value=account.cashAccount;
+      }
+    };
+    form.bankAccountRef.addEventListener('change',syncAccount);
+    form.date.addEventListener('change',syncAccount);
+    if (type==='bank_guarantee') form.cashAccount.addEventListener('change',()=>{
+      form.bankAccountRef.value='';
+      form.bank.readOnly=false;
+    });
+    syncAccount();
+  }
   if (type==='allocate_advance') bindAllocation(document.getElementById(action),ctx,advance);
   if (foreignAdvance) bindAdvance(document.getElementById(action),ctx,advance,wallets);
   if (withholding?.fxAccount) bindRemittance(document.getElementById(action),ctx,withholding,accounts,rates);
@@ -630,7 +664,13 @@ export function payload(form, raw) {
     const entries = selectedMatches(form);
     return reconcilePayments(raw.date, entries);
   }
-  return ['event',{event:{...raw,type:form.id.slice('acc-collections-'.length)}}];
+  const event = {...raw,type:form.id.slice('acc-collections-'.length)};
+  if (event.type === 'advance') {
+    if (event.direction==='employee') Object.assign(event,{direction:'ap',employee:true});
+    Object.assign(event,collectDimensions(raw));
+    for (const key of Object.keys(event)) if (key.startsWith(dimensionPrefix)) delete event[key];
+  }
+  return ['event',{event}];
 }
 
 export { menu };

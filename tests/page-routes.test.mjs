@@ -66,6 +66,18 @@ test('تحجب المعاينة ملفات الخادم وصفحات Next.js و�
   assert.equal((await preview('/app/items/_api/items.js', 'POST')).status, 405);
 });
 
+test('تحمّل المعاينة قارئ الكشف وعامل PDF من الملفات المسموح بها محليًا', async () => {
+  const {body} = await preview('/app/accounts/_components/banking/statement-files.js');
+  for (const file of ['/vendor/bank-excel.js', '/vendor/bank-pdf.mjs', '/vendor/bank-pdf-worker.mjs']) {
+    assert(body.includes(file));
+    const asset=await preview(file);
+    assert.equal(asset.status,200);
+    assert.equal(asset.headers['Content-Type'],'text/javascript; charset=utf-8');
+  }
+  assert.equal((await preview('/vendor/../package.json')).status,404);
+  assert.equal((await preview('/vendor/pdfjs-dist/package.json')).status,404);
+});
+
 test('تستعيد الروابط السجل والتبويب وفترة التقرير ووضع التدريب', () => {
   const context = new URLSearchParams('mode=demo&month=2026-06&password=secret&next=other');
   const href = workspaceURL('/items?code=F01#uom', context);

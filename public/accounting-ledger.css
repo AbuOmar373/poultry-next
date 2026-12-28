@@ -1,0 +1,113 @@
+.gl-report {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: 14px;
+}
+.gl-report .panel { margin: 0; min-width: 0; }
+.gl-filters { position: relative; }
+.gl-quick, .gl-more, .gl-flags {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,215px),1fr));
+  gap: 12px;
+}
+.gl-field { display: grid; gap: 5px; min-width: 0; font-weight: 600; }
+.gl-field > span, .gl-balances span { color: var(--muted); font-size: .9rem; }
+.gl-report .gl-field :is(input,.select-top), .gl-multi .searchbox {
+  width: 100%; min-width: 0; max-width: none; min-height: 40px;
+  padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px;
+  color: var(--ink); background: var(--panel); font-weight: 400;
+}
+.gl-options { margin-top: 15px; border-block-start: 1px solid var(--line); }
+.gl-options > summary {
+  cursor: pointer; padding-top: 15px; padding-inline-end: 125px;
+  font-weight: 700; color: var(--green); min-height: 41px;
+}
+.gl-quick:has(+ .gl-options) .gl-field:nth-child(2) { grid-column: span 2; }
+.gl-options[open] > summary { padding-inline-end: 0; padding-bottom: 14px; }
+.gl-more { align-items: start; margin-block: 14px; }
+.gl-multi { border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; min-width: 0; }
+.gl-multi summary { cursor: pointer; font-weight: 600; overflow-wrap: anywhere; }
+.gl-multi summary span { color: var(--green); font-variant-numeric: tabular-nums; }
+.gl-multi .searchbox { min-height: 34px; margin-block: 8px; }
+.gl-checklist { display: grid; gap: 4px; max-height: 202px; overflow-y: auto; }
+.gl-checklist label:not([hidden]), .gl-flags label {
+  display: flex; gap: 8px; align-items: center; padding-block: 3px;
+  cursor: pointer; overflow-wrap: anywhere; line-height: 1.6; font-size: .94rem;
+}
+.gl-report input[type=checkbox] {
+  width: 17px; height: 17px; min-height: 0; flex: none; margin: 0; accent-color: var(--green);
+}
+.gl-flags { gap: 6px 16px; background: var(--bg); padding: 12px 15px; border-radius: 12px; }
+.gl-flags label:has(:disabled) { color: var(--muted); cursor: default; }
+.gl-footer { display: flex; gap: 12px; align-items: center; padding-block-start: 14px; padding-inline-end: 122px; }
+.gl-footer [role=alert] { color: var(--bad); }
+.gl-reset { position: absolute; inset-block-end: 14px; inset-inline-end: 15px; }
+.gl-tags { display: flex; gap: 6px; flex-wrap: wrap; }
+.gl-tags span {
+  color: var(--green); background: var(--light); font-size: .89rem;
+  padding: 3px 10px; border: 1px solid var(--line); border-radius: 14px; overflow-wrap: anywhere;
+}
+.gl-balances { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr); gap: 12px; }
+.gl-balances > div {
+  display: grid; gap: 4px; padding: 13px 18px; border-radius: 14px; background: var(--panel);
+  box-shadow: var(--shadow); border: 1px solid var(--line);
+}
+.gl-balances strong { font-size: 1.35rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.gl-balances small { font-size: .82rem; }
+.gl-balances > div:last-child { color: var(--dark); background: var(--light); }
+.gl-party { margin: 0; font-weight: 700; }
+.gl-report .table-wrap { max-height: 66vh; isolation: isolate; }
+.gl-report .table-wrap table { border-collapse: separate; border-spacing: 0; }
+.gl-report .table-wrap th { position: sticky; top: 0; z-index: 1; background: var(--light); }
+.gl-report [data-column-search] {
+  display: block; width: 100%; min-width: 6.5rem; height: 30px; min-height: 0;
+  font-size: .86rem; font-weight: 400; padding: 3px 7px; margin-top: 6px;
+  border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: var(--ink);
+}
+.gl-report [data-column-search]:placeholder-shown { opacity: .78; }
+.gl-report [data-column-search]:focus { opacity: 1; }
+.gl-matches:not([hidden]) {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  color: var(--green); flex-wrap: wrap; margin-bottom: 10px;
+}
+.gl-report .table-wrap tr[hidden] { display: none !important; }
+.gl-report .table-wrap :is(td,th) { text-align: start; vertical-align: middle; }
+.gl-report td :is(.num,bdi) { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gl-report tr:has(.gl-group) td { font-weight: 700; color: var(--green); background: var(--light); }
+.gl-report tr:has(.gl-cancelled) td { color: var(--muted); background: var(--bg); }
+.gl-report .gl-cancelled { color: var(--bad); }
+.gl-report tr:has(:is(.gl-opening,.gl-closing,.gl-subtotal,.gl-total)) td { font-weight: 600; background: var(--bg); }
+.gl-report tr:has(.gl-closing) td { border-bottom: 2px solid var(--line); }
+.gl-report .total { position: sticky; bottom: 0; background: var(--light); }
+.gl-print-filters { display: none; }
+@media (max-width: 800px) {
+  .gl-quick:has(+ .gl-options) .gl-field:nth-child(2) { grid-column: auto; }
+  .gl-balances { grid-auto-flow: row; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+  .gl-balances > div { padding: 10px 12px; }
+  .gl-balances strong { font-size: 1.12rem; }
+  .gl-report .table-wrap { max-height: 72vh; }
+}
+@media (max-width: 500px) {
+  .gl-reset { inset-inline-end: 10px; inset-block-end: 11px; }
+  .gl-flags { gap: 5px; padding: 10px; }
+  .gl-options > summary { padding-inline-end: 102px; }
+}
+@page ledger { size: A4 landscape; margin: 9mm; }
+@media print {
+  .acc-detail:has(.gl-report) { page: ledger; }
+  .gl-filters, .gl-report [data-column-search], .gl-matches button { display: none !important; }
+  .gl-report, .gl-print-filters { display: block; }
+  .gl-report .gl-balances { display: flex; margin-block: 8px; }
+  .gl-balances > div { padding: 6px; box-shadow: none; flex: 1; }
+  .gl-balances strong { font-size: 10pt; }
+  .gl-report .table-wrap { max-height: none; overflow: visible; }
+  .gl-report .table-wrap :is(th,.total) { position: static; }
+  .gl-report .table-wrap thead { display: table-header-group; }
+  .gl-report .table-wrap tr { break-inside: avoid; }
+  .gl-report .table-wrap table { table-layout: fixed; }
+  #app:has(.accounting) .gl-report .table-wrap :is(td,th,.acc-link,.num,.btn) {
+    padding: 2px 1px; white-space: normal; font-size: 6.8pt; overflow-wrap: anywhere; word-break: normal;
+  }
+  .gl-report .table-wrap .btn { display: inline; }
+}

@@ -2,7 +2,7 @@ import { Body, Controller, Post } from '@nestjs/common';
 import { Context, type FarmContext } from '../../common/context.js';
 import { FarmEntry } from '../../common/route.js';
 import { SaleDto } from './dto/sales.dto.js';
-import { CancelDeliveryDto, CancelInvoicesDto, OrganizeInvoicesDto, InvoiceDeliveryDto, InvoicePaymentDto } from '../accounting/dto/invoice.dto.js';
+import { CancelDeliveryDto, CancelInvoicesDto, OrganizeSalesDto, InvoiceDeliveryDto, InvoicePaymentDto } from '../accounting/dto/invoice.dto.js';
 import { SalesService } from './sales.service.js';
 
 @Controller('api')
@@ -36,7 +36,7 @@ export class SalesController {
   }
 
   @Post('accounting/sales-organize')
-  organize(@Context() ctx: FarmContext, @Body() body: OrganizeInvoicesDto) {
+  organize(@Context() ctx: FarmContext, @Body() body: OrganizeSalesDto) {
     return this.sales.organize(ctx, body);
   }
 }

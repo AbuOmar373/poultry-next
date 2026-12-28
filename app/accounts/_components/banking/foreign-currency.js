@@ -303,11 +303,13 @@ function invoices(ctx, exporting) {
     addAmount(group.advances,source?.currency ?? base,source?.precision ?? currencyPrecision(state),a.advanceAmount ?? source?.amount ?? a.value);
   }
   const rows = state.invoices.filter(i => i.foreign || settlements.has(i.ref)).reverse();
+  const writtenOff = rows.some(i=>i.writtenOff);
   const heads = [tr('التاريخ'),tr('الفاتورة'),tr('العملية'),tr('الطرف'),tr('رمز العملة'),tr('سعر الصرف'),
     tr('الإجمالي'),tr('الباقي'),tr('المقابل بالريال'),tr('الباقي بالريال'),hasWallet ? tr('فرق صرف الفاتورة') : tr('فرق محقق')];
   if (hasWallet) heads.push(tr('صافي السداد'),tr('فرق صرف الحساب'));
   if (showPaid) heads.push(tr('المسدد بعملة الفاتورة'),tr('الدفعات المطابقة بعملة الفاتورة'));
   if (hasCross) heads.push(tr('الدفعات المطابقة بعملاتها'));
+  if (writtenOff) heads.push(tr('المبلغ المشطوب بعملة الفاتورة'),tr('المبلغ المشطوب')+' · '+base,tr('قيد شطب'));
   const cells = rows.map(bill => {
     const f = bill.foreign ?? {currency:base,precision:currencyPrecision(state),fxRate:'1',total:bill.total,balance:bill.balance};
     const type = types.get(bill.ref) ?? (bill.side === 'ar' ? 'sale' : 'purchase');
@@ -323,6 +325,12 @@ function invoices(ctx, exporting) {
     if (hasCross) {
       const text = originalAmounts(group?.advances);
       paid.push(exporting ? text : E(text || '—'));
+    }
+    if (writtenOff) {
+      const original = ((bill.foreign ?? bill).writtenOff || 0) / 10**f.precision;
+      const book = bill.writtenOff || 0;
+      paid.push(...(exporting ? [original,book / moneyScale(state),bill.writeOffRef || '']
+        : [E(F(original,f.precision)),M(book),E(bill.writeOffRef || '—')]));
     }
     if (exporting) return [bill.date,bill.ref,description,bill.party,f.currency,f.fxRate,total,balance,
       bill.total / moneyScale(state),bill.balance / moneyScale(state),realized / moneyScale(state),...(hasWallet ? [net,wallet / moneyScale(state)] : []),...paid];

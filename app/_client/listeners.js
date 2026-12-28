@@ -1,6 +1,12 @@
 import { loginStep, farmRoute } from '../../public/farm-routes.js';
+import { bankStart } from '../../public/bank-filters.js';
+import { bankShortcut, bankSelection } from '../accounts/_client/bank-feed.js';
 import { revealProfessionalLink } from '../accounts/_components/professional-navigation.js';
 import { matchesSearch } from '../../public/search-text.js';
+import {ledgerInput} from '../accounts/_client/general-ledger.js';
+import {trialInput} from '../accounts/_client/trial-balance.js';
+import {profitInput,printProfit} from '../accounts/_client/profit-loss.js';
+import {receivableInput} from '../accounts/_client/receivables.js';
 import { accountingInput, templateInput, settlementInput, suggestDueDate } from '../accounts/_components/index.js';
 
 export function createListeners(ui) {
@@ -32,6 +38,10 @@ export function createListeners(ui) {
 
   const listen = (target, name, handler, capture = false) =>
     target.addEventListener(name, handler, { capture, signal: ui.signal });
+  listen(window,'beforeprint',()=>printProfit(root,true));
+  listen(document,'keydown',e=>bankShortcut(root,e));
+  listen(root,'click',e=>bankSelection(root,e));
+  listen(window,'afterprint',()=>printProfit(root,false));
   listen(window, 'popstate', async () => {
     if (!model.user) {
       if (!model.loading) loginScreen(isLoginPath() ? loginStep(location.search) : 'login');
@@ -53,6 +63,7 @@ export function createListeners(ui) {
     try {
       selectRoute(farmRoute(address()));
       if (previous.mode !== model.mode || previous.month !== model.month ||
+          bankStart(previous.accountingPath)!==bankStart(model.accountingPath) ||
           ['settings', 'audit', 'subscription'].includes(model.page)) {
         const view = await loadRoute();
         if (account !== model.user) return;
@@ -107,7 +118,15 @@ export function createListeners(ui) {
   );
   listen(root, 'input', (e) => {
     e.target.setCustomValidity?.('');
+    if (e.target.closest('.ar-report')) return receivableInput(e.target);
+    if (e.target.closest('.tb-report')) {
+      if (e.target.form?.id==='acc-profit-filters') profitInput(e.target);
+      return trialInput(e.target);
+    }
+    if (e.target.closest('.gl-options, .gl-report [data-column-search]')) return ledgerInput(e.target);
     if (e.target.matches('input[data-sales-filter]')) return ui.accounts.sales.filter(e.target);
+    if (e.target.matches('input[data-payment-filter]')) return ui.accounts.payments.filter(e.target);
+    if (e.target.matches('input[data-journal-filter]')) return ui.accounts.journals.filter(e.target);
     if (e.target.id==='coa-search') return ui.accounts.chart.filter(e.target);
     if (e.target.id === 'acc-search') {
       let count = 0;

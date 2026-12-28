@@ -1,0 +1,63 @@
+.bf-desk { display: grid; gap: 16px; min-width: 0; grid-template-columns: minmax(0,1fr); }
+.bf-desk .panel, .bf-desk .gl-balances { margin: 0; min-width: 0; }
+.bf-nav, .bf-footer { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.bf-nav { background: var(--panel); padding: 6px; border: 1px solid var(--line); border-radius: 13px; }
+.bf-nav .acc-link { flex: 1 0 auto; white-space: nowrap; }
+.bf-nav .acc-link.primary { color: #fff; }
+.bf-footer { margin-top: 12px; justify-content: space-between; }
+.bf-footer details { flex: 1 1 165px; min-width: 0; }
+.bf-footer details[open] { flex-basis: 100%; }
+.bf-fields { display: grid; gap: 12px; grid-template-columns: 1.5fr repeat(4,1fr); }
+.bf-footer .bf-fields { grid-template-columns: repeat(auto-fit,minmax(min(100%,165px),1fr)); margin-top: 10px; }
+.bf-filters .gl-field { min-width: 0; }
+.bf-filters :is(input:not([type=checkbox]),select) { width: 100%; min-width: 0; min-height: 40px; background: var(--panel); color: var(--ink); padding: 7px 10px; border-radius: 9px; border: 1px solid var(--line); }
+.bf-desk input[type=checkbox] { width: 18px; height: 18px; min-height: 0; margin: 0 0 0 3px; vertical-align: middle; accent-color: var(--green); }
+.bf-desk .bf-account { color: var(--muted); font-weight: 700; overflow-wrap: anywhere; }
+.bf-desk .bf-balances { grid-auto-flow: row; grid-template-columns: repeat(auto-fit,minmax(min(100%,145px),1fr)); }
+.bf-balances > div { padding: 12px 15px; }
+.bf-balances > div > strong { font-size: 1.2rem; overflow-wrap: anywhere; }
+.bf-balances > div > strong > span { font: inherit; color: inherit; }
+.bf-balances > div > strong > .bad { color: var(--bad); }
+.bf-balances progress { display:block; width: 100%; height: 8px; accent-color: var(--green); margin-top: 8px; }
+.bf-selection { padding: 8px; background: var(--light); margin-bottom: 12px; border-radius: 10px; }
+.bf-selection[hidden] { display: none; }
+.bf-keys { margin-top: 14px; font-size: .87rem; color: var(--muted); }
+.bf-keys > div { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,245px),1fr)); gap: 12px; margin-block: 12px; }
+.bf-keys kbd { display: inline-block; padding: 2px 6px; border: 1px solid var(--line); border-radius: 5px; }
+.bf-desk .bf-current > .panel { border-inline-start: 4px solid var(--green); }
+.bf-current .bf-footer { margin-bottom: 14px; }
+.bf-desk :is(h2,h3,small,.panel-header p) { overflow-wrap: anywhere; }
+.bf-desk .table-wrap :is(td,th) { max-width: 22rem; white-space: normal; overflow-wrap: anywhere; vertical-align: middle; }
+.bf-desk .table-wrap td small { display: block; margin-top: 3px; color: var(--muted); }
+.bf-desk .table-wrap .actions { flex-wrap: wrap; min-width: min(18rem,42vw); }
+.bf-desk .table-wrap .btn { max-width: 17rem; white-space: normal; overflow-wrap: anywhere; }
+.bf-desk .table-wrap td:first-child { min-width: 9rem; }
+.bf-desk .table-wrap .num { white-space: nowrap; }
+.bf-desk .panel-header { flex-wrap: wrap; align-items: start; }
+.bf-desk .bf-filters .form-error:empty { display: none; }
+@media(max-width:1000px) {
+  .bf-fields { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .bf-fields > :first-child { grid-column: 1/-1; }
+}
+@media(max-width:650px) {
+  .bf-nav { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; }
+  .bf-desk .bf-balances { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .bf-balances > div:last-child:nth-child(odd) { grid-column: 1/-1; }
+  .bf-footer > .actions { width: 100%; flex-wrap: wrap; }
+  .bf-desk .panel-header > .actions { flex-wrap: wrap; }
+  .bf-filters :is(input:not([type=checkbox]),select) { padding: 5px; }
+  .bf-desk .table-wrap .actions { min-width: 11rem; }
+}
+@page bankStatement { size: A4 landscape; margin: 9mm; }
+@media print {
+  .acc-detail:has(.bf-desk) { page: bankStatement; }
+  .bf-desk { display: block; }
+  .bf-keys { display: none; }
+  #app .bf-desk :is(.bf-filters,.bf-selection,.br-rules,.bf-nav,.actions,input,.btn:not([data-action=detail]),progress) { display: none !important; }
+  #app .bf-desk .table-wrap { max-height: none; overflow: visible; }
+  .bf-desk .panel { margin-block: 12px; }
+  .bf-desk .table-wrap table { table-layout: fixed; }
+  #app .bf-desk .table-wrap :is(td,th,button,.num) { min-width: 0; white-space: normal; overflow-wrap: anywhere; color: black; }
+  #app .bf-desk .table-wrap button[data-action=detail] { border: none; background: none; display: inline; padding: 0; }
+  #app .bf-desk .acc-link:not(.btn) { display: none; }
+}

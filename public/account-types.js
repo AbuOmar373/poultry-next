@@ -12,3 +12,19 @@ export const accountTypes = Object.freeze([
 // Existing farms calculate gross profit using egg and item sales less their cost.
 export const defaultGross = code => ['401','405','511','518'].includes(code);
 export const inGross = account => account.includeInGross ?? defaultGross(account.code);
+
+// A disabled or frozen parent blocks posting to every ledger below it.
+export function restrictedAccounts(rows) {
+  const byCode = new Map(rows.map(row => [row.code,row]));
+  const blocked = new Set();
+  for (const account of rows) {
+    if (account.isGroup) continue;
+    for (let row=account; row; row=byCode.get(row.parent)) {
+      if (row.frozen || row.disabled) {
+        blocked.add(account.code);
+        break;
+      }
+    }
+  }
+  return blocked;
+}

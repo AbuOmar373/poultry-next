@@ -1,7 +1,6 @@
 import { moneyScale } from '../../../public/base-currency.js';
 import { itemGroupCode } from '../../item-groups/_components/item-groups.js';
 import { formulaText } from '../../../public/conversion-factors.js';
-import { findUnit } from '../../../public/units.js';
 
 export function createInventory(ui) {
   const { model } = ui;
@@ -13,23 +12,9 @@ export function createInventory(ui) {
   const { finance, wh } = ui.permissions;
   const { E, Q, M, N } = ui.format;
 
-  function quantityTotals(rows, unitOf, thousandths) {
-    const totals = new Map();
-    for (const row of rows) {
-      const unit = unitOf(row);
-      totals.set(unit, (totals.get(unit) ?? 0) + thousandths(row));
-    }
-    return Array.from(totals, ([unit, qty]) => stockUnits.amount(qty / 1000, unit.name ?? unit)).join('<br>');
-  }
-  const totalValue = (rows) => M(rows.reduce((sum, row) => sum + row.value, 0));
-
   function inventory() {
-    const r = model.state.inventory;
+    const balances = model.state.inventory;
     const moves = periodRows(model.state.materialMoves).reverse();
-    const stockByItem = new Map(model.state.items.map((i) =>
-      [i.code, findUnit(model.state, i.unit, i.unitCode) ?? i.unit]));
-    const stockUnit = (x) => stockByItem.get(x.item) ?? '';
-    const enteredUnit = (x) => x.uom ? findUnit(model.state, x.uom) ?? x.uom : stockUnit(x);
     const financial = finance();
     return (
       header(
@@ -56,7 +41,7 @@ export function createInventory(ui) {
             ...(financial ? [tr('القيمة'), tr('متوسط الوحدة')] : []),
             tr('المواقع'),
           ],
-          r.map((i) => [
+          balances.map((i) => [
             `${E(i.name)}<br>${refText(i.code)}`,
             E(ui.masters.groupDesk.get(itemGroupCode(i))?.name ?? model.GROUP[i.group]),
             E(i.unit),
@@ -68,19 +53,17 @@ export function createInventory(ui) {
               .map(([k, q]) => `${E(locName(k))}: ${Q(q)}`)
               .join('<br>') || '—',
           ]),
-          { total: [
-            E(tr('المجموع')), '', '',
-            quantityTotals(r, (i) => stockByItem.get(i.code) ?? i.unit, (i) => i.qty),
-            '', ...(financial ? [totalValue(r), ''] : []), '',
-          ] },
+          { total: financial ? [
+            E(tr('إجمالي قيمة مخزون المواد')), '', '', '', '',
+            M(balances.reduce((sum, item) => sum + item.value, 0)), '', '',
+          ] : null },
         ),
         financial ? btn(tr('الأصناف'), 'nav', 'items', 'small', 'box') +
           btn(tr('تصدير CSV'), 'export', 'inventory', 'small', 'download') : '',
       ) +
       panel(
         tr('حركات المواد في الشهر'),
-        tr('تظهر الكمية كما سُجّلت، وأثرها في الرصيد بوحدة المخزون.') +
-          (moves.some((x) => x.type === 'transfer') ? ' ' + tr('لا يدخل النقل بين المواقع في صافي حركة المخزون.') : ''),
+        tr('تظهر الكمية كما سُجّلت، وأثرها في الرصيد بوحدة المخزون.'),
         table(
           [
             tr('التاريخ'),
@@ -106,12 +89,6 @@ export function createInventory(ui) {
             stockUnits.amount(x.balance / 1000, stockUnits.stockLabel(x.item)),
             ...(financial ? [M(x.value)] : []),
           ]),
-          { total: [
-            E(tr('المجموع')), '', '', '', '', '',
-            quantityTotals(moves, enteredUnit, (x) => Math.round(Number(x.enteredQty) * 1000)),
-            quantityTotals(moves, stockUnit, (x) => x.type === 'transfer' ? 0 : x.qty),
-            '', ...(financial ? [totalValue(moves)] : []),
-          ] },
         ),
         financial ? btn(tr('تصدير الحركات'), 'export', 'moves', 'small', 'download') : '',
       ) +

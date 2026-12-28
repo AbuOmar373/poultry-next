@@ -4,6 +4,9 @@ import { accountLabel } from '../ledger/account-scope.js';
 import { salesColumns } from './sales-list.js';
 import { invoiceMoney } from './print.js';
 
+const receivableKeys = ['customerGroup','territory','salesPerson','salesPartner'];
+const payableKeys = ['supplierGroup'];
+
 export function listSettings(ctx) {
   const {tr,E,sales:s,dialog,formHTML} = ctx;
   const fields = Object.entries(salesColumns(tr,s.purchase)).map(([key,label])=>
@@ -63,15 +66,19 @@ export function salesBatchForm(ctx,action,rows) {
   const holdAction = ['hold','release','reschedule'].includes(action);
   const draft = action==='submit' || action==='delete';
   const tag = action==='tag', assign = action==='assign';
+  const reportKeys = purchase && action==='payable' ? payableKeys :
+    !purchase && action==='receivable' ? receivableKeys : null;
   const titles = {payment:tr('تسجيل دفعة'),delivery:purchase?tr('إشعار الاستلام'):tr('إشعار التسليم'),
     hold:tr('تعليق السداد'),reschedule:tr('تغيير تاريخ رفع التعليق'),release:tr('رفع التعليق'),cancel:tr('إلغاء الفواتير'),
-    delete:tr('حذف المسودة'),assign:tr('تكليف'),submit:tr('اعتماد المسودات'),tag:tr('إضافة وسوم')};
+    delete:tr('حذف المسودة'),assign:tr('تكليف'),submit:tr('اعتماد المسودات'),tag:tr('إضافة وسوم'),
+    receivable:tr('بيانات الذمم المدينة'),payable:tr('بيانات الذمم الدائنة')};
   if (rows.length>(draft?50:100)) throw Error(draft ? tr('حدّد 50 مسودة كحد أقصى.') : tr('حدّد 100 فاتورة كحد أقصى.'));
   if (payment && rows.some(r=>r.key!==rows[0].key || r.currency!==rows[0].currency))
     throw Error(purchase?tr('اختر فواتير مفتوحة لمورد واحد وبعملة واحدة.'):tr('اختر فواتير مفتوحة لعميل واحد وبعملة واحدة.'));
   if (delivery && rows.some(r=>r.party!==rows[0].party))
     throw Error(purchase?tr('اختر فواتير لمورد واحد.'):tr('اختر فواتير لعميل واحد.'));
   const fields = [];
+  let suggestions = '';
   if (payment || delivery) {
     const min = rows.reduce((last,r)=>r.date>last?r.date:last,ctx.state.start);
     const current = defaultDate(purchase?'pay':'receive');
@@ -79,6 +86,21 @@ export function salesBatchForm(ctx,action,rows) {
       {...df('date',tr('تاريخ الحركة'),min>current?min:current),min});
     if (payment) fields.push(...paymentFields(ctx,rows));
     fields.push(noteField());
+  } else if (reportKeys) {
+    const labels = purchase ? [tr('مجموعة الموردين')] :
+      [tr('مجموعة العملاء'),tr('المنطقة'),tr('مندوب المبيعات'),tr('شريك المبيعات')];
+    const assignments = purchase ? ctx.state.purchaseOrganization : ctx.state.salesOrganization;
+    for (const [i,key] of reportKeys.entries()) {
+      const choices = new Set((assignments ?? []).map(o=>o[key]).filter(Boolean));
+      const list = choices.size ? 'si-'+key : '';
+      if (list) suggestions += '<datalist id="'+list+'">'+
+        [...choices].sort().map(value=>'<option value="'+E(value)+'"></option>').join('')+'</datalist>';
+      const current = rows.length===1 ? rows[0].organization?.[key] : '';
+      const help = purchase ? tr('افصل بين مستويات المجموعة بعلامة /') : '';
+      fields.push({...tf(key,labels[i],current,false,help),maxLength:120,list,full:purchase});
+    }
+    if (purchase && rows.length===1)
+      fields.push({...tf('supplierTaxId',tr('الرقم الضريبي للمورد'),rows[0].organization?.supplierTaxId || '',false),maxLength:32,full:true});
   } else if (action==='hold' || action==='reschedule') {
     const selectedDate = rows.length===1 ? rows[0].releaseDate : '';
     const current = ctx.state.mode==='live'?ctx.today():new Date(Date.UTC(...ctx.month.split('-').map(Number),0)).toISOString().slice(0,10);
@@ -109,16 +131,23 @@ export function salesBatchForm(ctx,action,rows) {
     holdAction ? (action==='release'?tr('سيُتاح السداد مجددًا للفواتير المحددة.'):tr('يُمنع السداد ومطابقة الدفعات المقدمة أثناء التعليق.')) :
     delivery ? (purchase?tr('يوثّق الإشعار الاستلام دون إضافة الكميات إلى المخزون مرة أخرى.'):
       tr('يرتبط الإشعار بالفواتير دون خصم الكميات من المخزون مرة أخرى.')) :
+    reportKeys ? rows.length===1 ? rows[0].ref : tr('عند تحديد عدة فواتير، تُحدّث الحقول المعبأة فقط.') :
     tag || assign ? tr('تُطبّق التغييرات على جميع الفواتير المحددة.') :
     payment ? (purchase?tr('تُسجّل المبالغ بعملة الفاتورة ويُنشأ سند صرف لكل فاتورة.'):
       tr('تُسجّل المبالغ بعملة الفاتورة ويُنشأ سند قبض لكل فاتورة.')) : tr('ستُعكس آثار الفواتير المحددة بعد التحقق من ارتباطاتها.');
   const id = 'acc-sales-'+action;
-  dialog(titles[action],hint,formHTML(id,fields,'<div class="si-review">'+review+'</div>'+
+  dialog(titles[action],hint,formHTML(id,fields,suggestions+'<div class="si-review">'+review+'</div>'+
     (payment ? '<p class="si-sum">'+E(tr('الإجمالي'))+' <bdi dir="ltr" data-sales-total></bdi></p>':'')));
   const form = document.getElementById(id);
-  form.querySelector('[type=submit]').textContent = titles[action];
+  const submit = form.querySelector('[type=submit]');
+  submit.textContent = reportKeys ? tr('حفظ') : titles[action];
   if (purchase) form.dataset.purchase = 'yes';
-  form.salesRows = rows.map(r=>({ref:r.ref,version:tag || assign ? r.organization?.version ?? 0 : r.event?.version}));
+  form.salesRows = rows.map(r=>({ref:r.ref,version:tag || assign || reportKeys ? r.organization?.version ?? 0 : r.event?.version}));
+  if (reportKeys && rows.length>1) {
+    const update = ()=>{submit.disabled=!reportKeys.some(key=>form.elements[key].value.trim());};
+    for (const event of ['input','change','draft-restored']) form.addEventListener(event,update);
+    update();
+  }
   if (payment) preparePayment(ctx,form,rows);
 }
 
@@ -139,6 +168,13 @@ export function salesRequest(form,raw) {
       entries:invoices.map((invoice,i)=>({invoice,amount:raw['amount'+i]}))}];
     case 'tag': case 'assign': return [prefix+'organize',{entries:form.salesRows,
       ...(command==='tag'?{tags:raw.tags}:{assignee:raw.assignee})}];
+    case 'payable': case 'receivable': {
+      if (purchase !== (command==='payable')) throw Error(form.id);
+      const entries = form.salesRows;
+      const changes = (purchase?payableKeys:receivableKeys).filter(key=>entries.length===1 || raw[key]?.trim());
+      if (purchase && entries.length===1 && raw.supplierTaxId!==undefined) changes.push('supplierTaxId');
+      return [prefix+'organize',{entries,...Object.fromEntries(changes.map(key=>[key,raw[key]]))}];
+    }
     case 'delivery': return [receipt,{ref,date,invoices,note}];
     case 'cancel': return [prefix+'cancel',{invoices,reason}];
     case 'delivery-cancel': return [receipt+'-cancel',{ref:form.dataset.ref,reason}];

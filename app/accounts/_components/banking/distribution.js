@@ -1,5 +1,6 @@
 import { currencyPrecision, baseCurrency } from '../../../../public/base-currency.js';
 import { suggestBankDistribution } from '../../../../public/bank-fx.js';
+import { referencePeriod } from '../../../../public/bank-filters.js';
 import { minorUnits } from '../../../../public/invoice-currency.js';
 
 export const bankRemaining = row => row.remainingAmount ?? (row.clearanceRef ? 0 : Math.abs(row.amount));
@@ -60,7 +61,7 @@ export function allocationLimits(lines) {
   });
 }
 
-export function openDistribution(ctx,c,source,rows,candidates) {
+export function openDistribution(ctx,c,source,rows,candidates,{target,batch}={}) {
   const {state,tr,E,dialog,formHTML,field,sf,nf,newRef,F} = ctx;
   const digits = c.fxAccount ? c.precision : currencyPrecision(state);
   const scale = 10 ** digits;
@@ -124,7 +125,7 @@ export function openDistribution(ctx,c,source,rows,candidates) {
     delete suggestion.dataset.reason;
     const row = lines[0]?.row;
     if (!row || (!applied && (lines.length !== 1 || lines[0].key || lines[0].portion.value))) return;
-    const {reason,allocations} = suggestBankDistribution(state,row);
+    const {reason,allocations} = suggestBankDistribution(state,row,referencePeriod(ctx.params));
     if (applied && (lines.length !== allocations.length || lines.some((l,i) =>
       l.row !== row || l.key !== voucherKey(allocations[i].movement) || l.value !== allocations[i].allocatedAmount))) return;
     suggestion.dataset.reason = reason;
@@ -228,6 +229,7 @@ export function openDistribution(ctx,c,source,rows,candidates) {
     update();
     bank.focus();
   };
-  append();
-  update();
+  if (target) fill([{id:source.id,key:voucherKey(target),value:decimal(Math.min(bankRemaining(source),target.remainingAmount))}]);
+  else if (batch) fill(rows.map(row=>({id:row.id,key:'',value:''})));
+  else { append(); update(); }
 }

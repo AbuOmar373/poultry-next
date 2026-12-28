@@ -107,4 +107,37 @@ test('تعديل الشجرة يعزل المزارع ويحفظ روابط ال
   assert.equal(tax.taxRate,'15.00');
   await edit(tax,{accountType:'Cash'},400);
   await edit(tax,{accountType:'Forged'},400);
+
+  await t.test('يحجز تفويض الاستقبال حسابيه وسعر الصرف قبل أول قيد ويحررها عند إيقافه',async()=>{
+    const receiver = cookie;
+    cookie = '';
+    const sender = 'chart-sender';
+    cookie = await api('register',{tenant:sender,farmName:'المزرعة المرسلة',username:'owner',
+      name:'مدير',email:'sender@example.test',password:'Temporary-owner-123'},201);
+    await api('settings',{name:'المزرعة المرسلة',start:date});
+    await api('accounting/professional',{kind:'company',code:'company',version:0,
+      values:{name:'المزرعة المرسلة',abbr:'SEND',currency:'KWD'}});
+    cookie = receiver;
+    const debit = await create({name:'حساب الشركة المدينة',group:'asset'});
+    const credit = await create({name:'حساب الشركة الدائنة',group:'liability'});
+    await post('fx_account','KWD',{fxName:'دينار',currency:'KWD',precision:'3'});
+    const rate = {currency:'KWD',purpose:'market',fxRate:'12.5'};
+    await post('fx_rate','AUTHORIZED',rate);
+    const command = {action:'grant',sender,enabled:true,version:0,debit:debit.code,credit:credit.code,
+      expires:'2099-01-01',limit:'100',rateRef:'AUTHORIZED'};
+    const rule = await api('accounting/journal-entry',command);
+    await edit(debit,{remove:true},400);
+    await edit(debit,{cash:true},400);
+    await edit(credit,{isGroup:true},400);
+    await edit(credit,{remove:true},400);
+    const cancel = {ref:'AUTHORIZED',reason:'تصحيح السعر'};
+    await api('void',cancel,400);
+    assert((await state()).events.some(e=>e.ref===cancel.ref));
+    await api('accounting/journal-entry',{...command,enabled:false,version:rule.version});
+    await edit(debit,{remove:true});
+    await edit(credit,{remove:true});
+    await api('void',cancel);
+    await post('fx_rate',cancel.ref,{...rate,fxRate:'13'},400);
+    await post('fx_rate','REPLACEMENT',{...rate,fxRate:'13'});
+  });
 });

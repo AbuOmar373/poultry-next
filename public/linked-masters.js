@@ -12,19 +12,21 @@ export function linkedMasterKind(control) {
   if ((form === 'acc-ptax-item-tax' || form === 'acc-ptax-tax-rule') && control.name === 'item') return 'item';
   if (form === 'acc-costitem' && control.name === 'serviceItem') return 'item';
   if (form !== 'event-form') return;
+  if (control.name === 'cashAccount' && control.form.dataset?.type === 'pay') return 'account';
   if (control.name === 'assetItem' && ['asset', 'open_asset'].includes(control.form.dataset?.type)) return 'item';
   if (control.name === 'item' || control.name === 'barn') return control.name;
   if (control.name === 'location' || control.name === 'to') return 'location';
 }
 
 function label(kind, control, record) {
+  if (kind === 'account') return (record.number || record.code) + ' · ' + record.name;
   if (kind === 'location') return record.name;
   if (control.id === 'calculator-item') return record.name + ' · ' + record.code;
   const showUnit = kind === 'item' && control.form?.id === 'event-form';
   return record.code + ' · ' + record.name + (showUnit ? ' (' + record.unit + ')' : '');
 }
 
-export function createLinkedMasters({ tr, E, dialog, formHTML, tf, itemDesk, farm, onBarnAdded }) {
+export function createLinkedMasters({ tr, E, dialog, formHTML, tf, sf, itemDesk, farm, onBarnAdded }) {
   function open(kind, control, query = '') {
     if (!kind || linkedMasterKind(control) !== kind || !control.isConnected || control.matches(':disabled')) return;
     const overlay = document.createElement('dialog');
@@ -34,6 +36,18 @@ export function createLinkedMasters({ tr, E, dialog, formHTML, tf, itemDesk, far
     document.getElementById('dialog').after(overlay);
     if (kind === 'item' || kind === 'template') {
       itemDesk.quick(overlay, query.trim(), kind === 'template', control);
+    } else if (kind === 'account') {
+      const fields = [
+        { ...tf('name', tr('اسم الحساب'), query.trim()), id: 'linked-name', full: true },
+        { ...sf('accountType', tr('نوع الحساب'), [['Bank', tr('حساب بنكي')], ['Cash', tr('صندوق نقدي')]]),
+          id: 'linked-account-type' },
+        { ...tf('number', tr('رقم الحساب'), '', false, tr('اتركه فارغًا للترقيم التلقائي.')),
+          id: 'linked-number', maxLength: 50 },
+      ];
+      dialog(tr('إضافة حساب بنك أو صندوق'),
+        tr('يبدأ الحساب برصيد صفر. أضف رصيدًا قبل السداد منه.'),
+        formHTML('linked-master-form', fields, '<input type="hidden" name="group" value="asset">', 'data-kind="account"'),
+        overlay);
     } else {
       const firstBarn = kind === 'barn' && !farm().barns.length;
       const fields = [
@@ -55,8 +69,12 @@ export function createLinkedMasters({ tr, E, dialog, formHTML, tf, itemDesk, far
     const kind = form.dataset.kind;
     const data = farm();
     if (!data || !control?.isConnected || !form.isConnected) return;
-    const key = { item: 'items', barn: 'barns', location: 'locations' }[kind];
+    const key = { item: 'items', barn: 'barns', location: 'locations', account: 'chartOfAccounts' }[kind];
     data[key] = [...data[key], record];
+    if (kind === 'account') {
+      data.accounts[record.code] = [record.name, record.group];
+      data.balances[record.code] = 0;
+    }
     // All invoice lines or both ends of a transfer see the new record. Only the initiating
     // control changes selection. Reuse normal handlers for defaults and rates.
     const targetKind = kind === 'item' && record.hasVariants ? 'template' : kind;

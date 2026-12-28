@@ -131,6 +131,7 @@ export function render(ctx, exporting) {
   if (type === 'statement_template') return statement(ctx,rows,exporting);
   if (type === 'cost_center') return costCenterChart(ctx, rows, exporting);
   const tag = type === 'finance_book' ? 'book' : '';
+  const movements = tag ? ctx.periodRows(state.journal).filter(row => row.periodClosing !== true).flatMap(dimensionEntries) : [];
   const journal = type === 'journal_template';
   const title = appliesTo ? TYPE[appliesTo] : menu(tr)[2][view];
   const heads = [tr('المرجع'),tr('تاريخ الحركة'),tr('الاسم'),tr('التفاصيل')];
@@ -145,11 +146,12 @@ export function render(ctx, exporting) {
       ' ' + (Number(l.debit) ? tr('مدين') + ' ' + l.debit : tr('دائن') + ' ' + l.credit)).join(' / ');
     if (type === 'payment_term') detail = tr('مهلة السداد بالأيام') + ' · ' +
       (r.installments?.map(row => row.days + ' (' + row.percent + '%)').join(' / ') ?? r.days);
-    if (type === 'tax_template') detail = TYPE[r.appliesTo] + ' · ' + r.percent + '%';
+    if (type === 'tax_template') detail = TYPE[r.appliesTo] + ' · ' + r.percent + '%' +
+      (r.journalThreshold ? ' · '+tr('حد الاستقطاع للقيد')+' '+r.journalThreshold : '');
     const values = [r.ref,r.date,r.name,detail || '—'];
     if (tag) {
       let income = 0, expense = 0;
-      for (const j of ctx.periodRows(state.journal).flatMap(dimensionEntries)) if (j[tag] === r.ref) for (const l of j.lines) {
+      for (const j of movements) if (j[tag] === r.ref) for (const l of j.lines) {
         const group = state.accounts[l.account][1];
         if (group === 'income') income += l.credit-l.debit;
         if (group === 'expense') expense += l.debit-l.credit;
@@ -185,6 +187,7 @@ export function open(ctx, action, appliesTo = '') {
     const operations = [...taxScopes.values()].filter(t => !appliesTo || t === appliesTo);
     fields.push(sf('appliesTo',tr('العملية'),operations.map(t => [t,TYPE[t]]),appliesTo),
       { ...nf('percent',tr('النسبة المئوية'), '', '0.01'), max:appliesTo === 'pay' ? 99.99 : 100 });
+    if (operations.includes('pay')) fields.push({...nf('journalThreshold',tr('حد الاستقطاع للقيد')),required:false});
   }
   if (type === 'statement_template') {
     extra = '<fieldset class="acc-choices"><legend>'+E(tr('الحسابات'))+'</legend>' +
@@ -193,6 +196,16 @@ export function open(ctx, action, appliesTo = '') {
   }
   fields.push(noteField(false));
   dialog(TYPE[type],state.name,formHTML(action,fields,extra));
+  if (type==='tax_template') {
+    const f = document.getElementById(action).elements;
+    const change = ()=>{
+      f.percent.max = f.appliesTo.value==='pay'?99.99:100;
+      if (f.journalThreshold)
+        f.journalThreshold.disabled = f.journalThreshold.closest('.field').hidden = f.appliesTo.value!=='pay';
+    };
+    f.appliesTo.addEventListener('change',change);
+    change();
+  }
   if (type === 'payment_term') bindInstallments(document.getElementById(action));
 }
 

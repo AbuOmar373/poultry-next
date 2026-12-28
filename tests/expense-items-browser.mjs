@@ -10,11 +10,16 @@ async function snapshot(page, origin, month) {
 
 itemBrowserTest('إضافة بند أجور بلا صنف ثم تعطيله ومراجعة مستنده في بطاقة تكلفة القطيع',
   'expense-browser', async ({ page, origin, post, submit }) => {
+  await page.goto(origin + '/reports', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('heading', { name: 'بطاقة تكلفة القطيع', exact: true }).waitFor();
+  assert.equal(await page.locator('[data-cost-item]').count(), 0);
   const start = '2025-01-01', month = '2025-03';
   await post('settings', { name: 'المزرعة', start });
   await post('flocks', { date: start, ref: 'FLOCK', barn: 'H01', code: 'F1', count: '100', price: '2', party: 'المورد' });
   await page.goto(origin + '/accounts?month=' + month, { waitUntil: 'domcontentloaded' });
   await page.locator('.acc-shortcuts a[href^="/accounts/cost-items"]').click();
+  await page.getByRole('heading', { name: 'دليل بنود التكلفة' }).waitFor();
+  assert.equal(await page.locator('.accounting tbody tr').count(), 14);
   const name = 'أجور فريق الحظيرة', master = page.locator('#acc-costitem');
   await page.locator('[data-action=acc-costitem][data-value=""]').click();
   await master.locator('[name=name]').fill(name);

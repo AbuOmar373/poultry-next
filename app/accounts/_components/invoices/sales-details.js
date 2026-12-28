@@ -41,7 +41,7 @@ export function deliveryDialog(ctx,action,ref) {
   const title = (purchase?tr('إشعار الاستلام'):tr('إشعار التسليم'))+(doc.cancelled?' · '+tr('ملغاة'):'');
   dialog(title,ref,'<article class="acc-invoice"><h2>'+E(title)+'</h2>'+body+
     (sources.length ? deliveryLines(ctx,sources):'')+'</article><div class="form-foot">'+
-    btn(tr('طباعة'),'acc-print','','primary')+(doc.cancelled?'':btn(cancelLabel,'acc-sales-delivery-cancel',ref,'danger'))+'</div>');
+    btn(tr('طباعة'),'acc-print','','primary')+(doc.cancelled || ['receivables','payables'].includes(ctx.view)?'':btn(cancelLabel,'acc-sales-delivery-cancel',ref,'danger'))+'</div>');
 }
 
 export function salesDetail(ctx,row) {
@@ -89,8 +89,12 @@ export function salesDetail(ctx,row) {
       tools.push(btn(ctx.TYPE[note.type]+' · '+note.ref,'acc-collections-preview',note.ref,'small'));
     if (row.type==='sale' || row.type==='purchase') {
       tools.push(btn(tr('تكرار الفاتورة'),editor+'copy',ref,'small'));
+      tools.push(purchase ? btn(tr('بيانات الذمم الدائنة'),'acc-sales-payable',ref,'small') :
+        btn(tr('بيانات الذمم المدينة'),'acc-sales-receivable',ref,'small'));
       if (row.returnable) tools.push(btn(tr('مرتجع'),row.lines?.length?'acc-lines-return':'acc-return',ref,'small'));
-      if (row.total) tools.push(btn(tr('إشعار دائن أو مدين'),'acc-lines-note',ref,'small'));
+      if (row.total && !row.writtenOff) tools.push(btn(tr('إشعار دائن أو مدين'),'acc-lines-note',ref,'small'));
+      if (row.writeOffRef) tools.push(link('general-ledger',tr('قيد شطب')+' · '+row.writeOffRef,
+        {voucher:row.writeOffRef,from:row.date.slice(0,7)},'btn small'));
       if (row.delivery) tools.push(btn(receipt+' · '+row.delivery.ref,'acc-sales-delivery-view',row.delivery.ref,'small'));
       else if (!row.returned) tools.push(btn(receipt,'acc-sales-delivery',ref,'small'));
       if (purchase && row.total && !row.taxDocument && !state.collections.electronic.some(e=>e.invoice===ref))
@@ -100,7 +104,7 @@ export function salesDetail(ctx,row) {
         tools.push(btn(tr('فاتورة ضريبية'),'acc-tax-standard',ref,'small'),
           btn(tr('مبسطة'),'acc-tax-simplified',ref,'small'));
       if (event.amendedFrom) tools.push(btn(tr('الفاتورة الأصلية')+' · '+event.amendedFrom,'acc-sales-open',event.amendedFrom,'small'));
-      if (!row.delivery && !row.taxDocument && !row.loan && !row.paid && !row.returned && !row.adjusted && row.date>(state.closedThrough || ''))
+      if (!row.delivery && !row.taxDocument && !row.loan && !row.paid && !row.writtenOff && !row.returned && !row.adjusted && row.date>(state.closedThrough || ''))
         tools.push(btn(tr('إلغاء الفاتورة'),'acc-sales-cancel',ref,'small danger'));
     }
     if (row.total) tools.push(link(purchase?'suppliers':'customers',purchase?tr('كشف حساب المورد'):tr('كشف حساب العميل'),

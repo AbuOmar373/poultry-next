@@ -41,6 +41,34 @@ const context = (account, filters = '') => ({
 });
 const ledger = (account, filters) => exportAccountingReport('general-ledger',context(account,filters));
 
+test('يعرض السداد الحسابات النقدية القابلة للترحيل فقط ويراعي افتراضي طريقة الدفع', () => {
+  const chart = [
+    {code:'111',cash:true,name:'الصندوق'},
+    {code:'120',cash:true,number:'BANK-1',name:'البنك'},
+    {code:'121',cash:true,disabled:true},
+    {code:'122',cash:true,frozen:true},
+    {code:'13',isGroup:true,frozen:true},
+    {code:'131',isGroup:true,parent:'13'},
+    {code:'132',cash:true,parent:'131'},
+    {code:'14',isGroup:true,disabled:true},
+    {code:'141',cash:true,parent:'14'},
+    {code:'112',name:'العملاء'},
+  ];
+  const field = (method, fallback='111') => extraAccountingFields('pay', {
+    tr:String, nf:name=>({name}), sf:(name,label,options,value,required)=>({name,label,options,value,required}),
+    state:{chartOfAccounts:chart,accountingSettings:{cashAccount:fallback},
+      professional:[{kind:'policy',paymentMode:'WIRE'}],
+      setup:[{type:'payment_mode',ref:'WIRE',name:'تحويل',defaultAccount:method}]},
+  }).find(f=>f.name==='cashAccount');
+  const bank = field('120');
+  assert.equal(bank.required,true);
+  assert.deepEqual(bank.options,[['111','111 · الصندوق'],['120','BANK-1 · البنك']]);
+  assert.equal(bank.value,'120');
+  assert.equal(field(undefined,'120').value,'120');
+  assert.equal(field('132').value,'');
+  assert.equal(field(undefined,'141').value,'');
+});
+
 test('تحافظ أنواع الحسابات وخيارات السداد على القيم الداخلية عند الترجمة وتحديث الرقم', () => {
   const labels = accountTypeLabels(key=>'translated '+key);
   assert.deepEqual(Object.keys(labels),accountTypes);

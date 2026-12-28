@@ -4,6 +4,8 @@ import { finance, owner, requireRole } from '../../common/permissions.js';
 import type {
   ImportAccountingDto,
   InvoiceDraftDto,
+  JournalEntryDto,
+  PaymentEntryDto,
   SaveBudgetDto,
   ReconcilePaymentsDto,
   AccountingSettingsDto,
@@ -30,7 +32,7 @@ export class AccountingService {
   }
 
   async saveSettings({ store, u, mode, json, error }: FarmContext, body: AccountingSettingsDto) {
-    requireRole(finance(u));
+    requireRole(finance(u) && (body?.periodicFrom===undefined || owner(u)));
     const settings = await store.saveAccountingSettings(mode, body, u.username);
     return settings ? json(settings) : error('تغيّرت إعدادات المحاسبة. حدّث الصفحة قبل التعديل.', 409);
   }
@@ -46,6 +48,20 @@ export class AccountingService {
     requireRole(finance(u));
     const result = await store[method](mode, body, u.username, lang);
     if (!result) return error('تغيّرت مسودة الفاتورة. حدّث القائمة وأعد فتحها.', 409);
+    const created = !body.drafts && (body.action === 'submit' || (body.action === 'save' && !body.originalRef));
+    return json(result, created ? 201 : 200);
+  }
+
+  async entry({ store, u, mode, lang, json, error }: FarmContext,
+              ...args: [PaymentEntryDto, 'paymentEntry'] | [JournalEntryDto, 'journalEntry']) {
+    requireRole(finance(u));
+    const [body,method] = args;
+    if (method==='journalEntry' && body.action==='grant') requireRole(owner(u));
+    const result = method==='journalEntry' ? await store.journalEntry(mode,body,u.username,lang)
+      : await store.paymentEntry(mode,body,u.username,lang);
+    if (!result) return method === 'journalEntry'
+      ? error('تغيّرت بيانات القيد. حدّث القائمة وأعد فتحه.', 409)
+      : error('تغيّرت بيانات السند. حدّث القائمة وأعد فتحه.', 409);
     const created = !body.drafts && (body.action === 'submit' || (body.action === 'save' && !body.originalRef));
     return json(result, created ? 201 : 200);
   }

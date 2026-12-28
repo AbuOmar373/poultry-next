@@ -11,10 +11,7 @@ function render(financial, month = '2026-03') {
     { code: 'C', unit: 'عبوة', qty: 3000, value: 9000 },
   ];
   const materialMoves = [
-    { date: '2026-02-01', item: 'A', type: 'purchase', enteredQty: '3', qty: 3000, value: 6000 },
     { date: '2026-03-01', item: 'B', type: 'purchase', enteredQty: '0.125', qty: 125, value: 250 },
-    { date: '2026-03-02', item: 'A', type: 'transfer', enteredQty: '1', qty: 1000, value: 0 },
-    { date: '2026-03-03', item: 'A', type: 'waste', enteredQty: '500', uom: 'جرام', qty: -500, value: -1000 },
   ];
   const state = {
     items, materialMoves, locations: [], baseCurrency: 'KWD', unitConversions: [],
@@ -31,22 +28,19 @@ function render(financial, month = '2026-03') {
   ui.widgets = createWidgets(ui);
   const html = createInventory(ui).render();
   return Array.from(html.matchAll(/<tr class="total">(.*?)<\/tr>/g), ([, row]) =>
-    Array.from(row.matchAll(/<td>(.*?)<\/td>/g), ([, cell]) => cell.replaceAll('<br>', '|').replace(/<[^>]+>/g, '')));
+    Array.from(row.matchAll(/<td>(.*?)<\/td>/g), ([, cell]) => cell.replace(/<[^>]+>/g, '')));
 }
 
-test('مجموع الأرصدة يفصل الوحدات ويجمع الأسماء البديلة ويراعي دقة عملة المزرعة', () => {
-  const [stock] = render(true);
-  assert.deepEqual(stock, ['المجموع', '', '', '2.625 كجم|3 عبوة', '', '14.250', '', '']);
+test('يظهر إجمالي قيمة مخزون المواد وحده في عمود القيمة بدقة عملة المزرعة', () => {
+  assert.deepEqual(render(true), [
+    ['إجمالي قيمة مخزون المواد', '', '', '', '', '14.250', '', ''],
+  ]);
 });
 
-test('مجاميع الشهر تفرق بين المدخل والصافي وتستبعد النقل من أثر المخزون', () => {
-  const [, moves] = render(true);
-  assert.deepEqual(moves, ['المجموع', '', '', '', '', '', '500 جرام|1.125 كجم', '-0.375 كجم', '', '-0.750']);
-  assert.equal(render(true, '2026-01').length, 1);
+test('يبقى إجمالي الأرصدة ظاهرًا عند غياب حركات الشهر', () => {
+  assert.deepEqual(render(true, '2026-04'), render(true));
 });
 
-test('مجاميع المستودع تحافظ على محاذاة الأعمدة دون إظهار القيم المالية', () => {
-  const [stock, moves] = render(false);
-  assert.deepEqual(stock, ['المجموع', '', '', '2.625 كجم|3 عبوة', '', '']);
-  assert.deepEqual(moves, ['المجموع', '', '', '', '', '', '500 جرام|1.125 كجم', '-0.375 كجم', '']);
+test('لا يظهر صف إجمالي لأمين المستودع دون صلاحية مالية', () => {
+  assert.deepEqual(render(false), []);
 });

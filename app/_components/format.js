@@ -30,6 +30,8 @@ export function createFormat(ui) {
       new Date(m + '-01T00:00:00Z'),
     );
   const icons = {
+    copy: 'M8 8h13v13H8z M16 5V3H3v13h2',
+    trash: 'M3 6h18 M9 6V3h6v3 M5 6l1 15h12l1-15 M10 10v7 M14 10v7',
     languages: 'M3 5h12M9 2v3M6 8c1 3 4 6 7 7M13 5c-1 5-5 10-10 12M13 21l4-11 4 11M14.5 17h5',
     mail: 'M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM3 6l9 7 9-7',
     edit: 'm14 5 5 5M4 20l5-1L21 7l-4-4L5 15Z',

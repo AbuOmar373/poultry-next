@@ -55,7 +55,7 @@ export function createLinks(ui) {
     const { id, name, form } = control;
     const kind = linkedMasterKind(control);
     if (kind) {
-      const label = { item: tr('أضف صنفًا'), barn: tr('إضافة حظيرة'),
+      const label = { item: tr('أضف صنفًا'), barn: tr('إضافة حظيرة'), account: tr('إضافة حساب بنك أو صندوق'),
         location: tr('تعريف مستودع / صومعة'), template: tr('قالب صنف جديد') }[kind];
       return { label, open: (query) => linkedMasters.open(kind, control, query) };
     }

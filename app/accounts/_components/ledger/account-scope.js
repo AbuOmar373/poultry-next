@@ -25,3 +25,28 @@ export function accountScope(entries, code) {
   }
   return scope;
 }
+
+export function statementAccounts(state, tr) {
+  const roots = Object.entries(accountGroups(tr)).map(([code, name], i) =>
+    ({code, name, number:String(i + 1), isGroup:true}));
+  const accounts = new Map((state.trial ?? []).map(row => [row.account, {...row, code:row.account}]));
+  for (const row of state.chartOfAccounts ?? []) accounts.set(row.code, {...accounts.get(row.code), ...row});
+  const children = accountChildren(accounts.values());
+  const order = new Intl.Collator('en', {numeric:true});
+  for (const siblings of children.values())
+    siblings.sort((a, b) => order.compare(a.number ?? a.code, b.number ?? b.code));
+
+  // Build the same pre-order as the chart from parent keys, independently
+  // of editable account numbers. Group amounts are always derived from leaves.
+  const rows = [];
+  const stack = roots.reverse().map(account => ({account, depth:0, parent:''}));
+  while (stack.length) {
+    const {account, depth, parent} = stack.pop();
+    const {code, name, number = code, isGroup = false} = account;
+    rows.push({code, number, name, label:accountLabel(account), parent, depth, isGroup});
+    const kids = children.get(code) ?? [];
+    for (let i = kids.length - 1; i >= 0; i--)
+      stack.push({account:kids[i], depth:depth + 1, parent:code});
+  }
+  return rows;
+}

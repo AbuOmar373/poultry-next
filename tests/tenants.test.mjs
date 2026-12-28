@@ -96,7 +96,7 @@ test('عزل المزارع في قاعدة بيانات مشتركة', { timeou
     });
   }
 
-  await t.test('البدء بدليل الحسابات ومستودع وحظيرة وستة أصناف بلا عمليات أو أرصدة في الوضعين', async () => {
+  await t.test('تبدأ المزرعة في الوضعين بستة أصناف و14 بند تكلفة بلا عمليات أو أرصدة', async () => {
     const starterItems = [
       ['F01', 'علف بادئ', 'feed', 'كجم'],
       ['F02', 'علف نامي', 'feed', 'كجم'],
@@ -130,9 +130,16 @@ test('عزل المزارع في قاعدة بيانات مشتركة', { timeou
         );
         assert.ok(Object.keys(initial.accounts).length > 0);
         assert.equal(initial.trialTotal, 0);
+        assert.equal(initial.closedThrough, '');
         assert.ok(Object.values(initial.balances).every((value) => value === 0));
         assert.deepEqual(initial.items.map(labels), starterItems);
         assert.deepEqual(initial.inventory.map(labels), starterItems);
+        assert.deepEqual(initial.costItems.map(item => item.id), [
+          'chicks', 'transport', 'feed', 'medicine', 'packing', 'other', 'wages',
+          'electricity', 'water', 'veterinary', 'maintenance', 'services', 'depreciation', 'flockLoad',
+        ]);
+        assert.equal(new Set(initial.costItems.map(item => item.code)).size, 14);
+        assert.ok(initial.costItems.every(item => item.active && item.builtIn));
         for (const item of initial.items) {
           assert.equal(item.used, false);
           assert.ok(!item.disabled && initial.units.some((unit) => unit.code === item.unitCode && unit.enabled));
@@ -142,7 +149,7 @@ test('عزل المزارع في قاعدة بيانات مشتركة', { timeou
           assert.equal(value, 0);
           assert.deepEqual(locations, { MAIN: 0 });
         }
-        for (const key of ['events', 'flocks', 'journal', 'assets', 'invoices'])
+        for (const key of ['events', 'flocks', 'costCards', 'journal', 'assets', 'invoices'])
           assert.deepEqual(initial[key], []);
       }
     }
@@ -177,6 +184,12 @@ test('عزل المزارع في قاعدة بيانات مشتركة', { timeou
     for (const as of [a, b]) assert.equal((await request(as, 'session')).user.language, 'ar');
   });
 
+  const wages = (await state(b)).costItems.find(item => item.id === 'wages');
+  await request(b, 'master', { kind: 'costItem', originalCode: wages.code, value: { ...wages, active: false } });
+  const existingCostItems = (await state(b)).costItems;
+  assert.equal(existingCostItems.find(item => item.id === 'wages').active, false);
+  assert.ok((await request(b, 'state?mode=demo')).costItems.every(item => item.active));
+  assert.ok((await state(a)).costItems.every(item => item.active));
   await request(a, 'users', { ...staff, name: 'سعيد', role: 'worker', language: 'ar' }, 201);
   await request(b, 'users', { ...staff, name: 'علي', role: 'accountant', language: 'en' }, 201);
   const worker = await login(a.tenant, staff);
@@ -192,8 +205,12 @@ test('عزل المزارع في قاعدة بيانات مشتركة', { timeou
       (await users(b)).map((u) => u.name),
       ['أمل', 'علي'],
     );
-    assert.equal((await state(worker)).journal, undefined);
-    assert.deepEqual((await state(accountant)).journal, []);
+    const staffState = await state(worker);
+    assert.equal(staffState.journal, undefined);
+    assert.equal(staffState.costItems, undefined);
+    const accountantState = await state(accountant, 'ar');
+    assert.deepEqual(accountantState.journal, []);
+    assert.deepEqual(accountantState.costItems, existingCostItems);
     for (const endpoint of ['users', 'translations', 'backup', 'audit'])
       await request(worker, endpoint, undefined, 403);
     await request(accountant, 'backup', undefined, 403);

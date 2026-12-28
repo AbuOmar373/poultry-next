@@ -1,5 +1,5 @@
 import { partySide } from '../../public/party-side.js';
-import { invoiceParties } from '../accounts/_components/parties/statements.js';
+import { invoiceParties, partyDirectory } from '../accounts/_components/parties/statements.js';
 
 export function partyField(field, tr) {
   const type = field.partyType;
@@ -30,7 +30,8 @@ export function mountPartyPicker(container, state, tr) {
 
   function update() {
     const { direction, flow, planRef, template } = form.elements;
-    const side = partySide(type, {
+    const employee = type === 'advance' && direction?.value === 'employee';
+    const side = employee ? 'employee' : partySide(type, {
       direction: direction?.value, flow: flow?.value, planRef: planRef?.value, template: template?.value,
     }, state) ?? 'both';
     if (side === currentSide) return;
@@ -38,7 +39,11 @@ export function mountPartyPicker(container, state, tr) {
     currentSide = side;
     choices.clear();
     const options = document.createDocumentFragment();
-    for (const row of invoiceParties(state, side, saved)) {
+    const parties = employee ? partyDirectory([
+      ...(state.invoices ?? []).filter(row => row.account === '212'),
+      ...(state.collections?.advances ?? []).filter(row => row.employee),
+    ]).sort((a,b) => a.name.localeCompare(b.name)) : invoiceParties(state, side, saved);
+    for (const row of parties) {
       choices.set(row.name, row);
       const option = document.createElement('option');
       option.value = row.name;

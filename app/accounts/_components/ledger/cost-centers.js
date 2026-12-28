@@ -22,7 +22,7 @@ export function costCenterChart(ctx, rows, exporting) {
   const { state, tr, E, M, btn, link, csv, panel, periodRows, table } = ctx;
   const children = childrenByParent(rows);
   const totals = new Map(rows.map(row => [row.ref, { income: 0, expense: 0 }]));
-  for (const entry of periodRows(state.journal).flatMap(splitEntry)) {
+  for (const entry of periodRows(state.journal).filter(row => row.periodClosing !== true).flatMap(splitEntry)) {
     const amounts = totals.get(entry.center);
     if (!amounts) continue;
     for (const line of entry.lines) {

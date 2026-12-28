@@ -1,7 +1,7 @@
 import { Injectable, type OnModuleInit, type BeforeApplicationShutdown } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
-import { ensureStore, runBankSchedules, runRateSchedules } from '../../../lib/store.mjs';
+import { ensureStore, runBankSchedules, runJournalSchedules, runRateSchedules } from '../../../lib/store.mjs';
 
 type Delivery = () => Promise<void>;
 
@@ -32,7 +32,8 @@ export class ApplicationJobs implements OnModuleInit, BeforeApplicationShutdown 
     };
     const rates = task(runRateSchedules, 'تعذّر تشغيل جدولة أسعار الصرف.');
     const bank = task(runBankSchedules, 'تعذّر تشغيل جدولة المزامنة البنكية.');
-    const tick = () => { rates(); bank(); };
+    const journals = task(runJournalSchedules, 'تعذّر تشغيل جدولة القيود اليومية.');
+    const tick = () => { rates(); bank(); journals(); };
     this.scheduleTimer = setInterval(tick, 15 * 60_000);
     this.scheduleTimer.unref();
     tick();

@@ -6,7 +6,8 @@ import { periodStart, renderFinancialTable } from './financial.js';
 const days = (later, earlier) => (Date.parse(later) - Date.parse(earlier)) / 86400000;
 const partyId = invoice => invoice.partyKey || invoice.party;
 const doc = ref => ({ text: ref, ref });
-const partyLink = (invoice, view) => ({ text: invoice.party, view, params: { party: partyId(invoice) } });
+const partyLink = (invoice, view) => ({ text: invoice.party, view, params: { party: partyId(invoice),
+  ...(view==='suppliers' && (invoice.account==='212' || invoice.employee) ? {csType:'other'} : {}) } });
 const sumAt = (rows, i) => rows.reduce((total, row) => total + row[i], 0);
 const walletLabel = tr => tr('حساب العملة') + ' · ' + tr('المقابل بالريال');
 
@@ -141,12 +142,13 @@ function receipts(ctx, exporting, inRange, controls) {
   const hasFx = selected.some(i => realized.has(i.ref));
   const hasWallet = selected.some(i => wallets.has(i.ref));
   const hasNotes = selected.some(i => i.adjusted);
+  const hasWriteOff = selected.some(i=>i.writtenOff);
   const groups = new Map();
   for (const i of selected) {
     const key = partyId(i);
     if (!groups.has(key)) groups.set(key, {
       party:partyLink(i, 'sales-invoices'), count:0, total:0, returned:0, adjusted:0, cash:0, wallet:0,
-      applied:0, refund:0, net:0, balance:0, difference:0,
+      applied:0, refund:0, net:0, balance:0, difference:0, writtenOff:0,
     });
     const row = groups.get(key);
     const applied = allocations.get(i.ref) || 0, refund = i.refunded || 0;
@@ -158,6 +160,7 @@ function receipts(ctx, exporting, inRange, controls) {
     row.total += i.total;
     row.returned += i.returned || 0;
     row.adjusted += i.adjusted || 0;
+    row.writtenOff += i.writtenOff || 0;
     row.cash += i.paid + difference + refund - applied - wallet;
     row.wallet += wallet;
     row.applied += applied;
@@ -168,11 +171,13 @@ function receipts(ctx, exporting, inRange, controls) {
   }
   const rows = [...groups.values()].sort((a, b) => b.balance - a.balance).map(r => [
     r.party, {units:r.count}, r.total, r.returned, ...(hasNotes ? [r.adjusted] : []),
+    ...(hasWriteOff ? [r.writtenOff] : []),
     r.cash, ...(hasWallet ? [r.wallet] : []), r.applied, r.refund, r.net, r.balance, ...(hasFx ? [r.difference] : []),
   ]);
   for (const row of rows) row[0].params.period = ctx.params.get('period') === 'all' ? 'all' : 'month';
   const heads = [tr('العميل'), tr('عدد الفواتير'), tr('الإجمالي'), tr('المرتجعات'),
-    ...(hasNotes ? [tr('صافي الإشعارات')] : []), tr('قبض مباشر'), ...(hasWallet ? [walletLabel(tr)] : []),
+    ...(hasNotes ? [tr('صافي الإشعارات')] : []), ...(hasWriteOff ? [tr('المبلغ المشطوب')] : []),
+    tr('قبض مباشر'), ...(hasWallet ? [walletLabel(tr)] : []),
     tr('دفعات مطابقة'), tr('رد نقدي'), tr('صافي التحصيل'), tr('الباقي'), ...(hasFx ? [tr('فرق محقق')] : [])];
   return grid(ctx, exporting, tr('تُختار الفواتير حسب تاريخ إصدارها وتظهر تسوياتها حتى نهاية الفترة.'),
     heads, rows, heads.map((_,i) => i).slice(1), controls);
@@ -187,7 +192,7 @@ function profit(ctx, exporting) {
   const byMonth = new Map();
   if (custom) for (const entry of state.journal) {
     const month = entry.date.slice(0,7);
-    if (month<from) continue;
+    if (month<from || entry.periodClosing === true) continue;
     const gross = byMonth.get(month) ?? {sales:0,cost:0};
     for (const line of entry.lines) {
       const group = chosen.get(line.account);

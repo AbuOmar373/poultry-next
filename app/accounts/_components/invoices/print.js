@@ -28,11 +28,13 @@ export function invoiceInstallments(ctx, event, invoice) {
   if (!term?.installments) return '';
   const amount = invoiceMoney(ctx, invoice.foreign);
   const rows = installmentRows(event.billDate ? {...invoice,date:event.billDate} : invoice, term);
-  const heads = [tr('تاريخ الاستحقاق'), tr('النسبة المئوية'), tr('المبلغ'), tr('المسدد'), tr('الباقي')];
+  const heads = [tr('تاريخ الاستحقاق'), tr('النسبة المئوية'), tr('المبلغ'), tr('المسدد'),
+    ...(invoice.writtenOff ? [tr('المبلغ المشطوب')] : []), tr('الباقي')];
   return `<section class="acc-installments">
     <h3>${E(tr('جدول الأقساط'))} · ${E(term.name)} · ${E(invoice.foreign?.currency ?? tr('ريال'))}</h3>
     <p class="caption">${E(tr('يُوزّع صافي الفاتورة بعد التعديلات ويُحتسب المسدد للأقدم أولًا للعرض فقط.'))}</p>
-    ${table(heads, rows.map(row => [E(row.date), E(row.percent) + '%', amount(row.due), amount(row.paid), amount(row.balance)]))}
+    ${table(heads, rows.map(row => [E(row.date), E(row.percent) + '%', amount(row.due), amount(row.paid),
+      ...(invoice.writtenOff ? [amount(row.writtenOff)] : []), amount(row.balance)]))}
   </section>`;
 }
 
@@ -195,11 +197,13 @@ export function invoicePrint(ctx, ref) {
       table([tr('البيان'), tr('الكمية'), tr('الوحدة'), tr('سعر الوحدة'), tr('قبل الضريبة')], rows)}
     ${list([[tr('قبل الضريبة'), amount(net)], [taxLabel, amount(amounts.tax ?? 0)], [tr('الإجمالي'), amount(amounts.total)],
       ...(amounts.adjusted ? [[tr('صافي الإشعارات'), amount(amounts.adjusted)]] : []),
+      ...(amounts.writtenOff ? [[tr('المبلغ المشطوب')+' · '+invoice.writeOffRef, amount(amounts.writtenOff)]] : []),
       [tr('المرتجعات'), amount(amounts.returned ?? 0)], ...(amounts.refunded ? [[tr('المبلغ المسترد'), amount(amounts.refunded)]] : []),
       [amounts.refunded ? tr('صافي المسدد') : tr('المسدد'), amount(amounts.paid)]])}
     <div class="total-row"><span>${E(tr('الباقي'))}</span>${amount(amounts.balance)}</div>
     ${invoiceInstallments(ctx, event, invoice)}
     ${f ? list([[tr('المقابل بالريال'),M(invoice.total)],[tr('الضريبة بالريال'),M(invoice.tax)],
+      ...(invoice.writtenOff ? [[tr('المبلغ المشطوب')+' · '+baseCurrency(state),M(invoice.writtenOff)]] : []),
       [tr('الباقي بالريال'),M(invoice.balance)]]) : ''}
     ${movements.length ? table([tr('التاريخ'), tr('المرجع'), tr('العملية'), tr('الكمية'), tr('الضريبة'), tr('المبلغ'),
       ...(f ? [tr('سعر الصرف'),tr('المقابل بالريال')] : []),
