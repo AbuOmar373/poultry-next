@@ -69,6 +69,7 @@ export function suggestTax(form, state, controls = form.elements, changed = '') 
   if (changed === 'taxRate') rate.dataset.manualTax = 'yes';
   if (changed === 'taxTemplate') delete rate.dataset.manualTax;
   const field=rate.closest?.('.field');
+  const hintContainer=field ?? rate.parentElement;
   if (changed!=='taxTemplate' && controls.taxTemplate?.value && rate.dataset.salesTemplate===controls.taxTemplate.value)
     controls.taxTemplate.value='';
   delete rate.dataset.salesTemplate;
@@ -76,7 +77,7 @@ export function suggestTax(form, state, controls = form.elements, changed = '') 
   if (changed==='taxTemplate' && !controls.taxTemplate?.value) rate.dataset.manualTax='yes';
   if (rate.dataset.manualTax || controls.taxTemplate?.value) {
     delete rate.dataset.taxRevision;
-    rate.parentElement.querySelector('[data-tax-origin]')?.remove();
+    hintContainer.querySelector('[data-tax-origin]')?.remove();
     if (controls.taxTemplate?.value) {
       const template=invoiceTemplates(state).find(t=>t.appliesTo===type && t.ref===controls.taxTemplate.value);
       if (template) {
@@ -92,7 +93,7 @@ export function suggestTax(form, state, controls = form.elements, changed = '') 
     partyKey: form.partyPicker?.selected()?.key },
     { item: item?.value, product: controls.product?.value });
   if (!match && !rate.dataset.taxRevision) return;
-  rate.parentElement.querySelector('[data-tax-origin]')?.remove();
+  hintContainer.querySelector('[data-tax-origin]')?.remove();
   if (match) {
     rate.value = match.percent;
     if (match.source?.version && controls.taxTemplate) {
@@ -104,7 +105,7 @@ export function suggestTax(form, state, controls = form.elements, changed = '') 
     const hint = document.createElement('small');
     hint.dataset.taxOrigin = '';
     hint.textContent = match.name + ' · ' + match.code;
-    rate.parentElement.append(hint);
+    hintContainer.append(hint);
   } else {
     rate.value = state.accountingSettings?.[type + 'Tax'] || (rate.required ? '0' : '');
     delete rate.dataset.taxRevision;

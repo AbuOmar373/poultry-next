@@ -242,7 +242,7 @@ export function openTemplate(ctx,value='',edit=false) {
     const offset = form.elements.offsetTop;
     for (const toggle of toggles)
       toggle.closest('fieldset').disabled = !toggle.checked;
-    offset.disabled = offset.parentElement.hidden = form.elements.paper.value!=='A4';
+    offset.disabled = offset.closest('.field').hidden = form.elements.paper.value!=='A4';
     const layout = chequeLayout(Object.fromEntries(new FormData(form)));
     area.innerHTML = layout ? face(ctx,layout) : '';
     drawScan();

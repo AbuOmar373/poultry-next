@@ -233,11 +233,12 @@ kbd, input::file-selector-button { font-family: inherit; }
 }
 .share-row label:first-child { flex: 1; cursor: pointer; }
 .share-row input[type=checkbox] { accent-color: var(--green); height: 18px; width: 18px; flex-shrink: 0; }
+.share-row .number-stepper { width: 132px; }
 .share-row input[type=number] {
   border-radius: 7px;
   border: 1px solid #cbd8cc;
   background: white;
-  width: 85px;
+  width: 100%;
   padding: 8px;
   font: inherit;
 }
@@ -251,7 +252,85 @@ kbd, input::file-selector-button { font-family: inherit; }
   .allocation-details .table-wrap th { overflow-wrap: normal; }
   .asset-distribution .field { grid-template-columns: 1fr; gap: 4px; }
   .share-row .custom-share { gap: 4px; }
-  .share-row input[type=number] { width: 72px; }
+  .share-row .number-stepper { width: 124px; }
+}
+
+/* Keep the native input for validation and keyboard stepping. The two
+   controls share its outline, with minus on the left in every language. */
+.number-stepper {
+  container: number / inline-size;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  direction: ltr;
+  min-width: 0;
+}
+.number-stepper > input[type=number] {
+  grid-area: 1 / 1 / 2 / -1;
+  appearance: textfield;
+  direction: ltr;
+  font-variant-numeric: tabular-nums;
+}
+.number-stepper > input::-webkit-inner-spin-button,
+.number-stepper > input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.number-stepper > button[data-step] {
+  display: none;
+  grid-area: 1 / 1;
+  place-items: center;
+  justify-self: start;
+  z-index: 1;
+  width: clamp(26px, 18cqi, 34px);
+  height: min(34px, 100% - 8px);
+  min-height: 26px;
+  margin-inline: 4px;
+  padding: 0;
+  border: 1px solid #245a461a;
+  border-radius: 6px;
+  background: var(--light);
+  color: var(--green);
+  touch-action: manipulation;
+  transition: background-color .14s, color .14s;
+}
+.number-stepper > button[data-step=up] { grid-column: 2; justify-self: end; }
+.number-stepper > button[data-step]::before,
+.number-stepper > button[data-step=up]::after {
+  content: '';
+  grid-area: 1 / 1;
+  width: 13px;
+  height: 2px;
+  border-radius: 2px;
+  background: currentColor;
+}
+.number-stepper > button[data-step=up]::after { transform: rotate(90deg); }
+@media screen {
+  .number-stepper > input[type=number]:read-write:not([step="any" i]) {
+    padding-inline: calc(clamp(26px, 18cqi, 34px) + 8px);
+    text-align: center;
+  }
+  .number-stepper > input[type=number]:read-write:not([hidden], [step="any" i]) ~ button[data-step] {
+    display: grid;
+  }
+  /* A narrow conversion cell needs the full width for fractional values. */
+  @container number (width < 122px) {
+    .number-stepper > input[type=number]:read-write:not([step="any" i]) { padding-inline: 4px; }
+    .number-stepper > button[data-step] {
+      grid-row: 2;
+      width: calc(100% - 2px);
+      height: 30px;
+      margin: 4px 0 0;
+    }
+  }
+}
+@media (hover: hover) {
+  .number-stepper > button[data-step]:hover { background: var(--green); color: white; }
+}
+.number-stepper > button[data-step]:active { background: var(--dark); color: white; }
+@media (forced-colors: active) {
+  .number-stepper > button[data-step]::before,
+  .number-stepper > button[data-step=up]::after { background: ButtonText; }
 }
 
 /* Language switcher and bidirectional layout */

@@ -46,10 +46,11 @@
 #acc-payments-entry .pe-grid table { width: 100%; min-width: 600px; margin: 0; }
 #acc-payments-entry .pe-grid :is(td, th) { padding: 7px 10px; white-space: nowrap; }
 #acc-payments-entry .pe-grid th { position: sticky; inset-block-start: 0; background: var(--light); }
+#acc-payments-entry .pe-grid .number-stepper { width: 168px; }
 #acc-payments-entry .pe-grid input {
-  width: 120px;
+  width: 100%;
   min-height: 34px;
-  padding: 4px 8px;
+  padding-block: 4px;
   border: 1px solid var(--line);
   border-radius: 8px;
   color: var(--ink);

@@ -158,7 +158,7 @@
 .si-columns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); border: 1px solid var(--line); gap: 10px; border-radius: 10px; }
 .si-review { margin-block-start: 12px; }
 .si-review .field label { position: absolute; width: 1px; height: 1px; overflow: hidden; }
-.si-review .field input { max-width: 165px; min-width: 104px; }
+.si-review .field .number-stepper, .si-review .field input { max-width: 165px; min-width: 136px; }
 .si-sum { font-weight: 700; margin-block-start: 13px; }
 #acc-sales-payment [hidden] { display: none; }
 @media (max-width: 720px) {
