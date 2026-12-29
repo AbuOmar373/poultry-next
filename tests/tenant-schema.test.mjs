@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { isolate } from './fixtures/isolate.mjs';
 import test from 'node:test';
 import { initializeSchema } from '../lib/tenant-schema.mjs';
+import { initializeLegacyFarm } from '../lib/store.mjs';
 
 test('ترحيل الجداول القديمة إلى مستأجر مستقل مع الحفاظ على الجلسات والمراجع والتصحيحات', async (t) => {
   const transact = await isolate(t);
@@ -94,4 +95,18 @@ test('ترحيل الجداول القديمة إلى مستأجر مستقل م
   );
   assert.deepEqual(await transact(initializeSchema), { legacy: false });
   assert.deepEqual(await rows(true), before);
+
+  // An existing farm can already use 1001 for an unrelated ledger. Only
+  // the missing training dataset should receive the new payment accounts.
+  const existing = { code: '1001', name: 'معدات قديمة', group: 'asset', cash: false };
+  await transact(async db => {
+    const masters = db.manager.getRepository('masters');
+    const key = { tenant_id: 'main', kind: 'account' };
+    await masters.insert({ ...key, mode: 'live', code: existing.code, payload: JSON.stringify(existing) });
+    await initializeLegacyFarm(db);
+    await initializeLegacyFarm(db);
+    const accounts = async mode => (await masters.find({ where: { ...key, mode } })).map(row => JSON.parse(row.payload));
+    assert.deepEqual(await accounts('live'), [existing]);
+    assert.deepEqual((await accounts('demo')).map(a => a.code).sort(), ['1001', '111']);
+  });
 });

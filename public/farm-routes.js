@@ -3,6 +3,7 @@ import { ledgerDate, ledgerParams } from './ledger-filters.js';
 import { trialParams } from './trial-filters.js';
 import {statementParams,statementViews} from './customer-filters.js';
 import {bankParams} from './bank-filters.js';
+import {chequeParams} from './cheque-filters.js';
 import { profitParams } from './profit-filters.js';
 import {ageingSide,ageingViews,payableViews,receivableParams,receivableViews} from './receivable-filters.js';
 import { dimensionPrefix, dimensionReports, validDimensionCode, validDimensionValue } from './accounting-dimensions.js';
@@ -102,6 +103,17 @@ export function farmRoute(candidate) {
   if (ageingViews.includes(section)) receivableParams(input,params,ageingSide(section));
   if (section==='trial-balance') trialParams(input,params);
   if (section==='bank-feed' || section==='bank-reconciliation') bankParams(input,params,section==='bank-reconciliation');
+  if (section==='cheque-register') chequeParams(input,params);
+  if (section==='cheque-templates') {
+    const ref=input.get('cpRef')?.trim();
+    if (ref && ref.length<=80 && !/[\p{Cc}\p{Cf}]/u.test(ref)) params.set('cpRef',ref);
+    const term=input.get('cpTerm')?.trim();
+    if (term && term.length<=160 && !/[\p{Cc}\p{Cf}]/u.test(term)) params.set('cpTerm',term);
+    for (const [key,list] of Object.entries({cpPaper:['regular','A4'],
+      cpStatus:['draft','published','changed'],cpOrder:['name','recent','old']})) {
+      if (list.includes(input.get(key))) params.set(key,input.get(key));
+    }
+  }
   if (section==='bank-accounts') {
     for (const name of ['baRef','baTerm','baBank']) {
       const value=input.get(name)?.trim();

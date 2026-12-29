@@ -1,3 +1,5 @@
+import { pushPage } from '../../_client/mobile-back.js';
+import { focusDialogField } from '../../../public/dialog-focus.js';
 import { saveItemGroup, itemGroupValue as value } from '../_api/item-groups.js';
 import { matchesSearch, normalizeSearch } from '../../../public/search-text.js';
 
@@ -5,11 +7,10 @@ import { matchesSearch, normalizeSearch } from '../../../public/search-text.js';
 export const itemGroupCode = (item) => item.itemGroup ?? item.group;
 export const isGroupsPath = () => /^\/item-groups\/?$/.test(location.pathname);
 
-export function createItemGroups({ farm, categories, tr, E, I, btn, field, dialog, draw, refresh, showItems }) {
+export function createItemGroups({ farm, categories, tr, E, I, btn, field, dialog, canLeave, draw, refresh, showItems }) {
   const byId = (id) => document.getElementById(id);
   const editor = () => byId('group-form');
   const dirty = () => Boolean(editor()?.dataset.dirty);
-  const canLeave = () => !dirty() || window.confirm(tr('مغادرة النموذج وتجاهل التغييرات غير المحفوظة؟'));
   const editURL = (code) => '/item-groups?code=' + encodeURIComponent(code);
   const currentURL = () =>
     editor()
@@ -196,7 +197,7 @@ export function createItemGroups({ farm, categories, tr, E, I, btn, field, dialo
     );
     const form = target.querySelector('form');
     form.groupTarget = control;
-    form.elements.namedItem('name').focus();
+    focusDialogField(form.elements.namedItem('name'));
   }
   function createLinked(control, query = '', fallback = byId('item-group')?.value) {
     if (control.disabled || control.form?.id === 'group-parent-form') return;
@@ -283,7 +284,7 @@ export function createItemGroups({ farm, categories, tr, E, I, btn, field, dialo
   }
 
   function navigate(url) {
-    history.pushState(null, '', url);
+    pushPage(url);
     draw();
     window.scrollTo(0, 0);
   }
@@ -292,7 +293,7 @@ export function createItemGroups({ farm, categories, tr, E, I, btn, field, dialo
     query = '';
     for (let p = group.parent; p; p = groups().get(p)?.parent) collapsed.delete(p);
   }
-  function action(button) {
+  async function action(button) {
     const code = button.dataset.value;
     switch (button.dataset.action) {
       case 'group-edit':
@@ -300,11 +301,11 @@ export function createItemGroups({ farm, categories, tr, E, I, btn, field, dialo
         return navigate(editURL(code));
       case 'group-tree':
       case 'group-back':
-        if (!canLeave()) return;
+        if (!(await canLeave())) return;
         if (button.dataset.action === 'group-tree') flat = false;
         return navigate('/item-groups');
       case 'group-items':
-        if (canLeave()) showItems(code);
+        if (await canLeave()) showItems(code);
         return;
       case 'group-add':
       case 'group-child':
@@ -384,7 +385,6 @@ export function createItemGroups({ farm, categories, tr, E, I, btn, field, dialo
     capture,
     currentURL,
     dirty,
-    canLeave,
     options,
     contains,
     get: (code) => groups().get(code),

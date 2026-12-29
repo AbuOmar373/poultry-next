@@ -36,14 +36,20 @@ const statementAssets = new Map([
 for (const [module, url] of statementAssets) routes.set(url, [new URL(import.meta.resolve(module)), javascript]);
 const farmStyles = ['item-units', 'accounting', 'accounting-lines', 'accounting-ledger',
   'accounting-bank-feed', 'accounting-bank-editor', 'accounting-bank-directory', 'accounting-reconciliation', 'accounting-bank-entry-expanded',
+  'accounting-cheques', 'accounting-cheque-print',
+  'accounting-cheque-templates', 'accounting-cheque-position', 'accounting-cheque-scan',
   'accounting-bank-import', 'accounting-bank-rules'];
-for (const name of ['farm', 'admin', 'choice-search', ...farmStyles]) {
+for (const name of ['farm', 'admin', 'choice-search', 'mobile-sheets', ...farmStyles]) {
   routes.set('/' + name + '.css', [path.join(publicDir, name + '.css'), 'text/css; charset=utf-8']);
 }
 for (const name of ['main', 'reports', 'forms', 'units', 'accounting']) {
   routes.set('/i18n/' + name + '.json', [path.join(publicDir, 'i18n', name + '.json'), 'application/json; charset=utf-8']);
 }
 routes.set('/favicon.svg', [path.join(publicDir, 'favicon.svg'), 'image/svg+xml']);
+for (const weight of [400, 500, 600, 700]) {
+  const file = `ibm-plex-sans-arabic-${weight}.woff2`;
+  routes.set('/fonts/' + file, [path.join(publicDir, 'fonts', file), 'font/woff2']);
+}
 
 function html(req, admin) {
   const language = /(?:^|;\s*)farmLanguage=([^;]+)/.exec(req.headers.cookie || '')?.[1];
@@ -52,7 +58,7 @@ function html(req, admin) {
     ? '<meta name="robots" content="noindex,nofollow"><link rel="stylesheet" href="/admin.css">'
     : farmStyles.map(name => `<link rel="stylesheet" href="/${name}.css">`).join('');
   const startup = `<div class="startup" role="status" aria-label="${loading}">${startupMark}</div>`;
-  return `<!doctype html><html lang="${lang}" dir="${dir}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><meta name="description" content="${description}"><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/farm.css">${extra}<link rel="stylesheet" href="/choice-search.css"></head><body><div id="${admin ? 'admin-app' : 'app'}">${startup}</div><noscript>${noscript}</noscript><script src="/${admin ? 'admin' : 'farm'}.js" type="module"></script></body></html>`;
+  return `<!doctype html><html lang="${lang}" dir="${dir}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><meta name="description" content="${description}"><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/farm.css">${extra}<link rel="stylesheet" href="/choice-search.css"><link rel="stylesheet" href="/mobile-sheets.css" media="screen and (max-width: 720px)"></head><body><div id="${admin ? 'admin-app' : 'app'}">${startup}</div><noscript>${noscript}</noscript><script src="/${admin ? 'admin' : 'farm'}.js" type="module"></script></body></html>`;
 }
 export async function servePreview(req, res) {
   if (req.method !== 'GET') {

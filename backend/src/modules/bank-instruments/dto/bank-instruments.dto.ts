@@ -19,6 +19,20 @@ export class ChequeTemplateDto extends EventDto {
   payeeTop!: string | number;
   amountLeft!: string | number;
   amountTop!: string | number;
+  paper?: 'regular' | 'A4';
+  compact?: 'yes';
+  offsetTop?: string | number;
+  wordsLeft?: string | number;
+  wordsTop?: string | number;
+  wordsWidth?: string | number;
+  wordsSpacing?: string | number;
+  signatureLeft?: string | number;
+  signatureTop?: string | number;
+  accountLeft?: string | number;
+  accountTop?: string | number;
+  crossingLeft?: string | number;
+  crossingTop?: string | number;
+  crossingText?: string;
 }
 
 export class ChequeIssueDto extends EventDto {

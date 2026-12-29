@@ -108,6 +108,7 @@ function related(ctx,a) {
     const fields=bankField(a);
     links.push(link('bank-feed',tr('الخدمات المصرفية'),fields,'btn small'),
       link('bank-reconciliation',tr('التسوية البنكية'),fields,'btn small'),
+      link('cheque-register',tr('سجل الشيكات'),fields,'btn small'),
       link('bank-reconciliation',tr('كشف التسوية البنكية'),{...fields,bfView:'reconciliation'},'btn small'),
       link('bank-feed',tr('سجل المطابقة'),{...fields,bfView:'history'},'btn small'));
     if (a.fxAccount) {

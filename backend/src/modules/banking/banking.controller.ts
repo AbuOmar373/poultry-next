@@ -6,6 +6,7 @@ import {
   BankTransactionDto,
   BankOffsetDto,
   BankDirectoryDto,
+  ChequeFormatDto,
   BankRulesDto,
   BankStatementDto,
   ScheduleBankDto,
@@ -22,6 +23,11 @@ import { BankingService } from './banking.service.js';
 @FarmData()
 export class BankingController {
   constructor(private readonly banking: BankingService) {}
+
+  @Post('accounting/cheque-template')
+  chequeTemplate(@Context() ctx: FarmContext, @Body() body: ChequeFormatDto) {
+    return this.banking.chequeTemplate(ctx, body);
+  }
 
   @Post('accounting/bank-account')
   saveAccount(@Context() ctx: FarmContext, @Body() body: BankDirectoryDto) {

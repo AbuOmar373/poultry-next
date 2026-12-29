@@ -64,7 +64,7 @@ export function createChanges(ui) {
       if (el.dataset.userLanguage) return await changeUserLanguage(el);
       el.setCustomValidity?.('');
       if (el.id === 'mode') {
-        if (!canLeave() || model.loading) {
+        if (model.loading || !(await canLeave())) {
           el.value = model.mode;
           return;
         }

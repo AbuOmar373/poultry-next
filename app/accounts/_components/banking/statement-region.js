@@ -32,8 +32,9 @@ export function mountRegion(root,{page,region},{tr,E},commit) {
   paint.fillStyle='#fff';
   paint.fillRect(0,0,width,height);
   paint.fillStyle='#17362c';
+  const fontFamily=getComputedStyle(canvas).fontFamily;
   for (const run of runs) {
-    paint.font=Math.max(1,run.height)+'px sans-serif';
+    paint.font=Math.max(1,run.height)+'px '+fontFamily;
     paint.fillText(run.str,run.transform[4],height-run.transform[5],run.width);
   }
   const drawing=canvas.getContext('2d');

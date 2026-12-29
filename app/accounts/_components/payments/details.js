@@ -4,6 +4,8 @@ import { minorUnits } from '../../../../public/invoice-currency.js';
 import { matchableAdvances } from '../parties/matching.js';
 import { paymentAmount } from './list.js';
 import { paymentColumns } from './register.js';
+import { printTemplates } from '../banking/cheque-templates.js';
+import { preview } from '../banking/cheque-print.js';
 
 function receipt(ctx,row,print) {
   const {state,tr,E,F,M,list,table,btn} = ctx;
@@ -80,6 +82,33 @@ function banking(ctx,row) {
   return '<h3>'+E(tr('المطابقة البنكية'))+'</h3>'+table([tr('المرجع'),tr('الحساب'),tr('المبلغ'),tr('الباقي'),tr('المطابقة')],lines,{compact:true});
 }
 
+// Print the single bank side of a posted receipt or disbursement. Invoice
+// equivalents are in the base currency and must not be used for FX cheques.
+export function paymentCheque(r) {
+  if (r.kind!=='posted' || r.transfer || !r.party || r.party==='—' || !r.parts.length ||
+      r.parts.length!==r.refs.length || r.parts.some(p=>p.cheque || p.bank.length!==1)) return;
+  const {fxAccount,cashAccount}=r.event;
+  const payee=r.event.party || r.parts[0].doc?.party || r.party;
+  if (r.parts.some(p=>p.doc?.party && p.doc.party!==payee)) return;
+  const account=fxAccount || cashAccount || '111';
+  let net=0;
+  for (const {bank:[m]} of r.parts) {
+    if ((fxAccount ? m.fxAccount : m.account)!==account) return;
+    const signed=fxAccount ? m.units/10**(3-r.digits) : m.debit-m.credit;
+    if (!Number.isSafeInteger(signed) || (r.side==='ar'?signed<=0:signed>=0)) return;
+    net+=Math.abs(signed);
+  }
+  if (!Number.isSafeInteger(net)) return;
+  return {payee,chequeNo:r.referenceNo || r.ref,chequeDate:r.referenceDate || '',
+    net,paymentCurrency:r.currency,paymentPrecision:r.digits,...(fxAccount?{fxAccount}:{cashAccount:account})};
+}
+
+export function paymentChequePreview(ctx,row) {
+  const cheque=row && paymentCheque(row);
+  const template=printTemplates(ctx.state,true).at(-1);
+  if (template && cheque) return preview(ctx,template,cheque,true);
+}
+
 export function paymentDetails(ctx,r) {
   const {tr,state,dialog,btn,link} = ctx;
   const tools = [];
@@ -89,6 +118,10 @@ export function paymentDetails(ctx,r) {
   if (r.kind==='cancelled' && r.canCopy && !r.successor) tools.push(action(tr('تعديل بعد الإلغاء'),'amend','small primary'));
   if (r.successor) tools.push(btn(r.successor,'acc-payments-open',r.successor,'small'));
   if (r.kind==='posted') {
+    if (state.chequeTemplates?.some(t=>t.format) && paymentCheque(r))
+      tools.push(action(tr('طباعة شيك'),'cheque'));
+    for (const {cheque} of r.parts) if (cheque)
+      tools.push(btn(tr('طباعة شيك')+' · '+cheque.chequeNo,'acc-banking-print',cheque.ref,'small'));
     const available = r.unallocated ? matchableAdvances(state) : new Set();
     const invoices = new Set(r.entries.map(e=>e.invoice));
     for (const notice of state.collections.reminders ?? []) if (invoices.has(notice.invoice))

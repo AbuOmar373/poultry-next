@@ -1,4 +1,5 @@
 import { minorUnits, toHalalas } from '../../../../public/invoice-currency.js';
+import { chequeDates } from '../../../../public/cheque-dates.js';
 import { baseCurrency, currencyPrecision, moneyScale } from '../../../../public/base-currency.js';
 import { currencyRequest } from '../../_api/banking.js';
 import { invoiceCutoff, invoiceSide } from '../parties/statements.js';
@@ -400,7 +401,7 @@ export function open(ctx, action, value) {
     const wallet = accounts.find(a => a.ref === movement.fxAccount);
     if (!wallet) return;
     const total = Math.abs(movement.units) / 10 ** (3 - wallet.precision);
-    const first = movement.date;
+    const first = [movement.date,chequeDates(state).get(value) || ''].sort().at(-1);
     fields[0] = { ...df('date',tr('تاريخ المطابقة'),date < first ? first : date),
       min:first, max:state.mode === 'live' ? ctx.today() : undefined };
     fields.push({ ...tf('transactionRef', tr('مرجع الحركة'), value), readOnly:true },

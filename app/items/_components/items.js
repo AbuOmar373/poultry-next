@@ -1,3 +1,5 @@
+import { pushPage } from '../../_client/mobile-back.js';
+import { focusDialogField } from '../../../public/dialog-focus.js';
 import { saveItem, unitDefaults, importItemRow, saveLinkedItem, itemValue as value } from '../_api/items.js';
 import { itemGroupCode } from '../../item-groups/_components/item-groups.js';
 import { syncWorkspaceLinks, workspaceURL } from '../../../public/farm-routes.js';
@@ -18,6 +20,8 @@ export function createItemDesk({
   today,
   csv,
   dialog,
+  canLeave,
+  confirmAction,
   assetCategories,
   farm,
   groups,
@@ -66,7 +70,6 @@ export function createItemDesk({
     return editURL(form.dataset.original, key);
   }
   const dirty = () => Boolean(itemForm()?.dataset.dirty);
-  const canLeave = () => !dirty() || window.confirm(tr('مغادرة النموذج وتجاهل التغييرات غير المحفوظة؟'));
 
   function reset() {
     filters = initialFilters();
@@ -75,7 +78,7 @@ export function createItemDesk({
   }
 
   function navigate(url, draft, beforeFeedUnit) {
-    history.pushState(null, '', url);
+    pushPage(url);
     showItems();
     if (draft) {
       const form = itemForm();
@@ -384,7 +387,7 @@ export function createItemDesk({
     );
     const form = target?.querySelector('form') ?? quickForm();
     syncFields(form);
-    form.elements.code.focus();
+    focusDialogField(form.elements.code);
   }
 
   function syncFields(form) {
@@ -805,10 +808,10 @@ export function createItemDesk({
     syncUnits(form, { [control.name]: row ? unit.name : '' });
     markDirty(form);
     activate('uom', false);
-    (row?.querySelector('[name=factor]') ?? control).focus();
+    focusDialogField(row?.querySelector('[name=factor]') ?? control);
   }
 
-  function applyUnitPreset(form, kind) {
+  async function applyUnitPreset(form, kind) {
     const eggs = kind === 'eggs';
     const base = form.elements.unit;
     const stock = eggs ? tr('حبة') : tr('كجم');
@@ -816,7 +819,7 @@ export function createItemDesk({
     if (base.readOnly && changing) return;
     const table = byId('item-uoms');
     if ((table.childElementCount || (changing && (form.dataset.original || base.value !== base.defaultValue))) &&
-        !window.confirm(tr('استبدال وحدات الصنف ومعاملات التحويل ووحدتي الشراء والبيع بالمثال؟'))) return;
+        !(await confirmAction(tr('استبدال وحدات الصنف ومعاملات التحويل ووحدتي الشراء والبيع بالمثال؟')))) return;
     const uoms = eggs
       ? [{ unit: tr('طبق'), factor: '30' }, { unit: tr('كرتون'), factor: '360' }]
       : [{ unit: tr('كيس علف 20 كجم'), factor: '20' }, { unit: tr('جرام'), factor: '0.001' }];
@@ -1026,14 +1029,14 @@ export function createItemDesk({
       case 'item-edit':
         return navigate(editURL(key));
       case 'item-list':
-        if (canLeave()) navigate(listURL());
+        if (await canLeave()) navigate(listURL());
         return;
       case 'item-full': {
         const quick = quickForm();
         return navigate(editURL(), quick ? value(quick) : null, quick?.beforeFeedUnit);
       }
       case 'item-variant': {
-        if (!canLeave()) return;
+        if (!(await canLeave())) return;
         const template = farm().items.find((x) => x.code === key);
         const { unit, isStockItem, isFixedAsset, assetCategory, isPurchaseItem, isSalesItem } = template;
         return navigate(editURL(), {
@@ -1127,7 +1130,6 @@ export function createItemDesk({
     value,
     saved,
     dirty,
-    canLeave,
     currentURL,
   };
 }

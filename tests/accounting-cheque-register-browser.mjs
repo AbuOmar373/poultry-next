@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {itemBrowserTest} from './fixtures/item-browser.mjs';
+
+itemBrowserTest('تمييز وارد الشيكات وصادرها وتجميع بنود السند وتحديث مطابقتها دون مضاعفة القيد',
+  'cheque-register',async ({page,origin,post,submit})=>{
+    const start='2025-01-01',date='2025-01-07',due='2025-01-23';
+    await post('settings?mode=demo',{name:'مزرعة النخيل',start});
+    const add=event=>post('event?mode=demo',{event:{date:start,...event}});
+    const entry=event=>post('accounting/payment-entry?mode=demo',{action:'submit',version:0,event:{
+      date,cashAccount:'111',paymentMode:'BOOK',referenceDate:due,...event}});
+    const state=async()=>await (await page.request.get(origin+'/api/state?mode=demo&month=2025-01')).json();
+    const url=origin+'/accounts/cheque-register?mode=demo&month=2025-01&desk=professional';
+    const open=()=>page.goto(url,{waitUntil:'domcontentloaded'});
+    await add({type:'open_cash',ref:'OPEN',amount:'10000'});
+    await add({type:'bank_profile',ref:'BANK',name:'بنك التدريب',cashAccount:'111',accountType:'جاري',accountTail:'0709'});
+    await add({type:'cheque_template',ref:'PRINT',name:'الفرع',width:175,height:80,dateLeft:10,dateTop:10,
+      payeeLeft:65,payeeTop:26,amountLeft:10,amountTop:27});
+    await open();
+    const desk=page.locator('.cq-register');
+    await desk.locator('[data-action=acc-setup-payment_mode]').click();
+    const method=page.locator('#acc-setup-payment_mode');
+    assert.equal(await method.locator('[name=modeType]').inputValue(),'cheque');
+    for (const [name,value] of Object.entries({ref:'BOOK',name:'دفتر الفرع',date:start}))
+      await method.locator('[name="'+name+'"]').fill(value);
+    const request=await submit(method,'event');
+    assert.equal(request.event.isCheque,true);
+    const entries=['INV-1','INV-2'].map(invoice=>({invoice,amount:'750'}));
+    for (const {invoice} of entries) await add({type:'open_due',ref:invoice,direction:'ar',party:'متاجر النور',amount:'750'});
+    await entry({ref:'REC-01',type:'receive',party:'متاجر النور',referenceNo:'00038',amount:'1550.75',entries});
+    await entry({ref:'PAY-01',type:'pay',party:'مورد الأعلاف',referenceNo:'00039',amount:'400',referenceDate:'2025-02-04'});
+    await entry({ref:'WIRE',type:'pay',party:'مورد الأعلاف',referenceNo:'WIRE-101',amount:'15',paymentMode:''});
+    const before=await state();
+    await open();
+    const filter=page.locator('#acc-cheque-filters');
+    const row=no=>desk.locator('tbody tr').filter({hasText:no});
+    const incoming=row('00038');
+    await incoming.waitFor();
+    assert.equal(await desk.locator('.cq-number').count(),2);
+    assert.equal(await row('WIRE-101').count(),0);
+    assert.match(await row('00039').innerText(),/مؤجل/);
+    assert.equal(await incoming.locator('[data-action=acc-clear]').count(),3);
+    await incoming.locator('[data-action=acc-banking-reference]').click();
+    assert.match((await page.locator('.cp-paper [data-cheque-amount]').innerText()).replaceAll(',',''),/1550\.75 SAR/);
+    await page.locator('#dialog .dialog-head [data-action=close-dialog]').click();
+    const tab=name=>desk.locator('.cq-tabs [href*="chView='+name+'"]');
+    await tab('references').click();
+    await row('WIRE-101').waitFor();
+    assert.equal(await row('00038').count(),0);
+    await tab('in').click();
+    await filter.locator('[name=account]').selectOption('111');
+    await filter.locator('[name=chTerm]').fill('٠٠٠٣٨');
+    await filter.locator('[name=chFrom]').fill(due);
+    await filter.locator('[name=chTo]').fill(due);
+    await filter.locator('[type=submit]').click();
+    await page.waitForURL(u=>u.searchParams.get('chTo')===due);
+    await page.reload({waitUntil:'domcontentloaded'});
+    await incoming.waitFor();
+    assert.equal(await incoming.locator('[data-br-date-select]').count(),3);
+    const [download]=await Promise.all([page.waitForEvent('download'),page.locator('[data-action=acc-export]').click()]);
+    const csv=await readFile(await download.path(),'utf8');
+    assert.match(csv,/1550\.75/);
+    assert.doesNotMatch(csv,/00039|WIRE-101|undefined|NaN/);
+    await desk.locator('[data-action=acc-br-dates][data-value=all]').click();
+    await desk.locator('[data-action=acc-br-dates][data-value=""]').click();
+    const dates=page.locator('#acc-br-dates');
+    assert.equal(await dates.locator('[data-br-date]').first().getAttribute('min'),due);
+    await dates.locator('[name=date]').fill(due);
+    await dates.locator('[data-br-apply]').click();
+    const batch=await submit(dates,'accounting/bank-clearance');
+    assert.equal(batch.entries.length,3);
+    await incoming.locator('.cq-status.cleared').waitFor();
+    assert.deepEqual((await state()).journal,before.journal);
+    await page.setViewportSize({width:390,height:844});
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    assert.equal(await incoming.evaluate(el=>getComputedStyle(el).display),'grid');
+    assert.doesNotMatch(await desk.innerText(),/undefined|NaN|Infinity/);
+  });

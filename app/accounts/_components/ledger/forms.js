@@ -5,6 +5,7 @@ import { accountLabel } from './account-scope.js';
 import { restrictedAccounts } from '../../../../public/account-types.js';
 import { bankMovements, budgetRows, settingsLabels } from './books.js';
 import { allocationField } from '../banking/allocations.js';
+import { chequeDates } from '../../../../public/cheque-dates.js';
 import { journalIndices as indices } from '../../_api/ledger.js';
 import { setupFields } from './templates.js';
 import { dimensionHeaders, rowDimensionFields, scopeLabel, updateRowDimensions } from './custom-dimensions.js';
@@ -373,10 +374,10 @@ export function accountingDialog(context, action, value, previous) {
         const movement = bankMovements(state).find(row =>
           row.account === account && row.ref === ref && row.lineNo === lineNo);
         if (!movement || movement.clearance) return;
-        const cheque = state.banking?.cheques?.find(c => c.paymentRef === ref && c.cashAccount === account);
-        if (cheque?.chequeDate > fields[0].min) {
-          fields[0].min = cheque.chequeDate;
-          if (fields[0].value < cheque.chequeDate) fields[0].value = cheque.chequeDate;
+        const due = chequeDates(state).get(ref);
+        if (due > fields[0].min) {
+          fields[0].min = due;
+          if (fields[0].value < due) fields[0].value = due;
         }
         if (state.mode === 'live') fields[0].max = ctx.today();
         attrs = allocationField(ctx, fields, movement, movement.debit + movement.credit,

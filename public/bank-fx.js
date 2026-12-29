@@ -1,3 +1,5 @@
+import {chequeDates} from './cheque-dates.js';
+
 // Single cash legs keep their legacy identity. Repeated accounts use the
 // original journal position, never an index into filtered or sorted rows.
 export const cashMovementKey = (account, ref, lineNo) =>
@@ -78,8 +80,9 @@ function matchingIndex(state,options,filters) {
 function candidateIndex(state, {mode, cash, fx, filters, vouchers}) {
   const accounts = new Map((state.fx?.accounts ?? []).map(a => [a.ref,a]));
   const cheques = new Map((state.banking?.cheques ?? []).map(c=>[c.paymentRef,c]));
+  const due = chequeDates(state);
   const byReference=filters?.referenceFrom || filters?.referenceTo;
-  if (byReference && !vouchers) vouchers=bankVoucherIndex(state);
+  if ((byReference || due.size) && !vouchers) vouchers=bankVoucherIndex(state);
   const index = new Map();
   const key = (account, amount, wallet, remaining) => {
     const value = mode === 'distribution' ? Math.sign(amount) :
@@ -96,13 +99,13 @@ function candidateIndex(state, {mode, cash, fx, filters, vouchers}) {
     if (remainingAmount <= 0) return;
     const id = key(account,amount,wallet,remainingAmount);
     if (!index.has(id)) index.set(id,[]);
-    index.get(id).push({...leg,amount,allocatedAmount,remainingAmount});
+    const maturity=due.get(leg.ref);
+    index.get(id).push({...leg,amount,allocatedAmount,remainingAmount,
+      ...(maturity && {due:maturity,chequeNo:vouchers.get(leg.ref)?.number})});
   }
   if (cash && state.chartOfAccounts && state.journal) for (const m of bankMovements(state)) {
     if (m.clearance) continue;
-    const cheque = cheques.get(m.ref);
-    add(m.account,m.debit-m.credit,false,
-      cheque ? {...m,due:cheque.chequeDate,chequeNo:cheque.chequeNo} : m,m.allocatedAmount);
+    add(m.account,m.debit-m.credit,false,m,m.allocatedAmount);
   }
   if (fx) {
     const details = new Map((state.records ?? []).map(r=>[r.ref,r.detail]));
@@ -114,9 +117,9 @@ function candidateIndex(state, {mode, cash, fx, filters, vouchers}) {
       // Wallet units are thousandths. Statement and allocation amounts are
       // integers in the wallet's own precision, including net cheque amounts.
       add(fxAccount,units / 10 ** (3-wallet.precision),true,{
-        ref,date,due:cheque?.chequeDate ?? date,
+        ref,date,due:date,
         desc:cheque ? cheque.chequeNo+' · '+cheque.payee : details.get(ref) || m.invoice || wallet.fxName,
-        ...(cheque ? {chequeRef:cheque.ref,chequeNo:cheque.chequeNo} : {}),
+        ...(cheque ? {chequeRef:cheque.ref} : {}),
       },m.allocatedAmount);
     }
   }

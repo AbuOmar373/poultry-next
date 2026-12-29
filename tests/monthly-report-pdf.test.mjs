@@ -26,6 +26,8 @@ test('العرض يعزل الأرقام والمراجع ويحمي أسماء 
     correction: '<img src="https://example.test/">', closedAt: '2026-04-01T00:00:12Z', closedBy: 'owner',
   }, 'superseded');
   assert.match(html, /<html lang="ar" dir="rtl">/);
+  assert.match(html, /IBM Plex Sans Arabic/);
+  assert.equal(html.match(/data:font\/woff2;base64,/g)?.length, 2);
   assert.match(html, /استُبدلت بإصدار أحدث/);
   assert.match(html, /2026-04-01 03:00:12/);
   assert.match(html, /2026-08-16 01:30:00/);
@@ -51,7 +53,7 @@ test('طباعة جداول عربية ممتدة على عدة صفحات بخ�
   assert.match(pdf, /^%PDF-/);
   assert.match(pdf, /%%EOF\s*$/);
   assert.ok(pdf.match(/\/Type\s*\/Page\b/g).length >= 3);
-  assert.match(pdf, /NotoSansArabic-Regular/);
-  assert.match(pdf, /NotoSansArabic-Bold/);
+  assert.match(pdf, /IBMPlexSansArabic\b(?!-)/);
+  assert.match(pdf, /IBMPlexSansArabic-Bold/);
   assert.match(pdf, /\/FontFile2\b/);
 });

@@ -1,3 +1,4 @@
+import { pushPage } from './mobile-back.js';
 import { invoiceAmount } from '../accounts/_components/index.js';
 import { buttonProgress } from '../_components/button-progress.js';
 
@@ -24,6 +25,7 @@ export function createActions(ui) {
   const { toast } = ui.widgets;
 
   async function action(e) {
+    if (e.target.matches('.mobile-drawer')) return e.target.close();
     for (const open of root.querySelectorAll('[data-dash-menu][open]')) {
       if (!open.contains(e.target)) open.open = false;
     }
@@ -33,11 +35,18 @@ export function createActions(ui) {
     if (!b) return;
     const a = b.dataset.action,
       v = b.dataset.value ?? '';
+    if (a === 'toggle-sidebar') return ui.shell.toggleSidebar();
+    if (a === 'open-mobile-menu') return ui.shell.openMobileMenu();
     if (b.tagName === 'A') {
       if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0 || b.target === '_blank') return;
       e.preventDefault();
     }
     if (model.loading && (a !== 'close-dialog' || b.closest('dialog')?.querySelector('.item-quick'))) return;
+    const userMenu = b.closest('.userbox[open]');
+    if (userMenu) {
+      userMenu.open = false;
+      userMenu.querySelector('summary').focus({ preventScroll: true });
+    }
     const updating = a.endsWith('-reload') || a.endsWith('-refresh') || a === 'reload-translations' || a === 'acc-coa-rebuild';
     if (updating && model.refreshing) return;
     const finish = updating ? buttonProgress(b, tr('جارٍ التحديث…'), ui.signal) : undefined;
@@ -51,11 +60,11 @@ export function createActions(ui) {
       }
       if (a === 'unit-calculator' && finance()) return openCalculator();
       if (['unit-conversions', 'category-conversions'].includes(a) && finance()) {
-        if (!canLeave()) return;
+        if (!(await canLeave())) return;
         conversionDesk.reset();
         model.page = 'unit-conversions';
         const key = a === 'unit-conversions' ? 'unit' : 'category';
-        history.pushState(null, '', '/unit-conversions?' + key + '=' + encodeURIComponent(v));
+        pushPage('/unit-conversions?' + key + '=' + encodeURIComponent(v));
         draw();
         window.scrollTo(0, 0);
         return;
@@ -65,7 +74,7 @@ export function createActions(ui) {
           a.startsWith('category-') ? 'unit-categories' : 'units';
         const desk = masterDesks[destination];
         if (['unit-edit', 'category-edit'].includes(a) && model.page !== destination) {
-          if (!canLeave()) return;
+          if (!(await canLeave())) return;
           desk.reset();
           model.page = destination;
         }
@@ -111,6 +120,13 @@ export function createActions(ui) {
       }
       if (a === 'read-renewal' && owner()) return await readRenewal(v, b);
 
+      if (a === 'user-settings') {
+        if (model.page !== 'settings' || model.translationView) await navigate('settings');
+        const account = root.querySelector('#account-email');
+        account?.closest('.panel').scrollIntoView({ block: 'center' });
+        account?.querySelector('[data-action=email]').focus({ preventScroll: true });
+        return;
+      }
       if (a === 'translations' && finance() && model.page === 'settings') return await openTranslations();
 
       if (model.translationView) {

@@ -1,4 +1,5 @@
 import { currencyStep } from '../../public/base-currency.js';
+import { showDialog } from '../../public/dialog-focus.js';
 import { mountPartyPicker, partyField } from './party-picker.js';
 export function createFields(ui) {
   const { model } = ui;
@@ -38,7 +39,7 @@ export function createFields(ui) {
     if (f.list && !readOnly)
       input = `<span class="choice-entry">${input}<button type="button" data-choice-list
         aria-label="${tr('البحث في القائمة')}">${I('search')}</button></span>`;
-    return `<div class="field ${full ? 'full' : ''}"><label for="${E(id)}">${E(label)}${required ? ' *' : ''}</label>${input}${help ? `<small>${E(help)}</small>` : ''}</div>`;
+    return `<div class="field ${full ? 'full' : ''}"><label for="${E(id)}">${E(label)}${required ? ' <span class="required-mark">*</span>' : ''}</label>${input}${help ? `<small>${E(help)}</small>` : ''}</div>`;
   }
   const tf = (name, label, value = '', required = true, help = '') => ({ name, label, value, required, help });
   const nf = (name, label, value = '', step = currencyStep(model.state), min = 0, help = '') => ({
@@ -100,7 +101,27 @@ export function createFields(ui) {
     if (!d) return;
     d.innerHTML = `<div class="dialog-head"><div><h2>${E(title)}</h2>${subtitle ? `<p class="caption">${E(subtitle)}</p>` : ''}</div><button type="button" class="btn icon-only ghost" aria-label="${tr('إغلاق')}" data-action="close-dialog">${I('close')}</button></div><div class="dialog-body">${form}</div>`;
     mountPartyPicker(d, model.state, tr);
-    d.showModal();
+    showDialog(d);
+  }
+  async function confirmAction(message) {
+    if (!ui.mobileBack.mobile.matches) return window.confirm(message);
+    const panel = document.createElement('dialog');
+    panel.id = 'action-confirm';
+    panel.className = 'dialog';
+    panel.setAttribute('aria-label', tr('تأكيد'));
+    panel.setAttribute('aria-describedby', 'action-question');
+    ui.root.append(panel);
+    const closed = new Promise(resolve => panel.addEventListener('close', resolve, { once: true }));
+    dialog(tr('تأكيد'), '', `<p id="action-question">${E(message)}</p>
+      <div class="form-foot">
+        <button type="button" class="btn" data-action="close-dialog" autofocus>${tr('رجوع')}</button>
+        <button type="button" class="btn primary" data-confirm>${tr('تأكيد')}</button>
+      </div>`, panel);
+    panel.querySelector('[data-confirm]').onclick = () => panel.close('confirmed');
+    await closed;
+    panel.remove();
+    await ui.mobileBack.settled();
+    return !ui.signal.aborted && panel.returnValue === 'confirmed';
   }
   function formHTML(id, fields, extra = '', attrs = '') {
     const translate = ['master-form', 'event-form', 'user-form'].includes(id);
@@ -110,5 +131,5 @@ export function createFields(ui) {
     return `<form id="${E(id)}" ${attrs}><div class="form-grid">${fields.map(field).join('')}</div>${extra}${hint}<div class="form-error" role="alert"></div><div class="form-foot"><button type="submit" class="btn primary">${I('check')} ${tr('حفظ واعتماد')}</button><button type="button" class="btn" data-action="close-dialog">${tr('رجوع')}</button></div></form>`;
   }
 
-  return { field, dialog, sf, formHTML, tf, nf, df, defaultDate, newRef, noteField, flag };
+  return { field, dialog, confirmAction, sf, formHTML, tf, nf, df, defaultDate, newRef, noteField, flag };
 }

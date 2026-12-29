@@ -59,6 +59,10 @@ test('API uses request language and preserves original data and accounting value
   assert.equal(ar.name, 'مزرعة البيض — مثال تعليمي');
   assert.equal(en.name, 'Egg farm — demo');
   assert.match(hi.name, /उदाहरण/);
+  for (const [state, bank, cash] of [[ar, 'البنك', 'الصندوق'], [en, 'Bank', 'Cash'], [hi, 'बैंक', 'नकद']]) {
+    assert.equal(state.accounts['111'][0], bank);
+    assert.equal(state.accounts['1001'][0], cash);
+  }
   for (const state of [en, hi]) {
     assert.deepEqual(state.report, ar.report);
     assert.equal(state.trialTotal, ar.trialTotal);

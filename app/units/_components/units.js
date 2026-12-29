@@ -1,3 +1,5 @@
+import { pushPage } from '../../_client/mobile-back.js';
+import { focusDialogField } from '../../../public/dialog-focus.js';
 import { saveUnit, importUnitRow, unitValue } from '../_api/units.js';
 import { createUnitDirectory } from './unit-directory.js';
 import { workspaceURL } from '../../../public/farm-routes.js';
@@ -36,12 +38,11 @@ export function itemUsesUnit(data, item, code) {
 }
 
 export function createUnitDesk({
-  tr, E, I, btn, field, csv, dialog, draw, refresh, farm, showItems, importUnits, toast,
+  tr, E, I, btn, field, csv, dialog, canLeave, draw, refresh, farm, showItems, importUnits, toast,
 }) {
   const byId = (id) => document.getElementById(id);
   const editor = () => byId('unit-form');
   const dirty = () => !!editor()?.dataset.dirty;
-  const canLeave = () => !dirty() || window.confirm(tr('مغادرة النموذج وتجاهل التغييرات غير المحفوظة؟'));
   const listURL = () => unitsInCategoryURL(filters.category);
   const createURL = () => filters.category ? listURL() + '&new=1' : '/units?new=1';
   const editURL = (code) => unitURL(code) + (filters.category ? '&category=' + encodeURIComponent(filters.category) : '');
@@ -207,7 +208,7 @@ export function createUnitDesk({
     form.unitTarget = targetInput;
     form.unitBase = base;
     form.unitSelected = selected;
-    target.querySelector('[name=name]').focus();
+    focusDialogField(target.querySelector('[name=name]'));
   }
   function render() {
     const params = new URLSearchParams(location.search);
@@ -286,7 +287,7 @@ export function createUnitDesk({
   const value = (form) => unitValue(form, farm());
 
   function navigate(url) {
-    history.pushState(null, '', url);
+    pushPage(url);
     draw();
     window.scrollTo(0, 0);
   }
@@ -308,7 +309,7 @@ export function createUnitDesk({
         if (form.unitTarget) {
           form.firstElementChild.outerHTML = fields(draft, form.elements.category.readOnly, editor() ? 'linked-' : '');
           button.remove();
-          form.querySelector('[name=symbol]').focus();
+          focusDialogField(form.querySelector('[name=symbol]'));
         } else {
           navigate(createURL());
           editor().elements.namedItem('name').value = draft.name;
@@ -319,10 +320,10 @@ export function createUnitDesk({
       }
       case 'unit-edit': return navigate(editURL(code));
       case 'unit-list':
-        if (canLeave()) navigate(listURL());
+        if (await canLeave()) navigate(listURL());
         return;
       case 'unit-items':
-        if (canLeave()) showItems(code);
+        if (await canLeave()) showItems(code);
         return;
       case 'unit-size':
         return directory.resize(code);
@@ -375,7 +376,7 @@ export function createUnitDesk({
         control.dispatchEvent(new Event('input', { bubbles: true }));
         if (control.id === 'calculator-from') control.dispatchEvent(new Event('change', { bubbles: true }));
       } else toast(tr('حُفظت الوحدة معطّلة. فعّلها قبل ربطها بصنف.'));
-      control.focus();
+      focusDialogField(control);
       return;
     }
     if (!matches(unit)) reset();
@@ -390,7 +391,7 @@ export function createUnitDesk({
   }
   return {
     submit, importRow: importUnitRow,
-    render, mounted: directory.mounted, canLeave, dirty, reset, capture, input, currentURL, selectRows, action,
+    render, mounted: directory.mounted, dirty, reset, capture, input, currentURL, selectRows, action,
     value, saved, calculatorPreset, createLinked,
   };
 }

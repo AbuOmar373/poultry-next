@@ -9,7 +9,7 @@ export function professionalMenu(tr) {
     link('dashboard', tr('لوحة القيادة'), 'chart'),
     link('chart-of-accounts', tr('الشجرة المحاسبية'), 'tree'),
     link('sales-invoices', tr('فاتورة مبيعات'), 'sale'),
-    link('purchase-invoices', tr('فاتورة شراء'), 'sale'),
+    link('purchase-invoices', tr('فاتورة شراء'), 'purchase'),
     link('payments', tr('تدوينات المدفوعات'), 'cash'),
     link('journal-entry', tr('القيود اليومية'), 'journal'),
   ];
@@ -32,6 +32,8 @@ export function professionalMenu(tr) {
       link('bank-feed', tr('الخدمات المصرفية')),
       link('bank-accounts', tr('حساب مصرفي')),
       link('bank-reconciliation', tr('التسوية البنكية')),
+      link('cheque-register', tr('سجل الشيكات')),
+      link('cheque-templates', tr('قوالب طباعة الشيكات')),
     ]),
     group('taxes', tr('الضرائب'), 'percent', [
       section('tax-templates', 'sales-tax-template', tr('قالب ضريبة المبيعات')),

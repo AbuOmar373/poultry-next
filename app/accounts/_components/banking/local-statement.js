@@ -1,4 +1,5 @@
 import { baseCurrency, currencyPrecision } from '../../../../public/base-currency.js';
+import { focusDialogField } from '../../../../public/dialog-focus.js';
 import { minorUnits } from '../../../../public/invoice-currency.js';
 import { invoiceCutoff } from '../parties/statements.js';
 import { cells, validDay, walletMinor } from './statements.js';
@@ -166,7 +167,7 @@ export function openLocalStatement(ctx,key) {
     if (lines(form).length>=100) return;
     const focus = append();
     update();
-    focus.focus();
+    focusDialogField(focus);
   };
   form.querySelector('[data-local-template]').onclick = () =>
     csv('bank-statement-local',headings,[[to,'BANK-001',100],[to,'BANK-002',-25]]);

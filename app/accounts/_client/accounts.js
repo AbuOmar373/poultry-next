@@ -137,7 +137,7 @@ export function createAccounts(ui) {
       return await d.reopen();
     }
     if (a === 'acc-link') {
-      b.closest('dialog')?.close();
+      b.closest('dialog:not(.mobile-drawer)')?.close();
       return openAccounting(b.pathname + b.search);
     }
     if (a === 'acc-export') {
@@ -165,6 +165,22 @@ export function createAccounts(ui) {
       else for (const key of ['baTerm','baOwner','baBank','baStatus','baOrder'])
         raw[key]?params.set(key,raw[key]):params.delete(key);
       return openAccounting('/accounts/bank-accounts?'+params,false);
+    }
+    if (f.id==='acc-cp-filters') {
+      const params = new URLSearchParams(new FormData(f));
+      return openAccounting(accountingURL('cheque-templates',params,isProfessional(model.accountingPath)),false);
+    }
+    if (f.id==='acc-cheque-filters') {
+      const params=new URLSearchParams();
+      for (const [key,value] of new FormData(f)) if (value.trim()) params.set(key,value.trim());
+      if (params.get('account')?.startsWith('fx:')) {
+        params.set('fxAccount',params.get('account').slice(3));
+        params.delete('account');
+      }
+      const route=accountingURL('cheque-register',params,isProfessional(model.accountingPath));
+      if (new URLSearchParams(farmRoute(route).url.split('?')[1]).has('chInvalid'))
+        return toast(tr('راجع فترة سجل الشيكات والفلاتر المحددة.'),true);
+      return openAccounting(route,false);
     }
     if (f.id==='acc-bf-filters' || f.id==='acc-br-filters') return submitBankFilters(ui,openAccounting,f,raw);
     if (f.id==='acc-ap-create') return createPayableDrafts(ui,f,save);

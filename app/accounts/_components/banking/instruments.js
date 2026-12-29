@@ -1,7 +1,10 @@
 import { baseCurrency, currencyPrecision, moneyScale } from '../../../../public/base-currency.js';
+import { renderCheques, printReference } from './cheque-register.js';
+import { renderTemplates, openTemplate, preview } from './cheque-print.js';
+import { templateRows, printTemplates, publishLabel } from './cheque-templates.js';
 import { bankingMenu as menu } from '../extension-menus.js';
-import { bankMovements, cashMovementKey } from '../ledger/books.js';
-import { allocationCells, allocationEvent, allocationField, allocationHeads } from './allocations.js';
+import { bankMovements } from '../ledger/books.js';
+import { allocationEvent, allocationField } from './allocations.js';
 
 export function types(tr) {
   return {
@@ -74,14 +77,13 @@ export function walletClearanceSummary(state) {
 
 export function render(ctx, exporting) {
   const { state, tr, E, M, csv, view, panel, table, link, btn } = ctx;
-  const { profiles, templates, cheques, eligible } = state.banking;
+  const { profiles } = state.banking;
   const title = menu(tr)[2][view];
   const label = code => ledgerName(state, code);
   const detail = ref => btn(ref, 'detail', ref, 'small ghost');
   const addProfile = availableAccounts(state).length || availableWallets(state).length
     ? btn(tr('ربط حساب مصرفي'), 'acc-banking-profile', '', 'primary', 'plus')
     : link('bank-accounts', tr('إضافة حساب نقدي'), {}, 'btn small');
-  const addTemplate = btn(tr('إضافة قالب'), 'acc-banking-template', '', 'primary', 'plus');
   if (view === 'bank-profiles') {
     const heads = [tr('المرجع'), tr('الحساب'), tr('اسم البنك'), tr('نوع الحساب المصرفي'),
       tr('النوع الفرعي'), tr('آخر أربعة أرقام'), tr('رمز العملة')];
@@ -122,83 +124,7 @@ export function render(ctx, exporting) {
           ...(withPartial ? [E(r.partial ?? 0)] : [])];
       })),link('bank-feed',tr('مزامنة الحركات البنكية ومطابقتها'),{},'btn small'));
   }
-  if (view === 'cheque-templates') {
-    const heads = [tr('المرجع'), tr('اسم القالب'), tr('عرض الشيك'), tr('ارتفاع الشيك'),
-      tr('يسار التاريخ'), tr('أعلى التاريخ'), tr('يسار المستفيد'), tr('أعلى المستفيد'),
-      tr('يسار المبلغ'), tr('أعلى المبلغ')];
-    const rows = templates.map(p => [p.ref, p.name, p.width, p.height, p.dateLeft, p.dateTop,
-      p.payeeLeft, p.payeeTop, p.amountLeft, p.amountTop]);
-    if (exporting) return csv(view, heads, rows);
-    return panel(title, tr('الأبعاد بالملليمتر من حافتي الورقة اليسرى والعليا.'),
-      table([...heads, ''], rows.map(([ref, ...rest]) => [detail(ref), ...rest.map(E),
-        btn(tr('معاينة'), 'acc-banking-sample', ref, 'small')])), addTemplate);
-  }
-  const heads = [tr('رقم الشيك'), tr('تاريخ الشيك'), tr('المستفيد من الشيك'), tr('الحساب'),
-    tr('مرجع سند الصرف'), tr('الفاتورة'), tr('صافي الشيك'), tr('المقابل بالريال'), tr('تاريخ المطابقة'),tr('مرجع المطابقة')];
-  // The instrument still refers to the original voucher after reclassification.
-  // Its payment and bank clearance are independent of the new advance.
-  const unlinks = new Map((state.collections?.unlinks ?? []).map(r=>[r.source,r]));
-  const showLinks = cheques.some(c=>unlinks.has(c.paymentRef));
-  if (showLinks) heads.push(tr('ارتباط السند بالفاتورة'),tr('مرجع الدفعة المقدمة'));
-  function linkStatus(c) {
-    if (!showLinks) return [];
-    const row = unlinks.get(c.paymentRef);
-    const label = row ? tr('فُك الارتباط') : tr('مرتبط');
-    return exporting ? [label,row?.advance ?? ''] : [E(label),row ? detail(row.advance) : '—'];
-  }
-  const cash = new Map(cheques.some(c => c.cashAccount) ? bankMovements(state)
-    .map(m => [cashMovementKey(m.account, m.ref, m.lineNo), m]) : []);
-  const movement = c => c.fxAccount ? c : cash.get(cashMovementKey(c.cashAccount, c.paymentRef)) ?? c;
-  const clearance = c => movement(c).clearance;
-  const withParts = cheques.some(c => movement(c).allocations?.length);
-  if (withParts) heads.push(...allocationHeads(tr));
-  const cells = c => withParts ? allocationCells(ctx, movement(c), c.paymentNet ?? c.value,
-    c.paymentPrecision ?? currencyPrecision(state), exporting) : [];
-  if (exporting) return csv(view, [...heads,tr('رمز العملة'),tr('سعر الصرف'),tr('مرجع سعر الصرف')], cheques.map(c =>
-    [c.chequeNo, c.chequeDate, c.payee, accountName(state,c), c.paymentRef, c.invoice,
-      amount(state, c), c.value / moneyScale(state), clearance(c)?.date ?? '', clearance(c)?.ref ?? '',
-      ...linkStatus(c), ...cells(c), currency(state,c), c.paymentFxRate ?? '', c.paymentRateRef ?? '']));
-  const actions = !profiles.length ? addProfile : !templates.length ? addTemplate :
-    link('payments', tr('سندات القبض والصرف'));
-  const today = state.mode === 'live' && ctx.today?.();
-  function clearButton(c) {
-    if (!c.fxAccount || (c.clearance && c.allocations?.length)) return '';
-    if (c.clearance) return c.clearance.date > (state.closedThrough || '')
-      ? btn(tr('إلغاء المطابقة'),'void',c.clearance.ref,'small danger') : '';
-    return today && c.chequeDate > today ? '' : btn(tr('مطابقة'),'acc-banking-clear',c.ref,'small');
-  }
-  const printed = table([...heads, ''], cheques.map(c => [
-    E(c.chequeNo), E(c.chequeDate), E(c.payee), E(accountName(state,c)), detail(c.paymentRef), detail(c.invoice),
-    printedAmount(ctx,c), M(c.value), E(clearance(c)?.date || '—'), clearance(c) ? detail(clearance(c).ref) : '—',
-    ...linkStatus(c), ...cells(c),
-    '<div class="actions">' + clearButton(c) + btn(tr('طباعة'), 'acc-banking-print', c.ref, 'small') + '</div>',
-  ]), { hint: tr('اختر سند صرف من القائمة أدناه.') });
-  const available = table([tr('مرجع سند الصرف'), tr('الحساب'), tr('الطرف'), tr('الفاتورة'), tr('صافي الشيك'), tr('المقابل بالريال'), ''],
-    eligible.map(p => [detail(p.ref), E(accountName(state,p)), E(p.party), detail(p.invoice), printedAmount(ctx,p), M(p.value),
-      templates.length ? btn(tr('تسجيل شيك'), 'acc-banking-issue', p.ref, 'small') : '—']),
-    { hint: tr('سجّل السداد بحساب مرتبط بالبنك.') });
-  return panel(title, tr('مبلغ الشيك هو صافي سند الصرف بعد الاستقطاع. لا تتكرر حركة البنك.'), printed, actions) +
-    panel(tr('سندات الصرف المتاحة'), '', available);
-}
-
-function preview(ctx, template, cheque) {
-  const { state, tr, E, btn, dialog } = ctx;
-  const draft = !cheque || state.mode === 'demo';
-  const field = (key, width, height, text) =>
-    `<bdi ${key === 'amount' ? 'data-cheque-amount dir="ltr"' : ''} style="position:absolute;left:${template[key+'Left']}mm;top:${template[key+'Top']}mm;width:${width}mm;height:${height}mm;
-      font-size:${key === 'amount' && text.length > 17 ? 8 : 10}pt;line-height:5mm;overflow-wrap:anywhere;text-align:center">${E(text)}</bdi>`;
-  // Physical offsets start at the left edge even when the surrounding page is RTL.
-  const body = `<article class="acc-invoice"><div class="table-wrap" dir="ltr" style="border:0;margin:0">
-    <div style="width:${template.width}mm;height:${template.height}mm;position:relative;outline:${draft ? '1px dashed #bbc7c1' : 'none'};outline-offset:-1px">
-      ${field('date',32,8,cheque?.chequeDate || tr('التاريخ'))}
-      ${field('payee',85,22,cheque?.payee || tr('المستفيد من الشيك'))}
-      ${field('amount',46,8,cheque ? denomination(ctx,cheque) : tr('المبلغ'))}
-      ${draft ? '<strong style="position:absolute;top:40%;left:35%;font-size:18pt;color:#9e5757;transform:rotate(-20deg)">' +
-        E(tr('نموذج للتجربة')) + '</strong>' : ''}
-    </div></div></article>
-    <div class="form-foot"><small>${E(tr('راجع تطابق الحقول على ورقة تجريبية بحجم 100% ودون هوامش.'))}</small>
-      ${btn(tr('طباعة'), 'acc-print', '', 'primary')}</div>`;
-  dialog(template.name, cheque?.chequeNo || tr('معاينة'), body);
+  return view==='cheque-templates'?renderTemplates(ctx,exporting):renderCheques(ctx,exporting);
 }
 
 const actions = {
@@ -208,11 +134,28 @@ const actions = {
 
 export function open(ctx, action, value) {
   const { state, tr, E, M, df, nf, sf, tf, formHTML, dialog } = ctx;
+  if (action==='acc-banking-template') return openTemplate(ctx,value);
+  if (action==='acc-banking-edit') return openTemplate(ctx,value,true);
+  if (action==='acc-banking-reference') return printReference(ctx,value);
   const { eligible, templates, cheques } = state.banking;
-  if (action === 'acc-banking-sample' || action === 'acc-banking-print') {
-    const cheque = action === 'acc-banking-print' ? cheques.find(c => c.ref === value) : null;
-    const template = templates.find(p => p.ref === (cheque?.templateRef || value));
-    if (template && (cheque || action === 'acc-banking-sample')) preview(ctx, template, cheque);
+  if (action==='acc-banking-print') {
+    const cheque=cheques.find(c=>c.ref===value);
+    const template=cheque?.printTemplate || templates.find(t=>t.ref===cheque?.templateRef);
+    if (cheque && template) return preview(ctx,template,cheque);
+    return;
+  }
+  if (['acc-banking-sample','acc-banking-format','acc-banking-publish'].includes(action)) {
+    const row=templateRows(state).find(r=>r.ref===value);
+    if (!row) return;
+    if (action==='acc-banking-sample') return preview(ctx,row.template);
+    if (action==='acc-banking-format') return row.format && preview(ctx,row.format.template);
+    if (!ctx.isOwner) return;
+    const title=publishLabel(tr,row);
+    const notice=tr('سيظهر التنسيق المحفوظ في سندات القبض والصرف. تحتفظ الشيكات المسجلة بنسخة الإصدار.');
+    dialog(title,row.template.name,formHTML(action,[{...tf('ref',tr('المرجع'),value),readOnly:true,full:true}],
+      '<p class="callout">'+E(notice)+'</p>','data-version="'+row.version+'"'));
+    const submit=globalThis.document?.querySelector('#acc-banking-publish [type=submit]');
+    if (submit) submit.textContent=title;
     return;
   }
   const type = actions[action];
@@ -231,7 +174,7 @@ export function open(ctx, action, value) {
     attrs = allocationField(ctx, fields, cheque, cheque.paymentNet, cheque.paymentPrecision, cheque.paymentCurrency);
     extra = ctx.list([[tr('رقم الشيك'),E(cheque.chequeNo)], [tr('تاريخ الشيك'),E(cheque.chequeDate)],
       [tr('الحساب'),E(accountName(state,cheque))], [tr('المستفيد من الشيك'),E(cheque.payee)],
-      [tr('صافي الشيك'),printedAmount(ctx,cheque)], [tr('المقابل بالريال'),M(cheque.value)]]) +
+      [tr('صافي الشيك'),printedAmount(ctx,cheque)], [tr('المقابل بالعملة الأساسية'),M(cheque.value)]]) +
       '<p class="callout">' + E(tr('أدخل تاريخ صرف الشيك في كشف البنك. لا تُسجّل دفعة جديدة.')) + '</p>';
   } else if (type === 'bank_profile') {
     const available = availableAccounts(state).map(a => [a.code, ledgerName(state, a.code)]);
@@ -244,29 +187,35 @@ export function open(ctx, action, value) {
     fields.push(tf('name', tr('اسم البنك')), { ...tf('accountType', tr('نوع الحساب المصرفي')), maxLength: 60 },
       { ...tf('subtype', tr('النوع الفرعي'), '', false), maxLength: 60 },
       { ...tf('accountTail', tr('آخر أربعة أرقام')), inputMode: 'numeric', maxLength: 4 });
-  } else if (type === 'cheque_template') {
-    const mm = (key, name, initial, max = 200) => ({ ...nf(key, name, initial, '1'), max });
-    fields.push({ ...tf('name', tr('اسم القالب')), full: true },
-      mm('width', tr('عرض الشيك'), 175), mm('height', tr('ارتفاع الشيك'), 80, 130),
-      mm('dateLeft', tr('يسار التاريخ'), 10), mm('dateTop', tr('أعلى التاريخ'), 10, 130),
-      mm('payeeLeft', tr('يسار المستفيد'), 65), mm('payeeTop', tr('أعلى المستفيد'), 26, 130),
-      mm('amountLeft', tr('يسار المبلغ'), 10), mm('amountTop', tr('أعلى المبلغ'), 27, 130));
-    extra = `<p class="callout">${E(tr('الأبعاد بالملليمتر من حافتي الورقة اليسرى والعليا.'))}</p>`;
   } else {
     const p = eligible.find(row => row.ref === value);
     if (!p) return;
+    const payment=state.paymentEntries?.find(e=>e.refs?.includes(p.ref) || e.ref===p.ref);
+    const posted=state.events?.find(e=>e.ref===p.ref)?.date;
+    const first=[posted,state.start].filter(Boolean).sort().at(-1);
+    const day=date<first?first:date;
+    fields[0]={...fields[0],value:day,min:first};
+    const number=/^\d{1,20}$/.test(payment?.referenceNo)?payment.referenceNo:'';
+    const due=payment?.referenceDate>day?payment.referenceDate:day;
     fields.push({ ...tf('paymentRef', tr('مرجع سند الصرف'), p.ref), readOnly: true },
-      sf('templateRef', tr('اسم القالب'), templates.map(t => [t.ref, t.name]), templates.length === 1 ? templates[0].ref : ''),
-      { ...tf('chequeNo', tr('رقم الشيك')), inputMode: 'numeric', maxLength: 20 }, df('chequeDate', tr('تاريخ الشيك'), date),
+      sf('templateRef', tr('اسم القالب'), printTemplates(state).map(t => [t.ref, t.name+' · '+t.ref]), templates.length === 1 ? templates[0].ref : ''),
+      { ...tf('chequeNo', tr('رقم الشيك'),number), inputMode: 'numeric', maxLength: 20 }, {...df('chequeDate', tr('تاريخ الشيك'), due),min:day,max:'2099-12-31'},
       { ...tf('payee', tr('المستفيد من الشيك'), p.party), full: true, maxLength: 60 });
     extra = ctx.list([[tr('الحساب'), E(accountName(state,p))], [tr('الطرف'), E(p.party)],
       ...(p.fxAccount ? [[tr('المبلغ قبل الاستقطاع'), printedAmount(ctx,p,p.paymentAmount)],
         [tr('الاستقطاع'), printedAmount(ctx,p,p.paymentTax)],
-        [tr('سعر الصرف'), E(p.paymentFxRate)], [tr('المقابل بالريال'), M(p.value)]] : []),
+        [tr('سعر الصرف'), E(p.paymentFxRate)], [tr('المقابل بالعملة الأساسية'), M(p.value)]] : []),
       [tr('صافي الشيك'), printedAmount(ctx,p)]]);
   }
   fields.push(ctx.noteField());
   dialog(types(tr)[type], state.name, formHTML(action, fields, extra, attrs));
+  if (type === 'cheque_issue') {
+    const f=globalThis.document?.getElementById(action)?.elements;
+    f?.date.addEventListener('change',()=>{
+      f.chequeDate.min=f.date.value;
+      if (f.chequeDate.value<f.date.value) f.chequeDate.value=f.date.value;
+    });
+  }
   if (type === 'bank_profile') {
     const form = globalThis.document?.getElementById(action);
     form?.addEventListener('input',({target}) => {
@@ -280,6 +229,12 @@ export function open(ctx, action, value) {
 }
 
 export function payload(form, raw) {
+  if (form.id==='acc-banking-publish' || (form.id==='acc-banking-template' && form.dataset?.cpEdit)) {
+    const {ref,date,...template}=raw;
+    const action=form.id==='acc-banking-publish'?'publish':'save';
+    return ['accounting/cheque-template',{action,ref,version:Number(form.dataset.version),
+      ...(action==='save' && {template})}];
+  }
   const event = { ...raw, type: actions[form.id] };
   if (event.type === 'cheque_clearance') return ['event', { event:allocationEvent(form, event) }];
   if (event.type === 'bank_profile') {

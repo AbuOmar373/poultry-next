@@ -2,6 +2,7 @@ import { farmRoute, workspaceURL, pagePath } from '../../public/farm-routes.js';
 import { adminReturnURL } from '../../public/admin-routes.js';
 import { accountingURL } from '../accounts/_components/index.js';
 import { isProfessional } from '../accounts/_components/professional-menu.js';
+import { pushPage } from './mobile-back.js';
 
 export function createRouting(ui) {
   const { model } = ui;
@@ -26,12 +27,14 @@ export function createRouting(ui) {
   }
   const isLoginPath = () => ['/login', '/login/'].includes(window.location.pathname);
   const masterDirty = () => Object.values(ui.masters.masterDesks).some((desk) => desk.dirty());
-  const canLeave = () => Object.values(ui.masters.masterDesks).every((desk) => desk.canLeave());
+  const canLeave = () => !masterDirty() ||
+    ui.fields.confirmAction(ui.i18n.tr('مغادرة النموذج وتجاهل التغييرات غير المحفوظة؟'));
   const address = () => location.pathname + location.search + location.hash;
   const requestedURL = () => isLoginPath() ? new URLSearchParams(location.search).get('next') : address();
   function writeURL(url, push = false) {
-    if (ui.signal.aborted) return;
-    if (address() !== url) history[push ? 'pushState' : 'replaceState'](null, '', url);
+    if (ui.signal.aborted || address() === url) return;
+    if (push) pushPage(url);
+    else history.replaceState(null, '', url);
   }
   function loginURL(step) {
     const params = new URLSearchParams();
@@ -102,7 +105,7 @@ export function createRouting(ui) {
     }
   }
   async function navigate(destination, code) {
-    if (model.loading || !ui.shell.navItems().some(([id]) => id === destination) || !canLeave()) return;
+    if (model.loading || !ui.shell.navItems().some(([id]) => id === destination) || !(await canLeave())) return;
     model.loading = true;
     try {
       if (destination === 'subscription' && owner()) model.state.subscription = await ui.subscriptions.current();

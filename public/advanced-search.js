@@ -1,4 +1,6 @@
 import { indexChoice, filterChoices, normalizeSearch } from './search-text.js';
+import { restoreChoiceFocus } from './choice-sheet.js';
+import { showDialog } from './dialog-focus.js';
 
 // The same picker serves the farm and the administration console.
 const messages = {
@@ -102,6 +104,7 @@ export function openAdvancedSearch({ root, control, title, query, schemaFor, rea
   if (signal?.aborted || !schema || !control.isConnected || control.matches(':disabled') || control.readOnly) return;
   const source = control.list || control;
   const parent = control.closest('dialog');
+  const mobile = window.matchMedia('(max-width: 720px)');
   const modal = document.createElement('dialog');
   modal.id = 'choice-advanced';
   modal.setAttribute('aria-labelledby', 'choice-advanced-title');
@@ -117,7 +120,7 @@ export function openAdvancedSearch({ root, control, title, query, schemaFor, rea
           <option value="prefix">${label('prefix')}</option>
           <option value="exact">${label('exact')}</option>
         </select>
-        <input type="search" id="choice-advanced-query" dir="auto" autofocus
+        <input type="search" id="choice-advanced-query" dir="auto"
           placeholder="${label('query')}" aria-label="${label('query')}">
         <button type="submit" data-advanced-search>${label('search')}</button>
       </div>
@@ -226,7 +229,7 @@ export function openAdvancedSearch({ root, control, title, query, schemaFor, rea
     mode.value = 'contains';
     for (const field of filters.values()) field.value = '';
     search();
-    input.focus();
+    if (!mobile.matches) input.focus();
   };
   modal.onkeydown = (event) => {
     if (event.isComposing) return;
@@ -259,7 +262,8 @@ export function openAdvancedSearch({ root, control, title, query, schemaFor, rea
     observer.disconnect();
     modal.close();
     modal.remove();
-    if (!signal?.aborted && control.isConnected && (!parent || parent.open)) control.focus({ preventScroll: true });
+    if (!signal?.aborted && control.isConnected && (!parent || parent.open))
+      restoreChoiceFocus(control, mobile.matches);
   }
   get('[data-advanced-close]').onclick = finish;
   modal.oncancel = (event) => { event.preventDefault(); finish(); };
@@ -271,6 +275,7 @@ export function openAdvancedSearch({ root, control, title, query, schemaFor, rea
     childList: true, subtree: true, attributeFilter: ['disabled', 'readonly', 'hidden', 'open', 'value', 'label', 'list'],
   });
   search();
-  modal.showModal();
-  input.select();
+  input.autofocus = !mobile.matches;
+  showDialog(modal);
+  if (!mobile.matches) input.select();
 }

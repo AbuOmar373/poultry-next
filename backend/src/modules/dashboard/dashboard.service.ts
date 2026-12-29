@@ -33,6 +33,7 @@ export class DashboardService {
       result.bankFeed = await store.bank.status(mode, month, totals.fx.accounts, totals.baseCurrency,
         bankFrom==='all'?data.start:bankFrom || undefined);
       result.bankDirectory = await store.bankDirectory.list(mode,data,result);
+      result.chequeTemplates = await store.chequeTemplates.list(mode, totals.banking.templates);
       result.exchangeRates = await store.rates.status(mode);
       result.taxDocuments = await store.tax.status(mode, month, totals.baseCurrency);
     }

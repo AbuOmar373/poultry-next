@@ -1,4 +1,5 @@
 import { calculatorUnits, calculatorTargets, calculateConversion } from './unit-calculator-math.js';
+import { focusDialogField } from '../../../public/dialog-focus.js';
 import { formulaText } from '../../../public/conversion-formulas.js';
 import { normalizeNumber } from '../../../public/conversion-factors.js';
 import { findUnit } from '../../units/_components/units.js';
@@ -173,7 +174,6 @@ export function createUnitCalculator({ tr, E, I, field, dialog, farm, preset, ca
       clearTo: to.options.length > 0 && !to.value,
     });
     setup(selected);
-    quantity.focus({ preventScroll: true });
-    quantity.select();
+    focusDialogField(quantity, { preventScroll: true, select: true });
   };
 }

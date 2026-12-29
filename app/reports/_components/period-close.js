@@ -110,7 +110,8 @@ export function createMonthly(ui) {
       toast(tr('أكّد مراجعة الجرد والمستندات أولًا'), true);
       return;
     }
-    if (!window.confirm(tr('اعتماد جميع الفترات حتى {month}؟', { month: monthName(model.month) }))) return;
+    const question = tr('اعتماد جميع الفترات حتى {month}؟', { month: monthName(model.month) });
+    if (!(await ui.fields.confirmAction(question))) return;
     model.loading = b.disabled = true;
     const text = b.innerHTML;
     b.textContent = tr('جارٍ حفظ الإقفال وإعداد التقرير…');

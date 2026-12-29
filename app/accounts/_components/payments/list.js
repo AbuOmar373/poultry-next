@@ -57,7 +57,7 @@ function tools({btn,tr,E,link,payments:s,eventBtn}) {
       link('payment-reconciliation',tr('الدفعات المقدمة والمطابقة'),{},'btn small'),
       link('unreconcile-payment',tr('فك ارتباط السندات'),{},'btn small'),
       link('bank-reconciliation',tr('التسوية البنكية'),{},'btn small'),
-      link('cheque-register',tr('سجل الشيكات الصادرة'),{},'btn small'),
+      link('cheque-register',tr('سجل الشيكات'),{},'btn small'),
       link('payment-modes',tr('طرق الدفع'),{},'btn small')]);
 }
 

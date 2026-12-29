@@ -54,6 +54,12 @@ test('معاينة يناير وإقفاله وتنزيل PDF ومراجعة إ�
       const document = viewer.contentFrame().locator('html[dir=rtl]');
       await document.getByText('الملخص التنفيذي', { exact: true }).waitFor();
       assert.equal(await viewer.getAttribute('sandbox'), '');
+      const weights = await document.evaluate(async el => {
+        const fonts = await el.ownerDocument.fonts.ready;
+        return [...fonts].filter(face => face.status === 'loaded' && face.family.includes('IBM Plex Sans Arabic'))
+          .map(face => face.weight).sort();
+      });
+      assert.deepEqual(weights, ['400', '700']);
       assert(await document.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
       const body = await document.innerText();
       assert.match(body, status);

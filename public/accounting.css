@@ -7,8 +7,7 @@
 }
 .professional-nav { gap: 3px; padding-bottom: 12px; }
 .professional-nav a,
-.acc-nav-group summary,
-.acc-nav-toggle > summary {
+.acc-nav-group summary {
   display: flex;
   align-items: center;
   gap: 11px;
@@ -20,21 +19,18 @@
   overflow-wrap: anywhere;
   cursor: pointer;
 }
-.professional-nav .icon, .acc-nav-toggle > summary .icon { flex: none; }
-.acc-nav-group summary, .acc-nav-toggle > summary { list-style: none; }
-.acc-nav-group summary::-webkit-details-marker,
-.acc-nav-toggle > summary::-webkit-details-marker { display: none; }
+.professional-nav .icon { flex: none; }
+.acc-nav-group summary { list-style: none; }
+.acc-nav-group summary::-webkit-details-marker { display: none; }
 .acc-nav-group summary:hover, .acc-nav-group[open] summary { background: #285345; color: white; }
-.acc-nav-group summary .icon:last-child, .acc-nav-toggle > summary .icon:last-child {
+.acc-nav-group summary .icon:last-child {
   margin-inline-start: auto;
   width: 15px;
   height: 15px;
 }
 .acc-nav-group:dir(rtl) summary .icon:last-child,
-.acc-nav-toggle:dir(rtl) > summary .icon:last-child,
 .acc-nav-back:dir(rtl) .icon { transform: scaleX(-1); }
-.acc-nav-group[open] summary .icon:last-child,
-.acc-nav-toggle[open] > summary .icon:last-child { transform: rotate(90deg); }
+.acc-nav-group[open] summary .icon:last-child { transform: rotate(90deg); }
 .acc-nav-group > div {
   border-inline-start: 1px solid #49705e;
   padding-inline-start: 7px;
@@ -48,36 +44,9 @@
   border: 1px solid #b4cdb53d;
   background: #ffffff08;
 }
-.professional-nav :is(a, summary):focus-visible, .acc-nav-toggle > summary:focus-visible {
+.professional-nav :is(a, summary):focus-visible {
   outline: 2px solid #e7c98f;
   outline-offset: -2px;
-}
-@media (max-width: 720px) {
-  .professional-mobile {
-    position: relative;
-    align-items: flex-start;
-    overflow: visible;
-    white-space: normal;
-  }
-  .mobile-nav.professional-mobile .jump-search {
-    position: absolute;
-    inset-inline-start: 10px;
-    width: 39px;
-    min-height: 40px;
-    justify-content: center;
-  }
-  .acc-nav-toggle { flex: 1; min-width: 0; }
-  .acc-nav-toggle > summary { background: #285345; margin-inline-start: 44px; }
-  .acc-nav-toggle > summary span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .acc-nav-toggle > summary strong { color: #f0d7a4; }
-  .professional-mobile .professional-nav {
-    margin-top: 8px;
-    max-height: max(45dvh, 100dvh - 166px);
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    padding-bottom: 2px;
-  }
-  .professional-mobile .professional-nav :is(a, summary) { min-height: 44px; font-size: 14px; }
 }
 .accounting .acc-link {
   color: var(--green);

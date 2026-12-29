@@ -102,7 +102,7 @@ export function bankingMenu(tr) {
   return [tr('الخدمات المصرفية والشيكات'), 'wallet', {
     'bank-profiles': tr('بيانات الحسابات المصرفية'),
     'cheque-templates': tr('قوالب طباعة الشيكات'),
-    'cheque-register': tr('سجل الشيكات الصادرة'),
+    'cheque-register': tr('سجل الشيكات'),
     'bank-clearance-summary': tr('ملخص المطابقة البنكية'),
   }];
 }

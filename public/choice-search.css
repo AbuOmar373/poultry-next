@@ -84,7 +84,7 @@
 }
 .choice-advanced kbd {
   margin-inline-start: auto;
-  font: 12px system-ui, sans-serif;
+  font: 12px var(--app-font);
   color: var(--muted);
 }
 .choice-popup:has(.choice-advanced) { overflow-y: auto; }
@@ -93,7 +93,7 @@
 @media (pointer: coarse) {
   .choice-advanced kbd { display: none; }
 }
-.choice-plus { font: 21px/1 system-ui; }
+.choice-plus { font: 21px/1 var(--app-font); }
 .choice-create bdi { font-weight: 400; text-overflow: ellipsis; overflow: hidden; }
 .choice-popup:not(.choice-jump) .choice-empty { padding: 14px 10px; }
 .choice-tools:focus-within { box-shadow: inset 0 -2px #4b8b64; }
@@ -201,7 +201,7 @@
   cursor: pointer;
 }
 :is(#app, #admin-app) .record-clear {
-  font: 20px/1 system-ui, sans-serif;
+  font: 20px/1 var(--app-font);
   color: var(--muted);
 }
 :is(#app, #admin-app) .record-link + .record-clear { inset-inline-end: calc(var(--record-size) + 2px); }
@@ -307,7 +307,7 @@
 :is(#app, #admin-app) :is(.field, .item-tools, .adm-filters) select:enabled:has(option:nth-child(5)):dir(rtl):not(.record-field:has(.record-link, .record-clear) > select) {
   background-position: left 20px center;
 }
-.sidebar .jump-search, .mobile-nav .jump-search {
+.sidebar .jump-search, .mobile-drawer .jump-search {
   display: flex;
   align-items: center;
   gap: 9px;
@@ -320,10 +320,10 @@
   flex: none;
 }
 .sidebar .jump-search { margin-top: 14px; width: 100%; }
-.jump-search kbd { margin-inline-start: auto; font: 11px system-ui; color: #d8e6dc; }
-.sidebar .jump-search:hover, .mobile-nav .jump-search:hover { background: #356651; }
-.mobile-nav .jump-search { position: sticky; inset-inline-start: 0; z-index: 1; background: #245640; padding: 6px 10px; }
-.mobile-nav .jump-search :is(span, kbd) { display: none; }
+.jump-search kbd { margin-inline-start: auto; font: 11px var(--app-font); color: #d8e6dc; }
+.sidebar .jump-search:hover, .mobile-drawer .jump-search:hover { background: #356651; }
+.mobile-drawer .jump-search { width: 100%; min-height: 44px; font-size: 14px; }
+.mobile-drawer .jump-search kbd { display: none; }
 @media (max-width: 540px) {
   .choice-jump::backdrop { background: #0a2d2145; }
   #choice-search.choice-editor { font-size: 16px; }
@@ -369,7 +369,7 @@
 }
 #choice-advanced button:hover { background: var(--light); }
 #choice-advanced button:focus-visible { outline-offset: -2px; }
-#choice-advanced [data-advanced-close] { font: 22px/1 system-ui; color: var(--muted); }
+#choice-advanced [data-advanced-close] { font: 22px/1 var(--app-font); color: var(--muted); }
 #choice-advanced form { padding: 17px 20px 7px; border-bottom: 1px solid var(--line); flex: none; }
 #choice-advanced .advanced-query {
   display: grid;

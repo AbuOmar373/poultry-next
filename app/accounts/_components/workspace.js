@@ -248,7 +248,8 @@ export function accountingPage(context, path, exporting = false) {
     btn(tr('طباعة'), 'acc-print', '', 'small');
   const statement=['balance-sheet','profit-and-loss','cash-flow'].includes(view);
   const bank=view==='bank-feed' || reconciliation;
-  const currency=directory?(directory.accounts.find(a=>a.ref===params.get('baRef'))?.currency || baseCurrency(state)):
+  const currency=view==='cheque-register' || view==='cheque-templates'?baseCurrency(state):
+    directory?(directory.accounts.find(a=>a.ref===params.get('baRef'))?.currency || baseCurrency(state)):
     bank?((state.fx?.accounts || []).find(a=>a.ref===params.get('fxAccount'))?.currency || baseCurrency(state)):
     partyStatement?(params.get('csMode')===statementItems(view==='suppliers') && params.get('csFlags')?.split(',').includes('currency')?
     tr('عملة الطرف'):params.get('csMode')==='ledger' && params.get('glCurrency') || baseCurrency(state)):

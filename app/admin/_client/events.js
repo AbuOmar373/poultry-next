@@ -1,5 +1,7 @@
 import { planLimits } from '../plans/_components/plans.js';
+import { focusDialogField } from '../../../public/dialog-focus.js';
 import { historyFields } from '../renewal-history/_components/renewal-history.js';
+import { installMobileBack } from '../../_client/mobile-back.js';
 
 export function bindAdminEvents(root, model, ui, signal, handlers) {
   const { t, byId } = ui;
@@ -121,7 +123,7 @@ export function bindAdminEvents(root, model, ui, signal, handlers) {
           form.querySelector('button[type=submit]').textContent = t('saveRenewal');
           planChoices(form, true);
           dateFields(form, 'renew');
-          (form.elements.plan.value ? form.elements.end : form.elements.plan).focus();
+          focusDialogField(form.elements.plan.value ? form.elements.end : form.elements.plan);
           return;
         }
         case 'decline':
@@ -129,7 +131,7 @@ export function bindAdminEvents(root, model, ui, signal, handlers) {
           const confirm = byId(action + '-form');
           byId('subscription-form').hidden = true;
           confirm.hidden = false;
-          (confirm.elements.namedItem('reason') ?? confirm.querySelector('[data-action=close]')).focus();
+          focusDialogField(confirm.elements.namedItem('reason') ?? confirm.querySelector('[data-action=close]'));
           return;
         }
         case 'close':
@@ -198,7 +200,9 @@ export function bindAdminEvents(root, model, ui, signal, handlers) {
     }
     if (field.form && ['plan', 'start', 'end'].includes(field.name)) dateFields(field.form, field.name);
   });
+  const { handlePopState } = installMobileBack(root, signal);
   listen(window, 'popstate', () => {
+    if (handlePopState()) return;
     const alreadyClosed = model.closingTo === address();
     model.closingTo = undefined;
     if (alreadyClosed || !model.admin || model.redirecting) return;

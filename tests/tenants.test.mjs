@@ -96,7 +96,7 @@ test('عزل المزارع في قاعدة بيانات مشتركة', { timeou
     });
   }
 
-  await t.test('تبدأ المزرعة في الوضعين بستة أصناف و14 بند تكلفة بلا عمليات أو أرصدة', async () => {
+  await t.test('تبدأ المزرعة في الوضعين بالبنك والصندوق وستة أصناف و14 بند تكلفة بلا عمليات أو أرصدة', async () => {
     const starterItems = [
       ['F01', 'علف بادئ', 'feed', 'كجم'],
       ['F02', 'علف نامي', 'feed', 'كجم'],
@@ -128,7 +128,12 @@ test('عزل المزارع في قاعدة بيانات مشتركة', { timeou
           initial.locations.map((x) => x.code),
           ['MAIN'],
         );
-        assert.ok(Object.keys(initial.accounts).length > 0);
+        assert.deepEqual(initial.chartOfAccounts.filter(row => row.cash).map(
+          ({ code, number, name, accountType }) => [code, number, name, accountType],
+        ), [['111', '111', 'البنك', 'Bank'], ['1001', '1001', 'الصندوق', 'Cash']]);
+        assert.equal(initial.accountingSettings.cashAccount, '111');
+        assert.equal(initial.balances['111'], 0);
+        assert.equal(initial.balances['1001'], 0);
         assert.equal(initial.trialTotal, 0);
         assert.equal(initial.closedThrough, '');
         assert.ok(Object.values(initial.balances).every((value) => value === 0));

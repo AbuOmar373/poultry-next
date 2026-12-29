@@ -17,6 +17,7 @@ import type {
   BankTransactionDto,
   BankOffsetDto,
   BankDirectoryDto,
+  ChequeFormatDto,
   BankRulesDto,
   BankStatementDto,
   BankEntryDto,
@@ -116,6 +117,10 @@ export interface FinanceStore {
   monthly: MonthlyArchive;
   rates: ExchangeRates;
   bank: BankFeed;
+  chequeTemplates: {
+    list(mode: Mode, templates: unknown[]): Promise<unknown[]>;
+    change(mode: Mode, body: ChequeFormatDto, actor: string): Promise<object | null>;
+  };
   bankDirectory: {
     list(mode: Mode, data: unknown, state: unknown): Promise<unknown>;
     details(mode: Mode, ref: string|null, version: string|null, password: boolean): Promise<unknown>;

@@ -1,3 +1,5 @@
+import { focusDialogField } from './dialog-focus.js';
+
 // All actions use the existing form control, including its validation,
 // selected option, language and keyboard focus.
 const selector = 'select:not([multiple]), input[list], .choice-entry input, #item-base-unit, input[readonly][name=category]';
@@ -118,6 +120,7 @@ function installPreviews(root, describe, signal) {
     });
     card.onpointerenter = () => clearTimeout(leaving);
     card.onpointerleave = leave;
+    card.addEventListener('dismiss', close, { once: true });
     (control.closest('dialog') || root).append(card);
     card.showPopover?.();
     positionPreview(card, control, pointerX);
@@ -191,7 +194,7 @@ export function installRecordLinks(root, resolve, preview) {
     if (control.isConnected) control.dispatchEvent(new Event('change', { bubbles: true }));
     // Changing a report filter can redraw the control itself.
     const field = control.isConnected ? control : document.getElementById(control.id);
-    field?.focus({ preventScroll: true });
+    if (field) focusDialogField(field, { preventScroll: true });
   }
 
   function update(control) {

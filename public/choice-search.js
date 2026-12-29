@@ -1,5 +1,7 @@
 import { indexChoice, filterChoices } from './search-text.js';
 import { advancedLabel, openAdvancedSearch } from './advanced-search.js';
+import { choiceSheet, openChecklist, restoreChoiceFocus, textAction } from './choice-sheet.js';
+import { showDialog } from './dialog-focus.js';
 
 // The farm and admin console have separate dictionaries. This shared control
 // reads the active page language each time the user opens it.
@@ -34,6 +36,10 @@ function position(panel, anchor, editor) {
   const x = view?.offsetLeft || 0, y = view?.offsetTop || 0;
   const w = view?.width ?? document.documentElement.clientWidth, h = view?.height ?? innerHeight;
   if (!anchor) {
+    if (window.matchMedia('(max-width: 720px)').matches) {
+      for (const key of ['width', 'max-height', 'left', 'top']) panel.style.removeProperty(key);
+      return;
+    }
     const width = Math.min(w - 20, 540), height = Math.min(488, h - 24);
     Object.assign(panel.style, { width: width + 'px', maxHeight: height + 'px',
       left: x + (w - width) / 2 + 'px', top: y + Math.min(96, (h - height) / 2) + 'px' });
@@ -60,6 +66,11 @@ function position(panel, anchor, editor) {
   });
 }
 
+function notifySelection(control) {
+  control.dispatchEvent(new Event('input', { bubbles: true }));
+  if (control.isConnected) control.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
 // Both pickers commit the original option, preserving duplicate labels,
 // dependent fields and native validation. Recheck live constraints on click.
 function selectOption(control, source, option) {
@@ -73,19 +84,20 @@ function selectOption(control, source, option) {
     if (option.selected) return;
     control.selectedIndex = option.index;
   }
-  control.dispatchEvent(new Event('input', { bubbles: true }));
-  if (control.isConnected) control.dispatchEvent(new Event('change', { bubbles: true }));
+  notifySelection(control);
 }
 
 export function installChoiceSearch(root, { details, jumpRows, navigate, icon, creation, recordSearch } = {}) {
   const lifetime = new AbortController();
   const { signal } = lifetime;
+  const mobile = window.matchMedia('(max-width: 720px)');
   let active;
   const supported = (el) => el instanceof HTMLSelectElement && !el.multiple && el.size <= 1 && !el.matches(':disabled');
   const editable = (el) => el instanceof HTMLInputElement && el.list && !el.readOnly && !el.matches(':disabled');
 
   function fieldName(control) {
-    return control?.getAttribute('aria-label') || control?.labels?.[0]?.firstChild?.textContent?.trim();
+    const label = control?.labels?.[0];
+    return control?.getAttribute('aria-label') || label?.firstChild?.textContent?.trim() || control?.placeholder;
   }
 
   function openRecords(control, query) {
@@ -102,28 +114,40 @@ export function installChoiceSearch(root, { details, jumpRows, navigate, icon, c
     active?.close();
     const jump = !control;
     const list = control?.list;
+    const sheet = !jump && mobile.matches;
+    const mobileJump = jump && mobile.matches;
+    const inlineList = list && !sheet;
     const create = control && creation?.(control);
     const canSearch = control && recordSearch?.(control);
     const readRows = () => (jump ? jumpRows() : optionsFor(control, details, list)).map(indexChoice);
     let rows = readRows();
     const [search, quick, empty, dismiss] = labels[document.documentElement.lang] || labels.ar;
-    const panel = element('div', 'choice-popup' + (jump ? ' choice-jump' : ''));
-    panel.id = 'choice-popup';
-    panel.setAttribute('popover', 'manual');
-    if (jump) panel.innerHTML = `<div class="choice-tools">
+    const name = fieldName(control);
+    const panel = sheet ? choiceSheet(name, () => close(true, true)) :
+      element('div', 'choice-popup' + (jump ? ' choice-jump' : ''));
+    if (!sheet) {
+      panel.id = 'choice-popup';
+      panel.setAttribute('popover', 'manual');
+      if (mobileJump) {
+        panel.tabIndex = -1;
+        panel.setAttribute('role', 'dialog');
+        panel.setAttribute('aria-label', quick);
+      }
+    }
+    if (jump || sheet) panel.insertAdjacentHTML('beforeend', `<div class="choice-tools">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
       <span class="choice-count" role="status"></span>
-      <button type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg></button>
-    </div>`;
+      ${jump ? '<button type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg></button>' : ''}
+    </div>`);
     const results = element('div', 'choice-results');
     results.id = 'choice-results';
     results.setAttribute('role', 'listbox');
     panel.append(results);
-    const name = fieldName(control);
-    const input = list ? control : element('input', jump ? '' : 'choice-editor');
+    const input = inlineList ? control : element('input', jump || sheet ? '' : 'choice-editor');
     const original = control?.value;
+    if (sheet && list && !typed && original && !rows.some(row => row.selected)) typed = original;
     const count = panel.querySelector('.choice-count');
-    if (list) {
+    if (inlineList) {
       // Suppress the second, browser-native suggestion menu during editing.
       input.removeAttribute('list');
     } else {
@@ -132,10 +156,14 @@ export function installChoiceSearch(root, { details, jumpRows, navigate, icon, c
       input.dir = 'auto';
       input.autocomplete = 'off';
       input.spellcheck = false;
-      input.placeholder = jump ? quick : control.selectedOptions[0]?.label || search;
+      input.placeholder = jump ? quick : sheet ? search : control.selectedOptions[0]?.label || search;
       input.setAttribute('aria-label', name ? search + ' · ' + name : input.placeholder);
       input.value = typed;
-      if (jump) {
+      if (sheet) {
+        input.enterKeyHint = 'search';
+        if (list && control.maxLength >= 0) input.maxLength = control.maxLength;
+        count.before(input);
+      } else if (jump) {
         count.before(input);
         const closeButton = panel.querySelector('button');
         closeButton.setAttribute('aria-label', dismiss);
@@ -152,13 +180,21 @@ export function installChoiceSearch(root, { details, jumpRows, navigate, icon, c
     input.setAttribute('aria-controls', results.id);
     results.setAttribute('aria-label', name || (jump ? quick : search));
     const dialog = anchor.closest('dialog');
-    (dialog || root).append(panel);
-    panel.showPopover?.();
+    if (sheet) {
+      // A separate top-layer dialog traps focus without adding a search
+      // field to the underlying form or triggering its cancel listeners.
+      document.body.append(panel);
+      showDialog(panel);
+    } else {
+      (dialog || root).append(panel);
+      panel.showPopover?.();
+    }
     const events = new AbortController();
     const { signal } = events;
     const place = () => position(panel, control, input);
     const observer = new MutationObserver((changes) => {
-      if (!anchor.isConnected || !panel.isConnected || control?.matches(':disabled')) return close();
+      if (!anchor.isConnected || !panel.isConnected || control?.matches(':disabled') || control?.readOnly ||
+          (sheet && control.list !== list)) return close();
       // Live updates can replace the options of an open admin filter.
       if (control && changes.some(({ target }) => (list || control).contains(target))) {
         rows = readRows();
@@ -166,15 +202,16 @@ export function installChoiceSearch(root, { details, jumpRows, navigate, icon, c
       }
     });
     observer.observe(root, { childList: true, subtree: true });
-    if (control) observer.observe(control, { childList: true, subtree: true, attributeFilter: ['disabled'] });
+    if (control) observer.observe(control, { childList: true, subtree: true, attributeFilter: ['disabled', 'readonly', 'list'] });
     function close(focus = false, restore = false) {
       if (signal.aborted) return;
       events.abort();
       observer.disconnect();
+      if (sheet) panel.close();
       panel.remove();
-      control?.removeAttribute('data-choice-query');
+      if (!sheet) control?.removeAttribute('data-choice-query');
       active = undefined;
-      if (list) {
+      if (inlineList) {
         input.setAttribute('list', list.id);
         for (const attr of ['role','aria-expanded','aria-autocomplete','aria-controls','aria-activedescendant'])
           input.removeAttribute(attr);
@@ -183,20 +220,37 @@ export function installChoiceSearch(root, { details, jumpRows, navigate, icon, c
         if (restore) input.value = original;
         else if (input.isConnected && input.value !== original)
           input.dispatchEvent(new Event('input', { bubbles: true }));
-      } else if (!jump) {
+      } else if (!jump && !sheet) {
         input.remove();
         control.removeAttribute('aria-hidden');
       }
-      if (focus && anchor.isConnected) anchor.focus({ preventScroll: true });
+      if (focus && anchor.isConnected) restoreChoiceFocus(anchor, sheet);
     }
     active = { anchor, close };
+    if (!sheet) panel.addEventListener('dismiss', () => close(true, true), { signal });
     let current, visible;
     let query = typed;
+    // A datalist is a suggestion, not a constraint. Search without changing
+    // the form value until a row or the explicit free-text action is chosen.
+    const custom = sheet && list && element('button', 'choice-custom');
+    if (custom) {
+      custom.type = 'button';
+      custom.id = 'choice-custom';
+      custom.dataset.choiceCustom = '';
+      custom.onclick = () => {
+        if (custom.hidden || control.list !== list || !control.isConnected ||
+            control.readOnly || control.matches(':disabled')) return;
+        close(true);
+        control.value = query;
+        notifySelection(control);
+      };
+      panel.append(custom);
+    }
     const add = create && element('button', 'choice-create');
     if (add) {
       add.type = 'button';
       add.dataset.choiceCreate = '';
-      add.tabIndex = -1;
+      if (!sheet) add.tabIndex = -1;
       add.id = 'choice-create';
       add.addEventListener('mousedown', (e) => e.preventDefault());
       add.onclick = () => {
@@ -210,7 +264,7 @@ export function installChoiceSearch(root, { details, jumpRows, navigate, icon, c
       advanced.type = 'button';
       advanced.id = 'choice-advanced-button';
       advanced.dataset.choiceAdvanced = '';
-      advanced.tabIndex = -1;
+      if (!sheet) advanced.tabIndex = -1;
       advanced.setAttribute('aria-haspopup', 'dialog');
       advanced.setAttribute('aria-keyshortcuts', 'Alt+Enter');
       advanced.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>';
@@ -225,6 +279,11 @@ export function installChoiceSearch(root, { details, jumpRows, navigate, icon, c
       };
       panel.append(advanced);
     }
+    if (sheet && add && advanced) {
+      const actions = element('div', 'choice-actions');
+      actions.append(add, advanced);
+      panel.append(actions);
+    }
     function move(next) {
       if (!next) return;
       current?.classList.remove('is-active');
@@ -234,7 +293,7 @@ export function installChoiceSearch(root, { details, jumpRows, navigate, icon, c
       current.scrollIntoView({ block: 'nearest' });
     }
     function choose(node) {
-      if (node && (node === add || node === advanced)) return node.click();
+      if (node && (node === add || node === advanced || node === custom)) return node.click();
       if (!node || node.row.disabled) return;
       const row = node.row;
       close(true, !!list);
@@ -242,7 +301,7 @@ export function installChoiceSearch(root, { details, jumpRows, navigate, icon, c
       selectOption(control, list || control, row.option);
     }
     function render() {
-      control?.toggleAttribute('data-choice-query', !!query);
+      if (!sheet) control?.toggleAttribute('data-choice-query', !!query);
       const matches = filterChoices(rows, query, { jump });
       if (count) count.textContent = String(matches.length);
       const list = document.createDocumentFragment();
@@ -277,10 +336,16 @@ export function installChoiceSearch(root, { details, jumpRows, navigate, icon, c
         list.append(node);
       }
       if (!matches.length) list.append(element('div', 'choice-empty', empty));
+      if (custom) {
+        custom.hidden = query === original || rows.some(row => row.option.value === query);
+        custom.classList.remove('is-active');
+        custom.textContent = textAction(query);
+        if (!custom.hidden) visible.push(custom);
+      }
       if (add) {
         add.classList.remove('is-active');
         add.replaceChildren(element('span', 'choice-plus', '+'), document.createTextNode(create.label));
-        if (query.trim()) add.append(element('bdi', '', '«' + query.trim() + '»'));
+        if (query.trim() && !sheet) add.append(element('bdi', '', '«' + query.trim() + '»'));
         visible.push(add);
       }
       if (advanced) {
@@ -291,9 +356,9 @@ export function installChoiceSearch(root, { details, jumpRows, navigate, icon, c
       results.scrollTop = 0;
       move((!query && visible.find((node) => node.row?.selected)) || visible[0]);
     }
-    input.addEventListener('keydown', (e) => {
+    (mobileJump ? panel : input).addEventListener('keydown', (e) => {
       if (e.isComposing) return;
-      if (e.key === 'Tab') return close(true);
+      if (e.key === 'Tab' && !sheet && e.target === input) return close(true);
       if (!['Escape', 'Enter', 'ArrowDown', 'ArrowUp', 'PageUp', 'PageDown'].includes(e.key)) return;
       e.preventDefault();
       e.stopPropagation();
@@ -307,7 +372,7 @@ export function installChoiceSearch(root, { details, jumpRows, navigate, icon, c
       query = input.value;
       render();
     }, { signal });
-    if (control && !list) {
+    if (control && !inlineList) {
       input.addEventListener('change', (e) => e.stopPropagation(), { signal });
       control.addEventListener('input', () => close(), { signal });
     }
@@ -316,26 +381,44 @@ export function installChoiceSearch(root, { details, jumpRows, navigate, icon, c
     const outside = (e) => {
       if (input !== e.target && !panel.contains(e.target) && !anchor.contains(e.target)) close();
     };
-    document.addEventListener('pointerdown', outside, { capture: true, signal });
-    document.addEventListener('focusin', outside, { signal });
+    if (!sheet) {
+      document.addEventListener('pointerdown', outside, { capture: true, signal });
+      document.addEventListener('focusin', outside, { signal });
+      window.addEventListener('resize', place, { signal });
+      window.visualViewport?.addEventListener('resize', place, { signal });
+      window.visualViewport?.addEventListener('scroll', place, { signal });
+      document.addEventListener('scroll', (e) => { if (!panel.contains(e.target)) place(); }, { capture: true, signal });
+      place();
+    }
+    if (!jump) mobile.addEventListener('change', () => close(true, true), { signal });
     dialog?.addEventListener('close', () => close(), { signal });
-    window.addEventListener('resize', place, { signal });
-    window.visualViewport?.addEventListener('resize', place, { signal });
-    window.visualViewport?.addEventListener('scroll', place, { signal });
-    document.addEventListener('scroll', (e) => { if (!panel.contains(e.target)) place(); }, { capture: true, signal });
-    place();
     render();
-    input.focus({ preventScroll: true });
-    if (list && !typed) input.select();
+    // Keep the search box in place when filtering a long list down to a
+    // single result. The sheet's viewport limit still follows the keyboard.
+    if (sheet && !typed) panel.style.setProperty('--choice-height', panel.offsetHeight + 'px');
+    if (mobileJump) {
+      panel.focus({ preventScroll: true });
+    } else if (!sheet) {
+      input.focus({ preventScroll: true });
+      if (inlineList && !typed) input.select();
+    }
   }
 
-  root.addEventListener('mousedown', (e) => {
-    if (e.button !== 0 || !supported(e.target)) return;
+  // The advanced search dialog is mounted outside the app root.
+  const owns = el => root.contains(el) || (mobile.matches && el.closest?.('#choice-advanced'));
+  document.addEventListener('mousedown', (e) => {
+    if (e.button !== 0 || !owns(e.target) || !(supported(e.target) || (mobile.matches && editable(e.target)))) return;
     e.preventDefault();
-    open(e.target, e.target);
+    if (!mobile.matches) open(e.target, e.target);
   }, { signal });
-  root.addEventListener('click', (e) => {
-    if (supported(e.target)) {
+  document.addEventListener('click', (e) => {
+    if (!owns(e.target)) return;
+    const multi = mobile.matches && e.target.closest('details.gl-multi > summary');
+    if (multi && !multi.parentElement.open) {
+      e.preventDefault();
+      return openChecklist(multi.parentElement, mobile, signal);
+    }
+    if (supported(e.target) || (mobile.matches && editable(e.target))) {
       e.preventDefault();
       return open(e.target, e.target);
     }
@@ -349,19 +432,20 @@ export function installChoiceSearch(root, { details, jumpRows, navigate, icon, c
   }, { signal });
   document.addEventListener('keydown', (e) => {
     if (e.defaultPrevented || e.isComposing || active) return;
-    if (jumpRows && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && !document.querySelector('dialog[open]')) {
-      const anchor = [...root.querySelectorAll('[data-jump]')].find((button) => button.offsetWidth);
+    if (jumpRows && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && !document.querySelector('dialog[open]:not(.mobile-drawer)')) {
+      const anchor = [...root.querySelectorAll('[data-jump]')].find((button) => button.offsetWidth) ??
+        root.querySelector('.mobile-menu-toggle');
       if (anchor) { e.preventDefault(); open(anchor); }
       return;
     }
-    if (!root.contains(e.target) || e.ctrlKey || e.metaKey) return;
+    if (!owns(e.target) || e.ctrlKey || e.metaKey) return;
     if (e.altKey && e.key === 'Enter' && (editable(e.target) || supported(e.target)) && recordSearch?.(e.target)) {
       e.preventDefault();
       return openRecords(e.target, '');
     }
     if (editable(e.target) && (e.key.length === 1 || e.key === 'ArrowDown')) {
-      if (e.key === 'ArrowDown') e.preventDefault();
-      return open(e.target, e.target);
+      if (e.key === 'ArrowDown' || mobile.matches) e.preventDefault();
+      return open(e.target, e.target, mobile.matches && e.key.length === 1 ? e.key : '');
     }
     if (!supported(e.target)) return;
     const typed = e.key.length === 1 && e.key !== ' ' && !e.altKey ? e.key : '';

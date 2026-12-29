@@ -38,9 +38,15 @@ import './accounting-bank-clearance-browser.mjs';
 import './accounting-bank-transaction-browser.mjs';
 import './accounting-bank-reconciliation-reports-browser.mjs';
 import './accounting-bank-reconciliation-browser.mjs';
+import './accounting-cheque-register-browser.mjs';
+import './accounting-cheque-print-browser.mjs';
+import './accounting-cheque-templates-browser.mjs';
 import './monthly-report-browser.mjs';
 import './default-item-unit-browser.mjs';
 import './button-progress-browser.mjs';
+import './user-menu-browser.mjs';
+import './sidebar-browser.mjs';
+import './mobile-overlays-browser.mjs';
 import './expense-items-browser.mjs';
 import './invoice-items-browser.mjs';
 import './asset-items-browser.mjs';
@@ -156,6 +162,10 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
       return response;
     }
     const nav = (page, value) => page.locator('.sidebar [data-action=nav][data-value="' + value + '"]').click();
+    async function farmLogout(page) {
+      await page.locator('.userbox > summary').click();
+      await page.locator('.user-menu [data-action=logout]').click();
+    }
     const tenant = 'nest-browser';
     const password = 'Test-Only-Secret123';
     const email = 'owner@example.test';
@@ -323,7 +333,7 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
       await staff.keyboard.press('Escape');
       assert.equal(await staff.locator('#event-form [name=item]').inputValue(), '');
       await staff.locator('#dialog .dialog-head [data-action=close-dialog]').click();
-      await staff.locator('.top-actions [data-action=logout]').click();
+      await farmLogout(staff);
       await expectLogin(staff);
       await staff.close();
     }
@@ -338,13 +348,13 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     await expectLogin(setup);
     await setup.close();
 
-    for (const [username, name, tools] of [
-      [email, 'farm_session', '.top-actions'],
-      ['platform', 'bayyad_admin', '.adm-tools'],
+    for (const [username, name, control] of [
+      [email, 'farm_session', '.userbox > summary'],
+      ['platform', 'bayyad_admin', '.adm-tools [data-action=logout]'],
     ]) {
       const first = await open('/login');
       await submit(first, loginSelector, { username, password, rememberMe: true }, 'login');
-      await first.locator(tools + ' [data-action=logout]').waitFor();
+      await first.locator(control).waitFor();
       const cookie = await sessionCookie(first, name);
       assert(cookie?.httpOnly);
       assert(Math.abs(cookie.expires - Date.now() / 1000 - 30 * 86400) < 60);
@@ -357,7 +367,8 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
         await reopened.waitForURL(origin + '/admin');
         assert.equal(await reopened.locator('.adm-user').textContent(), username);
       }
-      await reopened.locator(tools + ' [data-action=logout]').click();
+      if (name === 'farm_session') await farmLogout(reopened);
+      else await reopened.locator(control).click();
       await expectLogin(reopened);
       assert(!(await sessionCookie(reopened, name)), name + ' should be removed on logout');
       await reopened.reload({ waitUntil: 'domcontentloaded' });
@@ -447,7 +458,7 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     ]);
     assert.match(download.suggestedFilename(), /\.xlsx$/);
     assert.equal(await download.failure(), null);
-    await owner.locator('.top-actions [data-action=logout]').click();
+    await farmLogout(owner);
     await expectLogin(owner);
     const stockReport = '/reports?tab=stock';
     await owner.goto(origin + stockReport, { waitUntil: 'domcontentloaded' });
@@ -532,7 +543,7 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     await breakdown.first().waitFor();
     assert.equal(await breakdown.count(), 2);
     for (const row of await breakdown.all()) assert.match(await row.innerText(), /50[%٪]/);
-    await owner.locator('dialog [data-action=close-dialog]').click();
+    await owner.locator('#dialog .dialog-head [data-action=close-dialog]').click();
     t.diagnostic('أضيفت حظيرة وسيارة من الشاشة نفسها وتوزّع إهلاك السيارة بين الحظيرتين بالتساوي.');
 
     const editVehicle = owner.locator('[data-action=edit-asset][data-value="' + assetCode + '"]');
@@ -570,7 +581,7 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     assert.equal(await assetEditor.locator('[name=distributionMethod]').inputValue(), 'custom');
     assert.equal(Number(await assetEditor.locator('[name=percent-H01]').inputValue()), 60);
     assert.equal(Number(await assetEditor.locator('[name=percent-H02]').inputValue()), 40);
-    await owner.locator('dialog [data-action=close-dialog]').first().click();
+    await owner.locator('#dialog .dialog-head [data-action=close-dialog]').click();
     const updated = await readVehicle();
     assert.equal(updated.accumulated, asset.accumulated);
     assert.equal(updated.allocations.reduce((sum, part) => sum + part.periodDepreciation, 0), first + second);
@@ -1466,9 +1477,9 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
       assert(await selector.isDisabled());
       assert(await owner.locator('[data-action=unit-inline][data-value=' + name + ']').isDisabled());
     }
-    owner.once('dialog', (dialog) => dialog.accept());
     t.diagnostic('حُسبت الحرارة والطول الموجي في الاتجاهين، وصُدّرت المعادلة، وظهر طول الإلّ البريطاني الصحيح.');
     await owner.locator('[data-action=conversion-list]').click();
+    await owner.locator('#action-confirm [data-confirm]').click();
     await owner.locator('[data-action=conversion-clear]').click();
     const quickConversion = owner.locator('#conversion-quick');
     await owner.locator('[data-action=conversion-add]').click();

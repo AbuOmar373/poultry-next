@@ -1,0 +1,16 @@
+.cp-scan { min-width:0; margin-block:12px; }
+.cp-scan[hidden], .cp-scan [hidden], .cp-scan .actions:not(:has(button:not([hidden]))) { display:none; }
+.cp-scan-options {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));
+  align-items:end;
+  gap:12px;
+  margin-block:10px;
+}
+.cp-scan .field input[type=range] { accent-color:var(--green); padding-inline:0; margin:0; }
+.cp-scan output { color:var(--green); font-variant-numeric:tabular-nums; }
+.cp-scan [data-cp-scan-status]:not(:empty) { margin-block-start:8px; color:var(--green); }
+.cp-paper canvas[aria-hidden] { pointer-events:none; }
+@media print {
+  .cp-scan, .cp-paper canvas[aria-hidden] { display:none!important; }
+}

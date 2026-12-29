@@ -1,4 +1,5 @@
 import { findUnit } from './units.js';
+import { focusDialogField } from './dialog-focus.js';
 import { priceForeignInvoice } from './invoice-currency.js';
 import { currencyPrecision } from './base-currency.js';
 import { formulaNeedsRounding, stockRule } from './conversion-formulas.js';
@@ -410,7 +411,7 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
       const pack = f.pack || f.eggPack;
       pack.value = Object.hasOwn(packCodes, el.value) ? el.value : '';
       pack.setCustomValidity('');
-      if (!pack.value) pack.focus();
+      if (!pack.value) focusDialogField(pack);
     }
     if (['pack', 'eggPack'].includes(el.name) && Object.hasOwn(packCodes, f.eggUnit.value)) {
       f.eggUnit.value = Object.hasOwn(packCodes, el.value) &&

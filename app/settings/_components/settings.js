@@ -204,14 +204,10 @@ export function createSettings(ui) {
   };
   async function toggleUser(v, b) {
     const [username, active] = v.split('|');
-    if (
-      !window.confirm(
-        active === 'yes'
-          ? tr('تفعيل حساب {name}؟', { name: username })
-          : tr('تعطيل حساب {name}؟', { name: username }),
-      )
-    )
-      return;
+    const message = active === 'yes'
+      ? tr('تفعيل حساب {name}؟', { name: username })
+      : tr('تعطيل حساب {name}؟', { name: username });
+    if (!(await ui.fields.confirmAction(message))) return;
     model.loading = true;
     try {
       await ui.preferences.setUserStatus(username, active === 'yes');

@@ -24,6 +24,21 @@ test('تعديل الشجرة يعزل المزارع ويحفظ روابط ال
   const post = (type,ref,values,status=201) => api('event',{event:{type,date,ref,...values}},status);
   cookie = await api('register',{tenant:'chart',farmName:'بيّاض',username:'owner',
     name:'مدير',email:'chart@example.test',password:'Temporary-owner-123'},201);
+  await t.test('يخصم السداد الافتراضي من البنك وحده ويخصم سداد الصندوق من حسابه المستقل', async () => {
+    await api('settings?mode=demo',{name:'التدريب',start:date});
+    const move = (type,ref,amount,fields={}) => api('event?mode=demo',{event:{type,ref,date,amount,...fields}},201);
+    const balances = async () => {
+      const { balances } = await api('state?mode=demo&month=2025-03');
+      return [balances['111'], balances['1001']];
+    };
+    await move('capital','BANK','100');
+    await move('capital','CASH','50',{cashAccount:'1001'});
+    await move('open_due','DUE','40',{direction:'ap',party:'المورد'});
+    await move('pay','PAY-BANK','15',{invoice:'DUE'});
+    assert.deepEqual(await balances(), [8500,5000]);
+    await move('pay','PAY-CASH','25',{invoice:'DUE',cashAccount:'1001'});
+    assert.deepEqual(await balances(), [8500,2500]);
+  });
   await api('settings',{name:'بيّاض',start:date});
   let parent = await create({name:'المصروفات التشغيلية',number:'590',group:'expense',isGroup:true});
   assert.equal(parent.code,'590');
@@ -80,10 +95,11 @@ test('تعديل الشجرة يعزل المزارع ويحفظ روابط ال
   const disabled = await edit(renamed,{disabled:true});
   await post('journal','J3',{lines,note:'تعطيل'},400);
   await edit(disabled,{disabled:false});
-  await edit({code:'111'},{remove:true},400);
-  await edit({code:'111'},{disabled:true},400);
-  await edit({code:'111'},{cash:false},400);
-  const builtin = await edit({code:'111'},{name:'صندوق المزرعة',number:'CASH-1',frozen:true});
+  const originalBank = (await state()).chartOfAccounts.find(a=>a.code==='111');
+  await edit(originalBank,{remove:true},400);
+  await edit(originalBank,{disabled:true},400);
+  await edit(originalBank,{cash:false},400);
+  const builtin = await edit(originalBank,{name:'صندوق المزرعة',number:'CASH-1',frozen:true});
   await post('capital','CAP2',{amount:'5'},400);
   const snapshot = await state();
   assert.equal(snapshot.accounts['111'][0],builtin.name);
@@ -91,7 +107,7 @@ test('تعديل الشجرة يعزل المزارع ويحفظ روابط ال
   assert.equal(snapshot.balances['111'],500);
   assert.equal(snapshot.chartOfAccounts.find(a => a.code === '111').builtIn,true);
   assert.notEqual((await api('state?mode=demo')).accounts['111'][0],builtin.name);
-  await edit(builtin,{frozen:false});
+  const unfrozen = await edit(builtin,{frozen:false});
   await post('capital','CAP2',{amount:'5'});
   const bank = await create({name:'بنك',group:'asset',accountType:'Bank'});
   assert.equal(bank.cash,true);
@@ -101,7 +117,7 @@ test('تعديل الشجرة يعزل المزارع ويحفظ روابط ال
     rows:[{reference:'UNMATCHED',date,amount:1200}]},201);
   await edit(bank,{remove:true},400);
   const assets = await create({name:'أصول تشغيلية',group:'asset',isGroup:true});
-  await edit({code:'111',version:2},{parent:assets.code});
+  await edit(unfrozen,{parent:assets.code});
   await edit(assets,{disabled:true},400);
   const tax = await create({name:'ضريبة',group:'liability',accountType:'Tax',taxRate:'15'});
   assert.equal(tax.taxRate,'15.00');

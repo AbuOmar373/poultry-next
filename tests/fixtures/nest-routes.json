@@ -36,6 +36,7 @@
   "POST accounting/bank-sync",
   "POST accounting/bank-transaction",
   "POST accounting/budget",
+  "POST accounting/cheque-template",
   "POST accounting/clearances",
   "POST accounting/import",
   "POST accounting/journal-entry",

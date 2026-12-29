@@ -1,4 +1,5 @@
 import {baseCurrency,currencyPrecision} from '../../../../public/base-currency.js';
+import {focusDialogField} from '../../../../public/dialog-focus.js';
 import {collectDimensions,collectRowDimensions} from '../../../../public/accounting-dimensions.js';
 import {journalIndices} from '../../_api/ledger.js';
 import {draftSubmit} from '../invoices/sales-editor.js';
@@ -327,7 +328,7 @@ export function journalEditor(context,action,row,value='') {
       lineControl(fill.side,index).value = fill.amount;
       redraw();
       const account = lineControl('account',index);
-      (account.value?lineControl(fill.side,index):account).focus();
+      focusDialogField(account.value?lineControl(fill.side,index):account);
     }
     const duplicate = event.target.closest('[data-je-duplicate]');
     if (duplicate) {

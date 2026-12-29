@@ -1,8 +1,8 @@
 import { createRegister } from './register.js';
-import { paymentPreferences, paymentColumns, paymentRegister } from '../_components/payments/register.js';
+import { paymentPreferences, paymentColumns, paymentRegister, paymentRows } from '../_components/payments/register.js';
 import { paymentResults } from '../_components/payments/list.js';
 import { paymentEditor } from '../_components/payments/editor.js';
-import { paymentDetails, paymentSettings, paymentPrint, paymentBatch } from '../_components/payments/details.js';
+import { paymentDetails, paymentSettings, paymentPrint, paymentBatch, paymentChequePreview } from '../_components/payments/details.js';
 
 export function createPayments(ui,context,openAccounting) {
   return createRegister(ui,context,openAccounting,{
@@ -16,6 +16,7 @@ export function createPayments(ui,context,openAccounting) {
       if (['new','receive','pay','transfer'].includes(name)) return paymentEditor(ctx,name);
       if (['draft','copy','amend'].includes(name)) return paymentEditor(ctx,name,rows[0]);
       if (name==='open') return paymentDetails(ctx,rows[0]);
+      if (name==='cheque') return paymentChequePreview(ctx,paymentRows(ctx).all.find(r=>r.ref===rows[0].ref));
       if (name==='print') return paymentPrint(ctx,rows);
       return paymentBatch(ctx,name,rows);
     },

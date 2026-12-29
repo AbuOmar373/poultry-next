@@ -1,3 +1,5 @@
+import { pushPage } from '../../_client/mobile-back.js';
+import { focusDialogField } from '../../../public/dialog-focus.js';
 import { saveUnitCategory, categoryByName } from '../_api/unit-categories.js';
 import { createUnitDirectory } from '../../units/_components/unit-directory.js';
 import { matchesSearch } from '../../../public/search-text.js';
@@ -19,12 +21,11 @@ export function addLinkedCategory(data, category) {
     select.add(new Option(category.name, category.code));
 }
 
-export function createCategoryDesk({ tr, E, I, btn, field, csv, dialog, draw, refresh, farm, showUnits, showItems }) {
+export function createCategoryDesk({ tr, E, I, btn, field, csv, dialog, canLeave, draw, refresh, farm, showUnits, showItems }) {
   const byId = (id) => document.getElementById(id);
   const editor = () => byId('category-form');
   const get = (code) => farm().unitCategories.find((row) => row.code === code);
   const dirty = () => !!editor()?.dataset.dirty;
-  const canLeave = () => !dirty() || window.confirm(tr('مغادرة النموذج وتجاهل التغييرات غير المحفوظة؟'));
   const currentURL = () => !editor() ? '/unit-categories' :
     editor().dataset.original ? categoryURL(editor().dataset.original) : '/unit-categories?new=1';
 
@@ -137,9 +138,7 @@ export function createCategoryDesk({ tr, E, I, btn, field, csv, dialog, draw, re
       </form>`, target);
     const form = target.querySelector('form');
     form.categoryTarget = targetInput;
-    const input = form.elements.namedItem('name');
-    input.focus();
-    input.select();
+    focusDialogField(form.elements.namedItem('name'), { select: true });
   }
   function createLinked(control, query) {
     if (control.disabled || control.readOnly) return;
@@ -188,11 +187,11 @@ export function createCategoryDesk({ tr, E, I, btn, field, csv, dialog, draw, re
     if (el.form?.id === 'category-form') el.form.dataset.dirty = 'yes';
   }
   function navigate(url) {
-    history.pushState(null, '', url);
+    pushPage(url);
     draw();
     window.scrollTo(0, 0);
   }
-  function action(button) {
+  async function action(button) {
     const code = button.dataset.value;
     switch (button.dataset.action) {
       case 'category-add': return quick();
@@ -209,7 +208,7 @@ export function createCategoryDesk({ tr, E, I, btn, field, csv, dialog, draw, re
       case 'category-edit': return navigate(categoryURL(code));
       case 'category-rename': return quick({ original: get(code) });
       case 'category-list':
-        if (canLeave()) navigate('/unit-categories');
+        if (await canLeave()) navigate('/unit-categories');
         return;
       case 'category-units': return showUnits(code);
       case 'category-new-unit': return showUnits(code, true);
@@ -242,7 +241,7 @@ export function createCategoryDesk({ tr, E, I, btn, field, csv, dialog, draw, re
       form.closest('dialog').close();
       control.value = control.tagName === 'SELECT' ? category.code : category.name;
       control.dispatchEvent(new Event('input', { bubbles: true }));
-      control.focus();
+      focusDialogField(control);
       return;
     }
     if (!matches(category)) reset();
@@ -254,7 +253,7 @@ export function createCategoryDesk({ tr, E, I, btn, field, csv, dialog, draw, re
   }
   return {
     submit,
-    render, mounted: directory.mounted, selectRows: directory.selectRows, dirty, canLeave,
+    render, mounted: directory.mounted, selectRows: directory.selectRows, dirty,
     reset, currentURL, input, action, saved, createLinked,
   };
 }

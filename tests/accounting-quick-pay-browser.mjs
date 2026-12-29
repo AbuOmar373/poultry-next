@@ -15,9 +15,11 @@ itemBrowserTest('اختيار حساب الدفع وإضافته من سداد �
     await account.waitFor();
     assert.match(await form.locator('label[for=f-cashAccount]').innerText(), /حساب الدفع/);
     assert(await account.evaluate(el => el.required && !el.disabled));
-    assert.deepEqual(await choices(), ['111']);
+    assert.deepEqual(await choices(), ['1001', '111']);
+    assert.equal(await account.locator('option[value="111"]').innerText(), '111 · البنك');
+    assert.equal(await account.locator('option[value="1001"]').innerText(), '1001 · الصندوق');
     assert.equal(await account.inputValue(), '111');
-    assert.match(await account.locator('..').innerText(), /إضافة حساب بنك أو صندوق/);
+    assert.match(await account.locator('..').innerText(), /0\.00 SAR/);
     await field('invoice').selectOption('DUE');
     await field('ref').fill('DRAFT');
     await field('amount').fill('15.25');
@@ -35,13 +37,13 @@ itemBrowserTest('اختيار حساب الدفع وإضافته من سداد �
     assert.equal(await field('amount').inputValue(), '15.25');
     await form.locator('[data-action=close-dialog]').click();
 
-    await post('master', { kind: 'account', value: { name: 'الصندوق', number: '1109', group: 'asset', accountType: 'Cash' } });
-    for (const cashAccount of ['1108', '1109'])
+    for (const cashAccount of ['1108', '1001'])
       await post('event', { event: { type: 'capital', date, ref: 'CAP-' + cashAccount, cashAccount, amount: '100' } });
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.locator('.acc-daily [data-action=settle][data-value=DUE]').click();
     await account.waitFor();
-    assert.deepEqual(await choices(), ['1108', '1109', '111']);
+    assert.deepEqual(await choices(), ['1001', '1108', '111']);
+    assert.equal(await account.inputValue(), '111');
     assert.equal(await field('amount').inputValue(), '40.00');
     await account.selectOption('1108');
     assert.match(await account.locator('..').innerText(), /100\.00/);
@@ -52,7 +54,7 @@ itemBrowserTest('اختيار حساب الدفع وإضافته من سداد �
     const { journal, balances } = await response.json();
     const payment = journal.find(row => row.ref === event.ref);
     assert.deepEqual(payment.lines.map(l => [l.account, l.debit, l.credit]), [['211', 4000, 0], ['1108', 0, 4000]]);
-    assert.deepEqual([balances['111'], balances['1108'], balances['1109']], [0, 6000, 10000]);
+    assert.deepEqual([balances['111'], balances['1108'], balances['1001']], [0, 6000, 10000]);
     const movement = page.locator('.acc-daily tr').filter({ hasText: event.ref });
     assert.match(await movement.innerText(), /بنك المزرعة/);
     await movement.locator('[data-action=detail]').click();

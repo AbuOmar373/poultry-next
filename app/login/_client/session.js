@@ -52,6 +52,7 @@ export function createSession(ui) {
     await useAccount(account);
     if (model.user !== account) return;
     farmPreference('farmTenant', account.tenant);
+    model.sidebarCollapsed = farmPreference('farmSidebar') === 'collapsed';
     const requested = requestedURL();
     const preferred = resume && !requested && farmPreference('farmMode') === 'demo' ? '/?mode=demo' : '/';
     selectRoute(farmRoute(requested || preferred));
@@ -93,7 +94,7 @@ export function createSession(ui) {
     }
   }
   async function logout() {
-    if (!canLeave()) return;
+    if (!(await canLeave())) return;
     model.loading = true;
     // Stop any in-flight view refresh before revoking its session.
     model.stopLanguageUpdates?.();

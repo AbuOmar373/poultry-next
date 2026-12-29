@@ -1,7 +1,9 @@
 import { loginStep, farmRoute } from '../../public/farm-routes.js';
 import { bankStart } from '../../public/bank-filters.js';
 import { bankShortcut, bankSelection } from '../accounts/_client/bank-feed.js';
-import { revealProfessionalLink } from '../accounts/_components/professional-navigation.js';
+import { revealNavigationLink } from '../accounts/_components/professional-navigation.js';
+import { installDrawerSwipe } from './drawer-swipe.js';
+import { installMobileBack } from './mobile-back.js';
 import { matchesSearch } from '../../public/search-text.js';
 import {ledgerInput} from '../accounts/_client/general-ledger.js';
 import {trialInput} from '../accounts/_client/trial-balance.js';
@@ -42,14 +44,17 @@ export function createListeners(ui) {
   listen(document,'keydown',e=>bankShortcut(root,e));
   listen(root,'click',e=>bankSelection(root,e));
   listen(window,'afterprint',()=>printProfit(root,false));
+  ui.mobileBack = installMobileBack(root, ui.signal, ui.shell.openMobileMenu);
+  const { mobile, sync, handlePopState } = ui.mobileBack;
   listen(window, 'popstate', async () => {
+    if (handlePopState()) return;
     if (!model.user) {
       if (!model.loading) loginScreen(isLoginPath() ? loginStep(location.search) : 'login');
       return;
     }
     if (!model.state) return;
     const previousURL = currentURL();
-    if (model.loading || itemDialogBusy() || !canLeave()) {
+    if (model.loading || itemDialogBusy() || !(await canLeave())) {
       writeURL(previousURL, true);
       return;
     }
@@ -92,8 +97,62 @@ export function createListeners(ui) {
   listen(window, 'pageshow', (e) => {
     if (e.persisted) watchLanguage();
   });
+  installDrawerSwipe(ui, mobile, sync);
+  let lastY = window.scrollY;
+  listen(mobile, 'change', () => {
+    if (!mobile.matches) root.querySelector('.mobile-drawer[open]')?.close();
+    lastY = window.scrollY;
+    root.querySelector('.app-controls')?.classList.remove('toolbar-hidden');
+  });
+  listen(window, 'scroll', () => {
+    if (!mobile.matches) return;
+    const controls = root.querySelector('.app-controls');
+    if (!controls) return;
+    // Ignore elastic overscroll and small changes of direction on touch screens.
+    const y = Math.max(0, Math.min(window.scrollY, document.documentElement.scrollHeight - window.innerHeight));
+    const delta = y - lastY;
+    if (y > 0 && Math.abs(delta) < 8) return;
+    lastY = y;
+    const hide = delta > 0 && y >= controls.offsetHeight &&
+      !controls.querySelector('.userbox[open], .mobile-drawer[open], :focus-visible');
+    controls.classList.toggle('toolbar-hidden', hide);
+  });
+  listen(root, 'focusin', event => event.target.closest('.app-controls')?.classList.remove('toolbar-hidden'));
+  function dismissUserMenu(event) {
+    const menu = root.querySelector('.userbox[open]');
+    if (menu && !menu.contains(event.target)) menu.open = false;
+  }
+  listen(document, 'pointerdown', dismissUserMenu, true);
+  listen(document, 'focusin', dismissUserMenu);
+  listen(document, 'keydown', event => {
+    if (event.key !== 'Escape') return;
+    const menu = root.querySelector('.userbox[open]');
+    if (!menu) return;
+    event.preventDefault();
+    menu.open = false;
+    menu.querySelector('summary').focus({ preventScroll: true });
+  });
   listen(root, 'click', action);
-  listen(root, 'toggle', revealProfessionalLink, true);
+  // Labels float outside the scrollable sidebar. Keep them aligned after keyboard or wheel scrolling.
+  function positionSidebarLabel(item) {
+    if (!item) return;
+    const box = item.getBoundingClientRect();
+    item.style.setProperty('--label-y', (box.top + box.height / 2) + 'px');
+  }
+  const sidebarItem = '.sidebar-collapsed #sidebar-navigation :is(a, button, summary)';
+  const labelItem = event => positionSidebarLabel(event.target.closest(sidebarItem));
+  listen(root, 'pointerover', labelItem);
+  listen(root, 'focusin', labelItem);
+  listen(root, 'scroll', ({ target }) => {
+    if (target.matches('.sidebar-collapsed .sidebar')) {
+      target.querySelectorAll(sidebarItem + ':is(:hover, :focus-visible)').forEach(positionSidebarLabel);
+    }
+  }, true);
+  listen(root, 'toggle', ({ target }) => {
+    if (!target.open || !target.matches('.acc-nav-group')) return;
+    if (target.matches('.sidebar-collapsed .sidebar .acc-nav-group')) ui.shell.toggleSidebar();
+    revealNavigationLink(target.querySelector('[aria-current="page"]') ?? target.querySelector('a'));
+  }, true);
   listen(root, 'keydown', itemDesk.keydown);
   listen(root, 'keydown', ui.accounts.chart.keydown);
   listen(root, 'cancel', (e) => {

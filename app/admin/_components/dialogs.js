@@ -1,3 +1,6 @@
+import { pushPage } from '../../_client/mobile-back.js';
+import { showDialog } from '../../../public/dialog-focus.js';
+
 export function createDialogs(model, ui, { plans, farms, emailLog, tenantEditor }, {
   editorURL, address, setAddress, closeEditorRoute, loadSnapshot, refreshList, reload,
 }) {
@@ -46,7 +49,7 @@ export function createDialogs(model, ui, { plans, farms, emailLog, tenantEditor 
         dateFields(form, row ? undefined : 'plan');
       }
     }
-    dialog.showModal();
+    showDialog(dialog);
     dialog.scrollTop = 0;
     // Nested plan pickers keep the parent form (including any unsaved
     // values) mounted. Only the top-level editor is a shareable address.
@@ -55,7 +58,7 @@ export function createDialogs(model, ui, { plans, farms, emailLog, tenantEditor 
       if (url) {
         dialog.dataset.route = url;
         if (restoring) setAddress(url);
-        else history.pushState({ adminFrom: address() }, '', url);
+        else pushPage(url, { adminFrom: address() });
         document.title = t(title) + ' · ' + t('brand');
       }
     }

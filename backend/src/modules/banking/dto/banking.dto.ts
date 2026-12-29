@@ -1,3 +1,12 @@
+import type { ChequeTemplateDto } from '../../bank-instruments/dto/bank-instruments.dto.js';
+
+export class ChequeFormatDto {
+  action!: 'save' | 'publish';
+  ref!: string;
+  version!: number;
+  template?: Omit<ChequeTemplateDto, 'ref' | 'date'>;
+}
+
 export class BankDirectoryDto {
   action!: 'save'|'import'|'enable'|'disable'|'default'|'delete'|'link'|'unlink';
   account?: Record<string, unknown>;

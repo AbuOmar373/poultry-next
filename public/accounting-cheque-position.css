@@ -1,0 +1,11 @@
+#acc-banking-template .cp-sizes { margin-block:12px; grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr)); }
+#acc-banking-template .cp-measures { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:8px; }
+#acc-banking-template .cp-measures p { margin:0; }
+#acc-banking-template input[type=number] { direction:ltr; font-variant-numeric:tabular-nums; }
+
+/* Keep the first line full width and reserve the bottom-right corner for figures. */
+.cp-paper [data-cheque-words] .cp-word-inset {
+  float:right;
+  height:100%;
+  shape-outside:inset(50% 0 0);
+}

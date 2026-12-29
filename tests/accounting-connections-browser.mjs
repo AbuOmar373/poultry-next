@@ -76,21 +76,24 @@ test('الفوترة والإشعارات والجدولة البنكية وال
     const nextMonth = new Date(date);
     nextMonth.setUTCMonth(nextMonth.getUTCMonth()+1);
     const period = '?mode=demo&month='+nextMonth.toISOString().slice(0,7);
-    for (const [width,menu] of [[1280,'.sidebar .nav'],[390,'.mobile-nav']]) {
+    for (const [width,menu] of [[1280,'.sidebar .nav'],[390,'.mobile-drawer .nav']]) {
       await page.setViewportSize({width,height:844});
       await page.goto(origin+'/'+period,{waitUntil:'domcontentloaded'});
+      const openMenu = async () => {
+        if (width===390) await page.locator('.mobile-menu-toggle').click();
+      };
+      await openMenu();
       const advanced = page.locator(menu+' a:last-child');
       assert.equal(await advanced.innerText(),'متقدم');
       assert.equal(await advanced.getAttribute('href'),'/accounts/professional'+period);
       await advanced.click();
       await page.locator('.acc-professional').waitFor();
       assert.equal(page.url(),origin+'/accounts/professional'+period);
-      const pro = page.locator(width===390 ? '.mobile-nav .professional-nav' : '.sidebar .professional-nav');
-      const toggle = page.locator('.acc-nav-toggle > summary');
-      if (width===390) await toggle.click();
+      const pro = page.locator(menu+'.professional-nav');
+      await openMenu();
       assert.equal(await pro.locator('[aria-current=page]').innerText(),'الصفحة الرئيسية');
-      assert.equal(await pro.locator('a[data-action=acc-link]').count(),43);
-      for (const statement of ['customers','suppliers'])
+      assert.equal(await pro.locator('a[data-action=acc-link]').count(),45);
+      for (const statement of ['customers','suppliers','cheque-register','cheque-templates'])
         assert.equal(await pro.locator('a[href^="/accounts/'+statement+'"]').count(),1);
       assert.equal(await pro.locator('a:last-child.acc-nav-back').innerText(),'العودة للنظام العادي');
       assert.deepEqual(await pro.locator('.acc-nav-group summary').allTextContents(),
@@ -100,18 +103,19 @@ test('الفوترة والإشعارات والجدولة البنكية وال
       assert.equal(await page.locator('.acc-detail h1').innerText(),'السنة المالية');
       assert.equal(new URL(page.url()).searchParams.get('section'),'fiscal-year');
       await page.reload({waitUntil:'domcontentloaded'});
-      if (width===390) await toggle.click();
+      await openMenu();
       const selected = pro.locator('details[open] [aria-current=page]');
       assert.equal(await selected.innerText(),'السنة المالية');
       assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       await pro.locator('.acc-nav-back').click();
-      await advanced.waitFor();
+      await advanced.waitFor({state:'attached'});
       assert.equal(page.url(),origin+'/'+period);
       await page.goBack();
       await page.locator('.acc-detail h1').waitFor();
       assert.equal(await selected.textContent(),'السنة المالية');
       await page.goForward();
-      await advanced.waitFor();
+      await advanced.waitFor({state:'attached'});
+      await openMenu();
       await page.locator(menu+' [data-value=accounts]').click();
       await page.locator('.acc-professional-link').waitFor();
       assert.equal(page.url(),origin+'/accounts'+period);
@@ -127,7 +131,7 @@ test('الفوترة والإشعارات والجدولة البنكية وال
       const destinations = await links.evaluateAll(items => items.map(item => ({
         label:item.textContent, href:item.href,
       })));
-      assert.equal(new Set(destinations.map(row=>row.href)).size,43);
+      assert.equal(new Set(destinations.map(row=>row.href)).size,45);
       for (const [index, {label,href}] of destinations.entries()) {
         await links.nth(index).evaluate(link => link.click());
         // Bank reconciliation loads earlier transactions before updating the URL.
@@ -388,7 +392,7 @@ test('الفوترة والإشعارات والجدولة البنكية وال
     const selectSaleCustomer = async () => {
       const party = page.locator('#dialog [name=party]');
       await party.click();
-      await party.fill('طرف تجريبي');
+      await page.locator('#choice-popup #choice-search').fill('طرف تجريبي');
       const choices = page.locator('#choice-results [role=option]');
       assert.equal(await choices.count(), 2);
       await choices.filter({ hasText: 'MULTI-S' }).click();

@@ -617,6 +617,7 @@ test('اشتراك مالك المزرعة وطلبات التجديد', { timeo
         const workbook = new ExcelJS.Workbook();
         await workbook.xlsx.load(await file(scope, 'xlsx', scope.managed ? 'en' : 'ar'));
         const sheet = workbook.worksheets[0];
+        assert.equal(sheet.getCell('A2').font.name, 'IBM Plex Sans Arabic');
         assert.equal(sheet.views[0].rightToLeft, !scope.managed);
         const rows = sheet.getSheetValues().filter((row) => row.includes(owner.username));
         assert.equal(rows.length, expected.length);
@@ -653,6 +654,7 @@ test('اشتراك مالك المزرعة وطلبات التجديد', { timeo
       for (const scope of scopes) {
         const pdf = await file(scope, 'pdf', scope.managed ? 'hi' : 'ar');
         assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
+        assert.ok(pdf.includes('IBMPlexSansArabic'));
         assert.match(pdf.subarray(-32).toString(), /%%EOF\s*$/);
       }
     });

@@ -1,3 +1,4 @@
+import { pushPage } from '../../_client/mobile-back.js';
 import { saveUnitConversion, unitConversionValue as value } from '../_api/unit-conversions.js';
 import { createUnitDirectory } from '../../units/_components/unit-directory.js';
 import { workspaceURL } from '../../../public/farm-routes.js';
@@ -19,10 +20,9 @@ function compareValues(a, b) {
   return Number(an * bd - bn * ad);
 }
 
-export function createConversionDesk({ tr, E, I, btn, field, dialog, csv, draw, refresh, farm }) {
+export function createConversionDesk({ tr, E, I, btn, field, dialog, canLeave, csv, draw, refresh, farm }) {
   const editor = () => document.querySelector('#conversion-form, #conversion-calculator');
   const dirty = () => !!editor()?.dataset.dirty;
-  const canLeave = () => !dirty() || window.confirm(tr('مغادرة النموذج وتجاهل التغييرات غير المحفوظة؟'));
   const unit = (code) => findUnit(farm(), '', code);
   const category = (code) => farm().unitCategories.find((row) => row.code === code);
   const get = (code) => farm().unitConversions.find((row) => row.code === code);
@@ -400,11 +400,11 @@ export function createConversionDesk({ tr, E, I, btn, field, dialog, csv, draw, 
     if (form === editor()) markDirty(form);
   }
   function navigate(location) {
-    history.pushState(null, '', location);
+    pushPage(location);
     draw();
     window.scrollTo(0, 0);
   }
-  function action(button) {
+  async function action(button) {
     const code = button.dataset.value;
     switch (button.dataset.action) {
       case 'conversion-add': return quick();
@@ -423,7 +423,7 @@ export function createConversionDesk({ tr, E, I, btn, field, dialog, csv, draw, 
       }
       case 'conversion-edit': return navigate(url(code));
       case 'conversion-list':
-        if (canLeave()) navigate(url());
+        if (await canLeave()) navigate(url());
         return;
       case 'conversion-size': return directory.resize(code);
       case 'conversion-more': return directory.update(true);
@@ -470,7 +470,7 @@ export function createConversionDesk({ tr, E, I, btn, field, dialog, csv, draw, 
   }
   return {
     submit,
-    render, mounted, reset, selectRows: directory.selectRows, input, action, dirty, canLeave,
+    render, mounted, reset, selectRows: directory.selectRows, input, action, dirty,
     capture, currentURL, value, saved, calculatorPreset,
   };
 }

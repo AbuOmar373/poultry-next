@@ -1,0 +1,256 @@
+/* Loaded for phone screens only. Leave the navigation drawer and the
+   bank editor's explicit full-screen mode independent. */
+html:has(.dialog[open], #choice-advanced[open], .choice-jump) {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+:is(dialog.dialog, #choice-advanced, #choice-popup.choice-jump):not(:has(#acc-feed-entry[data-expanded])) {
+  position: fixed;
+  inset: auto 0 var(--sheet-bottom, 0px);
+  margin: 0;
+  width: 100%;
+  max-width: none;
+  max-height: calc(var(--sheet-viewport, 100dvh) * .9);
+  padding: 0;
+  border: 0;
+  border-radius: 20px 20px 0 0;
+  box-shadow: 0 -2px 14px #0000000a;
+  background: white;
+  overscroll-behavior: contain;
+  scroll-padding-block: 82px;
+}
+:is(dialog.dialog, #choice-advanced, #choice-popup.choice-jump)::backdrop {
+  background: rgb(0 0 0 / 35%);
+}
+
+/* Keep the native scroll container so opening a linked record can restore
+   both the parent's values and the exact place in a long form. */
+dialog.dialog:not(:has(#acc-feed-entry[data-expanded])) > .dialog-head,
+#choice-advanced[open] > header,
+#choice-popup.choice-jump > .choice-tools {
+  position: sticky;
+  top: 0;
+  z-index: 12;
+  flex: none;
+  padding: 24px 16px 10px;
+  border: 0;
+  background: white;
+  color: #191919;
+  overflow-wrap: anywhere;
+}
+.dialog:not(:has(#acc-feed-entry[data-expanded])) > .dialog-head,
+#choice-advanced > header {
+  touch-action: none;
+  user-select: none;
+}
+dialog.dialog > .dialog-head h2, #choice-advanced header h2 {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.5;
+  font-weight: 700;
+  color: #191919;
+}
+
+/* The handle is also the existing, labelled close button. */
+dialog.dialog:not(:has(#acc-feed-entry[data-expanded])) > .dialog-head > [data-action^="close"],
+#choice-advanced[open] [data-advanced-close],
+#choice-popup.choice-jump .choice-tools button {
+  position: absolute;
+  inset: 0 0 auto;
+  display: grid;
+  place-items: center;
+  margin: auto;
+  width: 80px;
+  min-height: 0;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 0;
+  touch-action: none;
+  cursor: grab;
+}
+.dialog:not(:has(#acc-feed-entry[data-expanded])) > .dialog-head > [data-action^="close"] svg,
+#choice-popup.choice-jump .choice-tools button svg { display: none; }
+.dialog:not(:has(#acc-feed-entry[data-expanded])) > .dialog-head > [data-action^="close"]::before,
+#choice-advanced [data-advanced-close]::before,
+#choice-popup.choice-jump .choice-tools button::before {
+  content: "";
+  width: 36px;
+  height: 4px;
+  border-radius: 10px;
+  background: #dedede;
+}
+
+dialog.dialog:not(:has(#acc-feed-entry[data-expanded], .monthly-viewer)) > .dialog-body {
+  padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
+}
+dialog.dialog:not(:has(#acc-feed-entry[data-expanded])) > .dialog-body:has(.form-foot) { padding-bottom: 0; }
+.dialog .form-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.dialog .field > label {
+  color: #555;
+  font-weight: 400;
+  font-size: 14px;
+}
+.dialog .required-mark { color: #e45454; }
+.dialog .field :is(input:not([type=checkbox], [type=radio], [type=file], [type=color], .choice-editor), select, textarea):not(:disabled, [aria-invalid=true]),
+#choice-advanced form :is(input, select) {
+  background-color: #f3f3f3;
+  border-color: transparent;
+  border-radius: 8px;
+  color: #1b1b1b;
+  font-size: 16px;
+}
+.dialog .field :is(input, select, textarea):focus-visible { outline: 2px solid var(--green); outline-offset: 0; }
+#action-question { margin: 0; font-size: 15px; color: #333; line-height: 1.7; }
+
+/* Short sheets shrink to fit. On long forms the actions stay in reach. */
+dialog.dialog:not(:has(#acc-feed-entry[data-expanded])) :is(.form-foot, .plan-actions) {
+  position: sticky;
+  z-index: 12;
+  bottom: 0;
+  margin: 18px -16px 0;
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  border-top: 1px solid #eaeaea;
+  background: white;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: stretch;
+}
+dialog.dialog:not(:has(#acc-feed-entry[data-expanded])) .plan-actions > .form-foot {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.dialog .form-foot > .btn {
+  flex: 1 1 min(100px, 28%);
+  min-width: 0;
+  min-height: 40px;
+  padding: 7px 8px;
+  font-size: 14px;
+  white-space: normal;
+}
+.dialog .form-foot > .btn:not(.danger) {
+  background: #f3f3f3;
+  border-color: transparent;
+  color: #191919;
+}
+.dialog .form-foot > .btn.primary:not(.danger) {
+  background: #181818;
+  color: white;
+  order: 1;
+}
+.dialog .form-foot > button[type="submit"]:not(.icon-only) svg { display: none; }
+#choice-advanced[open] footer, #choice-popup.choice-jump:not(:has(#acc-feed-entry[data-expanded])) {
+  padding-bottom: calc(10px + env(safe-area-inset-bottom));
+}
+
+/* Field pickers have their own scrolling results. Keep the search input
+   and the actions in view while the on-screen keyboard is up. */
+#choice-popup.choice-sheet[open] {
+  display: flex;
+  overflow-y: auto;
+  line-height: 1.5;
+  min-height: min(var(--choice-height, 0px), calc(var(--sheet-viewport, 100dvh) * .9));
+}
+#choice-popup.choice-sheet::after {
+  content: "";
+  flex: none;
+  height: env(safe-area-inset-bottom);
+}
+#choice-popup.choice-sheet :is(.choice-tools, .searchbox) {
+  flex: none;
+  margin: 4px 16px 10px;
+  padding: 5px 12px;
+  min-height: 42px;
+  width: auto;
+  background: #f3f3f3;
+  border: none;
+  border-radius: 9px;
+  color: #555;
+  font-size: 16px;
+}
+.choice-sheet .choice-tools:focus-within { box-shadow: inset 0 0 0 1px var(--green); }
+.choice-sheet #choice-search:placeholder-shown { direction: inherit; }
+.choice-sheet #choice-search::-webkit-search-cancel-button { display: block; }
+.choice-sheet .choice-count { background: #fff; }
+.choice-sheet :is(#choice-results, .gl-checklist) {
+  flex: 1 1 auto;
+  min-height: 48px;
+  max-height: none;
+  padding: 4px 8px 10px;
+  overscroll-behavior: contain;
+}
+.choice-sheet :is(.choice-option, .gl-checklist label:not([hidden])) {
+  font-size: 15px;
+  min-height: 44px;
+  padding-inline: 10px;
+}
+.choice-sheet :is(.choice-create, .choice-advanced, .choice-custom) {
+  flex: none;
+  padding: 10px 16px;
+  min-height: 44px;
+  border: 0;
+  border-top: 1px solid #eee;
+  background: white;
+  color: var(--green);
+  font-size: 14px;
+  font-weight: 600;
+  text-align: start;
+}
+.choice-sheet .choice-custom {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.choice-sheet .choice-custom.is-active { background: #e5f1e7; }
+.choice-sheet .choice-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  flex: none;
+}
+.choice-sheet .choice-actions button {
+  padding-inline: 10px;
+  justify-content: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.choice-sheet .choice-actions .choice-advanced { border-inline-start: 1px solid #eee; }
+.choice-sheet .choice-advanced kbd { display: none; }
+.choice-sheet .choice-done {
+  flex: none;
+  margin: 8px 16px 12px;
+  background: #181818;
+  border: none;
+  min-height: 40px;
+  font-size: 14px;
+}
+
+/* A software keyboard may leave less room than a landscape screen.
+   Retain the labelled handle and leave room for results and actions. */
+[data-sheet-compact] #choice-popup.choice-sheet > .dialog-head { padding-bottom: 0; }
+[data-sheet-compact] #choice-heading {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+[data-sheet-compact] #choice-popup.choice-sheet :is(.choice-tools, .searchbox) { margin-block: 0 4px; }
+[data-sheet-compact] .choice-sheet :is(.choice-create, .choice-advanced, .choice-custom) {
+  min-height: 40px;
+  padding-block: 6px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :is(dialog.dialog[open], #choice-advanced[open], #choice-popup.choice-jump):not(.sheet-dragging) {
+    transition: transform .24s cubic-bezier(.2, .75, .3, 1);
+  }
+  @starting-style {
+    :is(dialog.dialog[open], #choice-advanced[open], #choice-popup.choice-jump) {
+      transform: translateY(100%);
+    }
+  }
+}
+.sheet-dragging { transform: translateY(var(--sheet-offset)); }

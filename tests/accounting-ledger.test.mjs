@@ -267,11 +267,14 @@ test('دليل المزرعة وقيودها معزولة وتخضع للصلا�
   assert.deepEqual((await state()).report, june.report);
   assert.equal((await api(owner, 'state?month=2024-07')).report.cash, 0);
   assert.ok((await api(owner, 'audit')).audit.some(x => x.action === 'master' && x.detail.includes('1601')));
-  assert.equal((await api(owner, 'backup')).dataset.customAccounts.length, 3);
+  assert.deepEqual((await api(owner, 'backup')).dataset.customAccounts.map(a => a.code).sort(),
+    ['111', '1001', group.code, bank.code, rent.code].sort());
 
   await t.test('استيراد الحسابات والذمم دفعة واحدة ومطابقة الطرف بعد ترجمة الاسم', async () => {
     const endpoint = 'accounting/import?mode=demo';
     const demo = async (language = 'ar') => api(owner, 'state?mode=demo', undefined, 200, language);
+    // The payment request on the 28th must follow registration even late in the month.
+    await api(owner, 'settings?mode=demo', { name: 'التدريب', start });
     const date = (await demo()).start;
     const submit = (type, ref, values, status = 201, language) =>
       api(owner, 'event?mode=demo', { event:{ type, ref, date, ...values } }, status, language);

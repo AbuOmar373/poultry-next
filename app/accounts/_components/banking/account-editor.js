@@ -1,4 +1,5 @@
 import {baseCurrency} from '../../../../public/base-currency.js';
+import {focusDialogField} from '../../../../public/dialog-focus.js';
 
 const editorId='acc-ba-save';
 const editors=new WeakMap();
@@ -235,7 +236,7 @@ export function openAccountEditor(ctx,account,copy=false) {
     const button=event.target.closest('button');
     if (button?.hasAttribute('data-ba-add')) {
       const kind=button.dataset.baAdd;
-      if (list(kind).children.length<10) append(kind).querySelector('input').focus();
+      if (list(kind).children.length<10) focusDialogField(append(kind).querySelector('input'));
     } else if (button?.hasAttribute('data-ba-remove')) button.closest('[data-ba-row]').remove();
     else return;
     update();

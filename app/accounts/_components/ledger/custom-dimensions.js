@@ -1,4 +1,5 @@
 import { dimensionDefinitions, dimensionEntries, dimensionKey, dimensionTypes, lineScope, rowPrefix } from '../../../../public/accounting-dimensions.js';
+import { focusDialogField } from '../../../../public/dialog-focus.js';
 
 const label = option => option.name + ' · ' + option.code;
 
@@ -138,7 +139,7 @@ export function openDimension(ctx, action, row) {
     add.disabled = index >= 500;
     return form.elements['optionCode' + index];
   }
-  add.addEventListener('click', () => append().focus());
+  add.addEventListener('click', () => focusDialogField(append()));
   container.addEventListener('input', () => choices(selection.value));
   choices(row?.defaultRef ?? '');
   form.addEventListener('dimension-draft', ({ detail:previous }) => {

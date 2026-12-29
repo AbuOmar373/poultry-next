@@ -171,6 +171,10 @@ test('إدارة المزارع والاشتراكات من حساب مدير ا
       assert.deepEqual(initial.items.map(labels), registered);
       assert.deepEqual(initial.inventory.map(labels), registered);
       assert.deepEqual(initial.costItems, selfRegistered.costItems);
+      assert.deepEqual(initial.chartOfAccounts.filter(a => a.cash), selfRegistered.chartOfAccounts.filter(a => a.cash));
+      assert.equal(initial.accountingSettings.cashAccount, '111');
+      assert.equal(initial.balances['111'], 0);
+      assert.equal(initial.balances['1001'], 0);
       assert.deepEqual(initial.costCards, []);
       assert.ok(initial.inventory.every(({ qty, value }) => qty === 0 && value === 0));
       assert.deepEqual(initial.events, []);

@@ -48,7 +48,7 @@ export function setupFields(type,{ state, sf, tr }) {
   return fields;
 }
 
-const paymentTypes = tr => [['cash',tr('نقدي')],['bank',tr('مصرفي')],['general',tr('عام')]];
+const paymentTypes = tr => [['cash',tr('نقدي')],['bank',tr('مصرفي')],['cheque',tr('شيك مصرفي')],['general',tr('عام')]];
 
 export function templateInput(el,state) {
   const elements = el.form.elements;
@@ -139,7 +139,7 @@ export function render(ctx, exporting) {
   const data = rows.map(r => {
     let detail = r.note;
     if (type === 'payment_mode') detail = [
-      paymentTypes(tr).find(([id]) => id === r.modeType)?.[1],
+      paymentTypes(tr).find(([id]) => id === (r.isCheque?'cheque':r.modeType))?.[1],
       r.defaultAccount && r.defaultAccount + ' · ' + state.accounts[r.defaultAccount][0], r.note,
     ].filter(Boolean).join(' · ');
     if (journal) detail = r.lines.map(l => [l.account, state.accounts[l.account][0], scopeLabel(state,r,l)].filter(Boolean).join(' · ') +
@@ -173,7 +173,7 @@ export function open(ctx, action, appliesTo = '') {
   const type = action.slice('acc-setup-'.length);
   const fields = [df('date',tr('تاريخ الحركة'),defaultDate(type)),tf('ref',tr('المرجع'),newRef(type)),tf('name',tr('الاسم'))];
   if (type === 'payment_mode') fields.push(
-    sf('modeType',tr('النوع'),paymentTypes(tr),'cash'),
+    sf('modeType',tr('النوع'),paymentTypes(tr),appliesTo==='cheque'?'cheque':'cash'),
     sf('defaultAccount',tr('الحساب النقدي الافتراضي'),state.chartOfAccounts.filter(a=>a.cash)
       .map(a=>[a.code,a.code + ' · ' + a.name]),'',false));
   if (type === 'cost_center') {
@@ -213,6 +213,10 @@ export function payload(form,raw) {
   const type = form.id.slice('acc-setup-'.length);
   if (type === 'payment_term') return ['event', { event:paymentTermPayload(raw) }];
   const event = { ...raw,type };
+  if (type==='payment_mode' && raw.modeType==='cheque') {
+    event.modeType='bank';
+    event.isCheque=true;
+  }
   if (type === 'cost_center') event.isGroup = raw.isGroup === 'yes';
   if (type === 'statement_template') event.accounts = [...form.querySelectorAll('input:checked')].map(el => el.value);
   return ['event',{event}];

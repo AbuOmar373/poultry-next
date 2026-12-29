@@ -1,3 +1,4 @@
+import { pushPage } from './mobile-back.js';
 import { createItemGroups } from '../item-groups/_components/item-groups.js';
 import { createItemDesk } from '../items/_components/items.js';
 import { createUnitDesk } from '../units/_components/units.js';
@@ -8,7 +9,8 @@ import { createLinkedMasters } from '../../public/linked-masters.js';
 
 export function createMasters(ui) {
   const { model, root } = ui;
-  const { dialog, field, formHTML, tf, sf } = ui.fields;
+  const { dialog, field, formHTML, tf, sf, confirmAction } = ui.fields;
+  const { canLeave } = ui.routing;
   const { tr } = ui.i18n;
   const { E, I, today } = ui.format;
   const { btn, csv, toast } = ui.widgets;
@@ -22,8 +24,8 @@ export function createMasters(ui) {
   const itemDialogBusy = () => root.querySelector('dialog[open] :is(#item-import, #unit-import), #group-overlay[open], #group-parent-overlay[open], #unit-overlay[open], #category-overlay[open], #linked-master-overlay[open], .record-overlay[open]');
   // Defer background redraws until an in-progress search or add menu closes.
   // Advanced search is mounted on the body, outside the workspace and its forms.
-  const editingChoice = () => itemDialogBusy() || root.querySelector('#choice-popup, .item-add details[open]') ||
-    document.querySelector('#choice-advanced[open]');
+  const editingChoice = () => itemDialogBusy() || root.querySelector('#action-confirm, .item-add details[open]') ||
+    document.querySelector('#choice-advanced[open], #choice-popup');
   async function importItem() {
     const account = model.user, dataset = model.mode;
     const { openItemImport } = await import('../items/_components/item-import.js');
@@ -47,24 +49,24 @@ export function createMasters(ui) {
     draw();
   }
   const groupDesk = createItemGroups({
-    tr, E, I, btn, field, dialog, draw, refresh, farm: () => model.state, categories: () => model.GROUP,
+    tr, E, I, btn, field, dialog, canLeave, draw, refresh, farm: () => model.state, categories: () => model.GROUP,
     showItems(code) {
       itemDesk.reset();
-      history.pushState(null, '', '/items?disabled=0&group=' + encodeURIComponent(code));
+      pushPage('/items?disabled=0&group=' + encodeURIComponent(code));
       showItems();
       window.scrollTo(0, 0);
     },
   });
   const itemDesk = createItemDesk({
-    tr, E, I, btn, field, today, csv, dialog, assetCategories, refresh, toast, importItem,
+    tr, E, I, btn, field, today, csv, dialog, canLeave, confirmAction, assetCategories, refresh, toast, importItem,
     farm: () => model.state,
     groups: groupDesk, showItems,
   });
   const unitDesk = createUnitDesk({
-    tr, E, I, btn, field, csv, dialog, draw, refresh, toast, farm: () => model.state,
+    tr, E, I, btn, field, csv, dialog, canLeave, draw, refresh, toast, farm: () => model.state,
     showItems(code) {
       itemDesk.reset();
-      history.pushState(null, '', '/items?disabled=all&unit=' + encodeURIComponent(code));
+      pushPage('/items?disabled=all&unit=' + encodeURIComponent(code));
       showItems();
       window.scrollTo(0, 0);
     },
@@ -88,24 +90,24 @@ export function createMasters(ui) {
     },
   });
   const categoryDesk = createCategoryDesk({
-    tr, E, I, btn, field, csv, dialog, draw, refresh, farm: () => model.state,
+    tr, E, I, btn, field, csv, dialog, canLeave, draw, refresh, farm: () => model.state,
     showUnits(code, create = false) {
       unitDesk.reset();
       model.page = 'units';
       model.translationView = null;
-      history.pushState(null, '', unitsInCategoryURL(code) + (create ? '&new=1' : ''));
+      pushPage(unitsInCategoryURL(code) + (create ? '&new=1' : ''));
       draw();
       window.scrollTo(0, 0);
     },
     showItems(code) {
       itemDesk.reset();
-      history.pushState(null, '', '/items?disabled=all&unitCategory=' + encodeURIComponent(code));
+      pushPage('/items?disabled=all&unitCategory=' + encodeURIComponent(code));
       showItems();
       window.scrollTo(0, 0);
     },
   });
   const conversionDesk = createConversionDesk({
-    tr, E, I, btn, field, csv, dialog, draw, refresh, farm: () => model.state,
+    tr, E, I, btn, field, csv, dialog, canLeave, draw, refresh, farm: () => model.state,
   });
   const masterDesks = {
     items: itemDesk, 'item-groups': groupDesk, units: unitDesk,

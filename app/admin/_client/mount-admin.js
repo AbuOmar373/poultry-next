@@ -1,4 +1,5 @@
 import { adminReturnURL } from '../../../public/admin-routes.js';
+import { pushPage } from '../../_client/mobile-back.js';
 import { buttonProgress } from '../../_components/button-progress.js';
 import { createAdminRequest } from '../_api/request.js';
 import { sessionApi } from '../_api/session.js';
@@ -75,7 +76,8 @@ export function mountAdmin(root, section = 'farms') {
 
   function setAddress(url, push = false) {
     if (model.routePending || model.closingTo || address() === url) return;
-    history[push ? 'pushState' : 'replaceState'](null, '', url);
+    if (push) pushPage(url);
+    else history.replaceState(null, '', url);
   }
   function listURL() {
     const fields = model.view === 'renewal-history' ? model.historyFilter

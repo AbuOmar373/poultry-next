@@ -55,6 +55,19 @@ test('تخدم المعاينة ملفات المزرعة والإدارة وك�
   assert.deepEqual(await preview('/public/search-text.js?v=1'), await preview('/search-text.js'));
 });
 
+test('تخدم المعاينة أوزان خط الواجهة محليًا', async () => {
+  const { body: css } = await preview('/farm.css');
+  assert.match(css, /IBM Plex Sans Arabic/);
+  const fonts = [...css.matchAll(/url\(["']?(\/fonts\/[^"')]+\.woff2)/g)];
+  assert.equal(fonts.length, 4);
+  for (const [, path] of fonts) {
+    const { status, headers, body } = await preview(path);
+    assert.equal(status, 200, path);
+    assert.equal(headers['Content-Type'], 'font/woff2');
+    assert.equal(body.slice(0, 4), 'wOF2');
+  }
+});
+
 test('تحجب المعاينة ملفات الخادم وصفحات Next.js والمسارات خارج الملفات المسموحة', async () => {
   for (const path of [
     '/app/page.js', '/app/layout.js', '/app/items/page.js', '/app/language.js', '/app/farm-assets.js',

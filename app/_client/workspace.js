@@ -65,7 +65,7 @@ export function createWorkspace(ui) {
     const restoreUnit = ui.masters.unitDesk.capture();
     const dirtyCategory = ui.masters.categoryDesk.dirty();
     const restoreConversion = ui.masters.conversionDesk.capture();
-    const dialog = root.querySelector('dialog[open]');
+    const dialog = root.querySelector('dialog[open]:not(.mobile-drawer)');
     const currencyChanged = dialog?.querySelector('[data-currency-changed]');
     const calculator = dialog?.querySelector('#unit-calculator');
     const dialogScroll = dialog?.scrollTop;
@@ -73,7 +73,7 @@ export function createWorkspace(ui) {
     const editingAsset = dialog?.querySelector('#event-form[data-type="asset_edit"]');
     const restoreUnits = stockUnits.capture(dialog?.querySelector('#event-form'));
     const lineEditor = dialog?.querySelector('form[id^="acc-lines-"], #acc-feed-allocate, #acc-feed-statement, #acc-feed-entry, #acc-feed-rule-save, #acc-ba-save');
-    const professional = dialog?.querySelector('form:is([id^="acc-p"], #acc-costitem)[data-version]');
+    const professional = dialog?.querySelector('form:is([id^="acc-p"], #acc-costitem, #acc-banking-template, #acc-banking-publish)[data-version]');
     const restoreLines = lineEditor && extensionFor(lineEditor.id)?.capture?.(lineEditor);
     const previousPlan = dialog?.querySelector('#renewal-form input[name=plan]:checked');
     const active = document.activeElement;

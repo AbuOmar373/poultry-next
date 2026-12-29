@@ -28,10 +28,16 @@ export default async function RootLayout({ children }) {
         <link rel="stylesheet" href="/accounting-bank-directory.css" />
         <link rel="stylesheet" href="/accounting-reconciliation.css" />
         <link rel="stylesheet" href="/accounting-bank-entry-expanded.css" />
+        <link rel="stylesheet" href="/accounting-cheques.css" />
+        <link rel="stylesheet" href="/accounting-cheque-print.css" />
+        <link rel="stylesheet" href="/accounting-cheque-templates.css" />
+        <link rel="stylesheet" href="/accounting-cheque-position.css" />
+        <link rel="stylesheet" href="/accounting-cheque-scan.css" />
         <link rel="stylesheet" href="/accounting-bank-import.css" />
         <link rel="stylesheet" href="/accounting-bank-rules.css" />
         <link rel="stylesheet" href="/item-units.css" />
         <link rel="stylesheet" href="/choice-search.css" />
+        <link rel="stylesheet" href="/mobile-sheets.css" media="screen and (max-width: 720px)" />
       </head>
       <body>{children}</body>
     </html>

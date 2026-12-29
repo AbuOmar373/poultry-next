@@ -6,6 +6,7 @@ import type {
   BankTransactionDto,
   BankOffsetDto,
   BankDirectoryDto,
+  ChequeFormatDto,
   BankRulesDto,
   BankStatementDto,
   ScheduleBankDto,
@@ -19,6 +20,12 @@ import type {
 
 @Injectable()
 export class BankingService {
+  async chequeTemplate({ store, u, mode, json, error }: FarmContext, body: ChequeFormatDto) {
+    requireRole(finance(u) && (body?.action !== 'publish' || owner(u)));
+    const result = await store.chequeTemplates.change(mode, body, u.username);
+    return result ? json(result, 201) : error('تغيّر قالب طباعة الشيك. حدّث الصفحة وأعد المحاولة.', 409);
+  }
+
   async saveAccount({ store, u, mode, lang, json }: FarmContext, body: BankDirectoryDto) {
     requireRole(finance(u) && (body?.action!=='import' || owner(u)));
     return json(await store.bankDirectory.change(mode, body, u.username, lang), 201);

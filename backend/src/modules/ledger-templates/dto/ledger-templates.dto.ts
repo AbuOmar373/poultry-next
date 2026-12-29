@@ -13,6 +13,7 @@ export class FinanceBookDto extends EventDto {
 export class PaymentModeDto extends EventDto {
   name!: string;
   modeType?: 'cash' | 'bank' | 'general';
+  isCheque?: boolean;
   defaultAccount?: string;
 }
 
