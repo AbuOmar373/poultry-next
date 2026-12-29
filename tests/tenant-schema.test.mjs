@@ -105,6 +105,13 @@ test('ترحيل الجداول القديمة إلى مستأجر مستقل م
     await masters.insert({ ...key, mode: 'live', code: existing.code, payload: JSON.stringify(existing) });
     await initializeLegacyFarm(db);
     await initializeLegacyFarm(db);
+    const periods = await db.manager.getRepository('datasets').find({
+      where: { tenant_id: 'main' }, order: { mode: 'ASC' }, select: { mode: true, closed_through: true },
+    });
+    assert.deepEqual(periods, [
+      { mode: 'demo', closed_through: '' },
+      { mode: 'live', closed_through: '2026-01-31' },
+    ]);
     const accounts = async mode => (await masters.find({ where: { ...key, mode } })).map(row => JSON.parse(row.payload));
     assert.deepEqual(await accounts('live'), [existing]);
     assert.deepEqual((await accounts('demo')).map(a => a.code).sort(), ['1001', '111']);
