@@ -34,6 +34,7 @@ export function professionalMenu(tr) {
       link('bank-reconciliation', tr('التسوية البنكية')),
       link('cheque-register', tr('سجل الشيكات')),
       link('cheque-templates', tr('قوالب طباعة الشيكات')),
+      link('bank-clearance-summary', tr('ملخص المطابقة البنكية')),
     ]),
     group('taxes', tr('الضرائب'), 'percent', [
       section('tax-templates', 'sales-tax-template', tr('قالب ضريبة المبيعات')),

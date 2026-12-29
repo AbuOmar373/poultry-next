@@ -1,9 +1,10 @@
 import { loginStep, farmRoute } from '../../public/farm-routes.js';
-import { bankStart } from '../../public/bank-filters.js';
+import { bankStart, clearancePath } from '../../public/bank-filters.js';
 import { bankShortcut, bankSelection } from '../accounts/_client/bank-feed.js';
 import { revealNavigationLink } from '../accounts/_components/professional-navigation.js';
 import { installDrawerSwipe } from './drawer-swipe.js';
 import { installMobileBack } from './mobile-back.js';
+import { installNumberInput } from './number-input.js';
 import { matchesSearch } from '../../public/search-text.js';
 import {ledgerInput} from '../accounts/_client/general-ledger.js';
 import {trialInput} from '../accounts/_client/trial-balance.js';
@@ -13,6 +14,7 @@ import { accountingInput, templateInput, settlementInput, suggestDueDate } from 
 
 export function createListeners(ui) {
   const { model, root } = ui;
+  installNumberInput(root, ui.signal);
   const { loginScreen } = ui.login;
   const {
     isLoginPath, currentURL, canLeave, writeURL, selectRoute, address, loadRoute,
@@ -69,6 +71,7 @@ export function createListeners(ui) {
       selectRoute(farmRoute(address()));
       if (previous.mode !== model.mode || previous.month !== model.month ||
           bankStart(previous.accountingPath)!==bankStart(model.accountingPath) ||
+          clearancePath(previous.accountingPath)!==clearancePath(model.accountingPath) ||
           ['settings', 'audit', 'subscription'].includes(model.page)) {
         const view = await loadRoute();
         if (account !== model.user) return;
@@ -224,13 +227,6 @@ export function createListeners(ui) {
     if (e.target.form?.id === 'login-form' && ['username', 'password'].includes(e.target.name))
       e.target.form.elements.accountType?.closest('.field').remove();
     if (e.target.form?.expiredSubscription) expiredOffer(e.target.form);
-    if (e.target.name === 'code' && e.target.form?.id === 'reset-password-form') {
-      // Accept Arabic, Eastern Arabic and Devanagari digits without losing leading zeros.
-      e.target.value = e.target.value.replace(/[٠-٩۰-۹०-९]/g, (digit) => {
-        const offset = digit >= '०' ? '०' : digit >= '۰' ? '۰' : '٠';
-        return digit.charCodeAt(0) - offset.charCodeAt(0);
-      });
-    }
     if (e.target.id === 'search') {
       model.search = e.target.value;
       document.getElementById('document-results').innerHTML = documentResults();

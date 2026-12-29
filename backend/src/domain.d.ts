@@ -70,6 +70,9 @@ declare module '*/lib/item-groups.mjs' {
 }
 
 declare module '*/lib/farm-state.mjs' {
+  export function bankClearanceProjection(
+    data: unknown, totals: unknown, t: import('./common/context.js').Translate,
+  ): {clearances?: unknown[]; movements?: unknown[]; cheques?: unknown[]};
   export function safeState(
     data: unknown, result: unknown, user: import('./common/context.js').FarmUser, allowed: string[], financial: boolean,
   ): Record<string, unknown>;

@@ -3,6 +3,8 @@ import { discountedRate } from '../../../../public/sales-discount.js';
 import { baseCurrency, currencyPrecision } from '../../../../public/base-currency.js';
 import { minorUnits, priceForeignInvoice, settlementAmounts } from '../../../../public/invoice-currency.js';
 import { priceLines } from '../../../../public/invoice-lines.js';
+import { invoiceTemplates } from '../../../../public/sales-tax-templates.js';
+import { invoiceTax } from '../../../../public/professional-tax.js';
 import { accountLabel } from '../ledger/account-scope.js';
 
 // Company headers come from the posting snapshot. Keep the trading party's
@@ -98,6 +100,9 @@ export function editorLine(line,id,state) {
   const fields = { product:line.product ?? 'item', item:line.item ?? '', location:line.location ?? '',
     qty:line.qty ?? '', price:line.listRate ?? line.price ?? '', discountRate:line.discountRate ?? '', freight:line.freight ?? '0',
     taxRate:line.taxRate ?? '0', taxTemplate:line.taxTemplate ?? '', flock:line.flock ?? '', pack:line.pack ?? '30' };
+  // A draft can store the visible code alongside an automatic suggestion.
+  // On reopening, let date, customer and item changes resolve it afresh.
+  if (/^(automatic|tax-rule)\//.test(line.taxRevision)) fields.taxTemplate='';
   const prefix = rowPrefix(id);
   for (const key of ['book','center']) if (line[key]) fields[prefix+key] = line[key];
   for (const [key,value] of Object.entries(line.dimensions ?? {})) fields[prefix+dimensionKey(key)] = value;
@@ -131,15 +136,23 @@ export function draftTotals(state,event) {
   const rate = quote ? minorUnits(quote.fxRate,6) : 1000000;
   if (!rate) return null;
   const rows = [];
+  const frozen=event.postedSalesTax ?? event.postedPurchaseTax;
+  const sources=frozen ?? invoiceTemplates(state).filter(t=>t.appliesTo===event.type && t.date<=event.date);
+  const templates=new Map(sources.map(t=>[t.code,t]));
   for (const line of lines) {
     const quantity = minorUnits(line.qty,3);
     const price = minorUnits(line.discountRate ? discountedRate(line.listRate,line.discountRate) : line.price,4);
-    const vat = minorUnits(line.taxRate ?? '0',2);
+    const automatic=!frozen && /^(automatic|tax-rule|item-tax)\//.test(line.taxRevision);
+    const match=automatic && invoiceTax({...state,taxSources:sources},event,line);
+    const key=automatic ? match?.template : line.taxTemplate;
+    const template=templates.get(key);
+    if (!frozen && ((key && !template) || (automatic && !match))) return null;
+    const vat = minorUnits(match?.percent ?? template?.percent ?? line.taxRate ?? '0',2);
     const freight = event.type==='purchase' ? minorUnits(line.freight ?? '0',precision) : 0;
     if (!quantity || price===null || vat===null || freight===null) return null;
     const values = priceForeignInvoice({quantity,price,freight,vat:0,precision,rate,basePrecision});
     if (!values) return null;
-    rows.push({net:values.net,vat});
+    rows.push({net:values.net,vat,qty:line.qty,template:template?.version ? template : undefined});
   }
   const total = priceLines(rows,precision,rate,basePrecision);
   return total && {...total,currency:quote ? quote.currency : baseCurrency(state),precision};

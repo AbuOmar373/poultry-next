@@ -61,3 +61,57 @@ itemBrowserTest('اختيار حساب الدفع وإضافته من سداد �
     const detail = page.locator('#dialog .detail-list > div').filter({ hasText: 'حساب الدفع' });
     assert.match(await detail.innerText(), /1108 · بنك المزرعة/);
   });
+
+itemBrowserTest('تحصيل جزء من المستحق في الصندوق ثم قبض الباقي في البنك الافتراضي من لوحة المحاسبة',
+  'quick-receive', async ({ page, origin, post, submit }) => {
+    const date = '2025-01-01';
+    await post('settings', { start: date, name: 'المزرعة' });
+    await post('event', { event: { type: 'open_due', date, ref: 'DUE', direction: 'ar', party: 'العميل', amount: '40' } });
+    await page.goto(origin + '/accounts?month=2025-01', { waitUntil: 'domcontentloaded' });
+    await page.locator('.acc-shortcuts [data-action=event][data-value=receive]').click();
+    const form = page.locator('#event-form[data-type=receive]');
+    const account = form.locator('[name=cashAccount]');
+    const amount = form.locator('[name=amount]');
+    await account.waitFor();
+    assert.match(await form.locator('label[for=f-cashAccount]').innerText(), /حساب التحصيل/);
+    assert(await account.evaluate(el => el.required && !el.disabled));
+    assert.equal(await account.locator('option[value="111"]').innerText(), '111 · البنك');
+    assert.equal(await account.locator('option[value="1001"]').innerText(), '1001 · الصندوق');
+    assert.equal(await account.inputValue(), '111');
+    await form.locator('[name=invoice]').selectOption('DUE');
+    await amount.fill('15.25');
+    await account.click();
+    await page.locator('#choice-search').fill('1001');
+    await page.locator('#choice-results [role=option]').filter({ hasText: 'الصندوق' }).click();
+    assert.equal(await account.inputValue(), '1001');
+    const { event: cash } = await submit(form, 'event');
+    assert.equal(cash.cashAccount, '1001');
+    const movement = page.locator('.acc-daily tr').filter({ hasText: cash.ref });
+    assert.match(await movement.innerText(), /الصندوق/);
+
+    const settle = page.locator('.acc-daily [data-action=settle][data-value=DUE]');
+    await settle.click();
+    await account.waitFor();
+    assert.equal(await account.inputValue(), '111');
+    assert.equal(await amount.inputValue(), '24.75');
+    await account.selectOption('1001');
+    assert.match(await account.locator('..').innerText(), /15\.25 SAR/);
+    await form.locator('[data-action=close-dialog]').click();
+    await settle.click();
+    await account.waitFor();
+    assert.equal(await account.inputValue(), '111');
+    assert.match(await account.locator('..').innerText(), /0\.00 SAR/);
+    const { event: bank } = await submit(form, 'event');
+    assert.equal(bank.cashAccount, '111');
+    const response = await page.request.get(origin + '/api/state?month=2025-01');
+    assert(response.ok());
+    const { journal, balances } = await response.json();
+    const lines = ref => journal.find(row => row.ref === ref).lines.map(l => [l.account, l.debit, l.credit]);
+    assert.deepEqual(lines(cash.ref), [['1001', 1525, 0], ['112', 0, 1525]]);
+    assert.deepEqual(lines(bank.ref), [['111', 2475, 0], ['112', 0, 2475]]);
+    assert.deepEqual([balances['111'], balances['1001'], balances['112']], [2475, 1525, 0]);
+    assert.match(await page.locator('.acc-daily tr').filter({ hasText: bank.ref }).innerText(), /البنك/);
+    await movement.locator('[data-action=detail]').click();
+    const detail = page.locator('#dialog .detail-list > div').filter({ hasText: 'حساب التحصيل' });
+    assert.match(await detail.innerText(), /1001 · الصندوق/);
+  });

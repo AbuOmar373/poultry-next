@@ -4,6 +4,7 @@ import { farmRoute } from '../public/farm-routes.js';
 import { accountTypes } from '../public/account-types.js';
 import { accountTypeLabels } from '../app/accounts/_components/ledger/account-types.js';
 import { extraAccountingFields } from '../app/accounts/_components/ledger/forms.js';
+import { templateInput } from '../app/accounts/_components/ledger/templates.js';
 import { accountingReport, exportAccountingReport } from '../app/accounts/_components/reports/financial.js';
 
 const chartOfAccounts = [
@@ -67,6 +68,32 @@ test('يعرض السداد الحسابات النقدية القابلة لل�
   assert.equal(field(undefined,'120').value,'120');
   assert.equal(field('132').value,'');
   assert.equal(field(undefined,'141').value,'');
+});
+
+test('يبدأ التحصيل بالبنك 111 ويحمي الحسابات الموقوفة حتى لو بقي خيار واحد', () => {
+  const bank = { code:'111', name:'البنك', cash:true };
+  const cash = { code:'1001', name:'الصندوق', cash:true };
+  const state = {
+    accountingSettings:{cashAccount:'1001'},
+    setup:[{type:'payment_mode',ref:'CASH',name:'نقدي',defaultAccount:'1001'}],
+  };
+  const receipt = chartOfAccounts => extraAccountingFields('receive', {
+    tr:String, sf:(name,label,options,value,required)=>({name,label,options,value,required}),
+    state:{...state,chartOfAccounts},
+  }).find(f=>f.name==='cashAccount');
+  const account = receipt([bank, cash]);
+  assert.equal(account.label,'حساب التحصيل');
+  assert.equal(account.value,'111');
+  assert.equal(account.required,true);
+  assert.equal(receipt([bank]).value,'111');
+  const blocked = receipt([{...bank,parent:'11'}, {code:'11',isGroup:true,frozen:true}, cash]);
+  assert.deepEqual(blocked.options,[['1001','1001 · الصندوق']]);
+  assert.equal(blocked.value,'');
+  const form = {dataset:{type:'receive'},elements:{cashAccount:account}};
+  templateInput({form,name:'paymentMode',value:'CASH'},state);
+  assert.equal(account.value,'1001');
+  templateInput({form,name:'paymentMode',value:''},state);
+  assert.equal(account.value,'111');
 });
 
 test('تحافظ أنواع الحسابات وخيارات السداد على القيم الداخلية عند الترجمة وتحديث الرقم', () => {

@@ -92,8 +92,8 @@ test('الفوترة والإشعارات والجدولة البنكية وال
       const pro = page.locator(menu+'.professional-nav');
       await openMenu();
       assert.equal(await pro.locator('[aria-current=page]').innerText(),'الصفحة الرئيسية');
-      assert.equal(await pro.locator('a[data-action=acc-link]').count(),45);
-      for (const statement of ['customers','suppliers','cheque-register','cheque-templates'])
+      assert.equal(await pro.locator('a[data-action=acc-link]').count(),46);
+      for (const statement of ['customers','suppliers','cheque-register','cheque-templates','bank-clearance-summary'])
         assert.equal(await pro.locator('a[href^="/accounts/'+statement+'"]').count(),1);
       assert.equal(await pro.locator('a:last-child.acc-nav-back').innerText(),'العودة للنظام العادي');
       assert.deepEqual(await pro.locator('.acc-nav-group summary').allTextContents(),
@@ -131,7 +131,7 @@ test('الفوترة والإشعارات والجدولة البنكية وال
       const destinations = await links.evaluateAll(items => items.map(item => ({
         label:item.textContent, href:item.href,
       })));
-      assert.equal(new Set(destinations.map(row=>row.href)).size,45);
+      assert.equal(new Set(destinations.map(row=>row.href)).size,46);
       for (const [index, {label,href}] of destinations.entries()) {
         await links.nth(index).evaluate(link => link.click());
         // Bank reconciliation loads earlier transactions before updating the URL.
@@ -347,7 +347,12 @@ test('الفوترة والإشعارات والجدولة البنكية وال
     assert.equal(synced.banking.cheques[0].clearance.ref,synced.fx.movements.find(m=>m.ref==='MULTI-P-EUR').clearance.ref);
     assert.equal(synced.bankFeed.rows.filter(r=>r.fxAccount && r.clearanceRef).length,3);
     await jump('bank-clearance-summary');
-    assert.match(await page.locator('.accounting').innerText(),/EUR/);
+    const summary = page.locator('#acc-bc-filters');
+    await summary.locator('[name=bankAccount]').selectOption('fx:EUR-W');
+    await summary.locator('[type=submit]').click();
+    await page.waitForURL(url=>url.searchParams.get('fxAccount')==='EUR-W');
+    const eurCheque = page.locator('.bc-entries tbody tr').filter({hasText:'MULTI-P-EUR'});
+    assert.match(await eurCheque.locator('td').nth(6).innerText(),/4\.50 EUR/);
     await jump('currencies');
     await button('acc-statement','fx:USD-W').click();
     const statement = page.locator('#acc-statement');

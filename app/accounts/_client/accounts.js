@@ -12,6 +12,7 @@ import { createChart } from './chart.js';
 import { accountingPage, accountingURL, invoicePrint, extensionFor, openStatement, accountingDialog } from '../_components/index.js';
 import { isProfessional } from '../_components/professional-menu.js';
 import { farmRoute } from '../../../public/farm-routes.js';
+import { clearancePath } from '../../../public/bank-filters.js';
 import { submitBankFilters,bankSelected } from './bank-feed.js';
 import {defaultBank} from '../_components/banking/reconciliation.js';
 import { saveAccountingForm } from '../_api/accounting.js';
@@ -58,7 +59,8 @@ export function createAccounts(ui) {
     journals.resetSelection();
     const previous=model.accountingPath;
     model.accountingPath = route.url;
-    if (route.url.split('?')[0]==='/accounts/bank-reconciliation' &&
+    if ((clearancePath(route.url) && !model.state.bankClearance && model.state.lastPostingMonth>model.month) ||
+        route.url.split('?')[0]==='/accounts/bank-reconciliation' &&
         previous.split('?')[0]!=='/accounts/bank-reconciliation' &&
         (model.state.bankFeed?.from || model.month+'-01')>model.state.start) {
       return refresh().then(()=>{
@@ -127,7 +129,7 @@ export function createAccounts(ui) {
       const picked=a.startsWith('acc-feed-') || a.startsWith('acc-ba-') || a.startsWith('acc-br-')?bankSelected(ui.root):null;
       d.reopen = () => {
         const ctx=accountingContext();
-        if (picked) {
+        if (picked || a.startsWith('acc-ptpl-') || a.startsWith('acc-ptax-')) {
           const [path,query]=model.accountingPath.split('?');
           Object.assign(ctx,{bankSelection:picked,view:path.split('/')[2],params:new URLSearchParams(query)});
           if (ctx.view==='bank-reconciliation') defaultBank(ctx);
@@ -166,6 +168,11 @@ export function createAccounts(ui) {
         raw[key]?params.set(key,raw[key]):params.delete(key);
       return openAccounting('/accounts/bank-accounts?'+params,false);
     }
+    if (f.id==='acc-stax-filters' || f.id==='acc-ptpl-filters') {
+      const params=new URLSearchParams(new FormData(f));
+      params.set('section',f.id==='acc-ptpl-filters'?'purchase-tax-template':'sales-tax-template');
+      return openAccounting(accountingURL('tax-templates',params,true),false);
+    }
     if (f.id==='acc-cp-filters') {
       const params = new URLSearchParams(new FormData(f));
       return openAccounting(accountingURL('cheque-templates',params,isProfessional(model.accountingPath)),false);
@@ -182,7 +189,7 @@ export function createAccounts(ui) {
         return toast(tr('راجع فترة سجل الشيكات والفلاتر المحددة.'),true);
       return openAccounting(route,false);
     }
-    if (f.id==='acc-bf-filters' || f.id==='acc-br-filters') return submitBankFilters(ui,openAccounting,f,raw);
+    if (['acc-bf-filters','acc-br-filters','acc-bc-filters'].includes(f.id)) return submitBankFilters(ui,openAccounting,f,raw);
     if (f.id==='acc-ap-create') return createPayableDrafts(ui,f,save);
     if (f.id==='acc-ar-filters') return submitReceivables(ui,openAccounting,f);
     if (f.id==='acc-cs-filters') return submitCustomers(ui,openAccounting,f);

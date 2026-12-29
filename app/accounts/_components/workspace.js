@@ -6,6 +6,7 @@ import { professionalSetup } from './ledger/professional-setup.js';
 import { policyPanel } from './ledger/policy.js';
 import { extensionPage } from './extensions.js';
 import {render as bankReconciliation,defaultBank} from './banking/reconciliation.js';
+import {summaryDefaults} from './banking/clearance-summary.js';
 import { accountingReport, exportAccountingReport } from './reports/financial.js';
 import { partyView, partyExport, invoiceSide, invoiceCutoff } from './parties/statements.js';
 import { renderBalanceAging } from './parties/balance-aging.js';
@@ -208,6 +209,7 @@ export function accountingPage(context, path, exporting = false) {
   const directory=view==='bank-accounts' && state.bankDirectory;
   const reconciliation=view==='bank-reconciliation' && state.bankFeed;
   if (reconciliation) defaultBank(ctx);
+  if (view==='bank-clearance-summary') ctx.clearance=summaryDefaults(ctx);
   const title = directory?tr('حساب مصرفي'):focus?.current?.label ?? items[view];
   const extension = extensionPage(view);
   const aging=['receivables','payables'].includes(view) && params.has('account') && params.has('glFrom') && params.has('glTo');
@@ -247,8 +249,9 @@ export function accountingPage(context, path, exporting = false) {
   const tools = (!unavailable && !['period-closing','settings'].includes(view) ? btn(tr('تصدير التقرير'), 'acc-export', '', 'small', 'download') : '') +
     btn(tr('طباعة'), 'acc-print', '', 'small');
   const statement=['balance-sheet','profit-and-loss','cash-flow'].includes(view);
-  const bank=view==='bank-feed' || reconciliation;
-  const currency=view==='cheque-register' || view==='cheque-templates'?baseCurrency(state):
+  const bank=view==='bank-feed' || reconciliation || ctx.clearance && params.get('bcView')==='entries';
+  const currency=ctx.clearance && !bank?tr('عملة الحساب'):
+    view==='cheque-register' || view==='cheque-templates'?baseCurrency(state):
     directory?(directory.accounts.find(a=>a.ref===params.get('baRef'))?.currency || baseCurrency(state)):
     bank?((state.fx?.accounts || []).find(a=>a.ref===params.get('fxAccount'))?.currency || baseCurrency(state)):
     partyStatement?(params.get('csMode')===statementItems(view==='suppliers') && params.get('csFlags')?.split(',').includes('currency')?

@@ -112,7 +112,7 @@ export function createRecordDialogs(ui) {
       transactionRef: tr('مرجع الحركة'),
       allocatedAmount: tr('مبلغ المطابقة'),
       postedBankRow: tr('معرّف الحركة البنكية'),
-      cashAccount: e.type === 'pay' ? tr('حساب الدفع') : tr('حساب نقدي'),
+      cashAccount: e.type === 'pay' ? tr('حساب الدفع') : e.type === 'receive' ? tr('حساب التحصيل') : tr('حساب نقدي'),
       dueDate: tr('تاريخ الاستحقاق'),
       taxRate: tr('ضريبة القيمة المضافة (%)'),
       refundAmount: tr('المبلغ المسترد'), withholdingRate: tr('نسبة الاستقطاع'),
@@ -204,7 +204,7 @@ export function createRecordDialogs(ui) {
       model.state.invoices?.find(row => row.ref === (e.invoice ?? e.ref))?.foreign;
     const details = e.type === 'asset_edit' && !e.barn && !e.allocationScope ? { ...e, allocationScope: null } :
       foreign ? { ...e, currency:foreign.currency, fxRate:foreign.fxRate } : { ...e };
-    if (e.type === 'pay' && !e.fxAccount) {
+    if ((e.type === 'pay' || e.type === 'receive') && !e.fxAccount) {
       const account = model.state.chartOfAccounts?.find(row => row.code === (e.cashAccount ?? '111'));
       if (account) details.cashAccount = accountLabel(account);
     }

@@ -100,10 +100,11 @@ function invoiceTrends({ state, tr }, from, invoices) {
 }
 
 function taxRegister({ state, tr, TYPE }, from, invoices) {
-  const lines = invoices.map(({ event, ref, date, type, sale, net, tax }) => [
+  const lines = invoices.map(({ event, ref, date, type, sale, net, tax, outputTax=tax, inputTax=tax }) => [
     date, reference(ref), TYPE[type], event.party,
-    event.taxRate == null ? null : { percent: Number(event.taxRate) }, net,
-    sale ? tax : 0, sale ? 0 : tax, sale ? tax : -tax,
+    event.taxRate == null || ((event.postedSalesTax || event.postedPurchaseTax) && !Number(event.taxRate) && (outputTax || inputTax)) ?
+      null : { percent: Number(event.taxRate) }, net,
+    sale ? outputTax : 0, sale ? 0 : inputTax, sale ? outputTax : -inputTax,
   ]);
   // Include manual tax adjustments and reversals in the account movement
   // without presenting them as tax charged on a sales or purchase invoice.

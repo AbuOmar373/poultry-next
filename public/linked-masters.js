@@ -12,7 +12,7 @@ export function linkedMasterKind(control) {
   if ((form === 'acc-ptax-item-tax' || form === 'acc-ptax-tax-rule') && control.name === 'item') return 'item';
   if (form === 'acc-costitem' && control.name === 'serviceItem') return 'item';
   if (form !== 'event-form') return;
-  if (control.name === 'cashAccount' && control.form.dataset?.type === 'pay') return 'account';
+  if (control.name === 'cashAccount' && ['pay', 'receive'].includes(control.form.dataset?.type)) return 'account';
   if (control.name === 'assetItem' && ['asset', 'open_asset'].includes(control.form.dataset?.type)) return 'item';
   if (control.name === 'item' || control.name === 'barn') return control.name;
   if (control.name === 'location' || control.name === 'to') return 'location';
@@ -45,7 +45,8 @@ export function createLinkedMasters({ tr, E, dialog, formHTML, tf, sf, itemDesk,
           id: 'linked-number', maxLength: 50 },
       ];
       dialog(tr('إضافة حساب بنك أو صندوق'),
-        tr('يبدأ الحساب برصيد صفر. أضف رصيدًا قبل السداد منه.'),
+        control.form.dataset.type === 'receive' ? tr('يبدأ الحساب برصيد صفر.') :
+          tr('يبدأ الحساب برصيد صفر. أضف رصيدًا قبل السداد منه.'),
         formHTML('linked-master-form', fields, '<input type="hidden" name="group" value="asset">', 'data-kind="account"'),
         overlay);
     } else {

@@ -77,6 +77,7 @@ test('فواتير الشراء',async t=>{
     assert.equal(view.invoices[0].balance,3100);
     assert.equal(view.invoices[0].total,4600);
     assert.equal(view.events.find(e=>e.ref===result.paymentRef).type,'pay');
+    assert.equal(view.events.find(e=>e.ref===result.paymentRef).postedInvoicePayment,true);
     assert.equal(view.events.find(e=>e.ref==='P1').purchaseOrder,'ORDER');
     assert.equal(view.events.find(e=>e.ref==='P1').lines[0].taxTemplate,'VAT');
     await draft(submit,409);

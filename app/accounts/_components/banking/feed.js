@@ -291,7 +291,8 @@ export function render(ctx, exporting) {
   }), {empty:tr('لا توجد حركات في الفترة'),hint:tr('زامن الحساب أو اختر شهرًا آخر.')});
   const tools = (selected?.fxAccount ? link('currency-ledger',tr('دفتر العملات'),filters(selected),'btn small') : '')+
     link('bank-reconciliation',tr('التسوية البنكية'),{...(selected?filters(selected):{}),bfFrom:f.from,bfTo:f.to},'btn small') +
-    link('bank-clearance-summary',tr('ملخص المطابقة البنكية'),{},'btn small');
+    link('bank-clearance-summary',tr('ملخص المطابقة البنكية'),
+      {...(selected?filters(selected):{}),bfFrom:f.from,bfTo:f.to},'btn small');
   const batch='<div class="actions bf-selection" hidden><strong data-bf-count></strong>'+
     btn(tr('إنشاء مستند ومطابقته'),'acc-feed-entry','','small')+btn(tr('تسجيل دفعة'),'acc-feed-payment','','small')+
     btn(tr('تحويل داخلي'),'acc-feed-transfer','','small')+btn(tr('توزيع المطابقة'),'acc-feed-batch','','small')+'</div>';

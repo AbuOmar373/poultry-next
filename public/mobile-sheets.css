@@ -1,14 +1,20 @@
-/* Loaded for phone screens only. Leave the navigation drawer and the
-   bank editor's explicit full-screen mode independent. */
+/* Loaded for phone screens only. */
 html:has(.dialog[open], #choice-advanced[open], .choice-jump) {
   overflow: hidden;
   overscroll-behavior: none;
 }
 
-:is(dialog.dialog, #choice-advanced, #choice-popup.choice-jump):not(:has(#acc-feed-entry[data-expanded])) {
+:is(dialog.dialog, #choice-advanced, #choice-popup.choice-jump) {
   position: fixed;
   inset: auto 0 var(--sheet-bottom, 0px);
   margin: 0;
+}
+/* The expanded editor fills the visible space above the keyboard. */
+#dialog:has(#acc-feed-entry[data-expanded]) {
+  height: var(--sheet-viewport, 100dvh);
+  max-height: var(--sheet-viewport, 100dvh);
+}
+:is(dialog.dialog, #choice-advanced, #choice-popup.choice-jump):not(:has(#acc-feed-entry[data-expanded])) {
   width: 100%;
   max-width: none;
   max-height: calc(var(--sheet-viewport, 100dvh) * .9);
@@ -103,6 +109,11 @@ dialog.dialog:not(:has(#acc-feed-entry[data-expanded])) > .dialog-body:has(.form
   font-size: 16px;
 }
 .dialog .field :is(input, select, textarea):focus-visible { outline: 2px solid var(--green); outline-offset: 0; }
+/* Keep small custom controls from triggering browser zoom on focus. */
+:is(#dialog, dialog.dialog)[open] :is(input:not([type=checkbox], [type=radio], [type=file], [type=color]), textarea) {
+  font-size: max(16px, 1rem);
+}
+dialog.dialog[open] textarea { max-height: calc(var(--sheet-viewport, 100dvh) * .65); }
 #action-question { margin: 0; font-size: 15px; color: #333; line-height: 1.7; }
 
 /* Short sheets shrink to fit. On long forms the actions stay in reach. */
@@ -122,6 +133,12 @@ dialog.dialog:not(:has(#acc-feed-entry[data-expanded])) .plan-actions > .form-fo
   margin: 0;
   padding: 0;
   border: 0;
+}
+/* If the field cannot fit between the two sticky bars, scroll them with it. */
+dialog:is(.dialog, #choice-advanced)[open][data-scroll-actions] > :is(.dialog-head, header),
+dialog:is(.dialog, #dialog)[open][data-scroll-actions] > .dialog-body :is(.form-foot, .plan-actions) {
+  position: relative;
+  inset-block: auto;
 }
 .dialog .form-foot > .btn {
   flex: 1 1 min(100px, 28%);

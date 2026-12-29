@@ -117,7 +117,7 @@ export function createChanges(ui) {
           for (const key of ['from','tbFrom','tbTo','tbYear']) params.delete(key);
           model.accountingPath='/accounts/trial-balance?'+params;
         }
-        if (model.page==='accounts' && ['/accounts/bank-feed','/accounts/bank-reconciliation'].includes(statementPath)) {
+        if (model.page==='accounts' && ['/accounts/bank-feed','/accounts/bank-reconciliation','/accounts/bank-clearance-summary'].includes(statementPath)) {
           const params=new URLSearchParams(pathBefore.split('?')[1]);
           for (const key of ['bfFrom','bfTo','bfRow','bfBatch','brFrom','brTo','brBasis']) params.delete(key);
           model.accountingPath=statementPath+'?'+params;

@@ -123,10 +123,12 @@ export function salesRegister(ctx) {
   const period = params.get('period') || 'all';
   const status = params.get('status') || '';
   const party = params.get('party') || '';
+  const template=params.get('stRef');
   const from = period==='month' ? month : period==='year' ? budgetYear(state,month).from : '';
   const scale = moneyScale(state);
   const items = new Map(state.items?.map(i=>[i.code,i]));
   const filtered = rows.filter(r=>{
+    if (template && !(r.event?.lines ?? [r.event]).some(l=>l?.taxTemplate===template)) return false;
     if (from && (r.date.slice(0,7)<from || r.date.slice(0,7)>month)) return false;
     if (party && party!==r.key || !applies(r,status)) return false;
     if (s.start && r.date<s.start || s.end && r.date>s.end) return false;

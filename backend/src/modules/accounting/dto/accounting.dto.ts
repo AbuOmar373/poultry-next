@@ -50,7 +50,8 @@ export class AccountingSettingsDto {
 
 export class ProfessionalSettingsDto {
   kind!: 'company' | 'fiscal-year' | 'dimension' | 'account-category' | 'item-tax' | 'tax-rule'
-    | 'distribution' | 'annual-budget' | 'allocation' | 'policy' | 'subscriptions' | 'custom-dimension';
+    | 'distribution' | 'annual-budget' | 'allocation' | 'policy' | 'subscriptions' | 'custom-dimension'
+    | 'sales-tax-template' | 'purchase-tax-template';
   code!: string;
   version!: number;
   values!: Record<string, unknown>;

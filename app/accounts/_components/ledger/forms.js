@@ -68,7 +68,7 @@ export function selectQuote(field, rates, currency, initial, tr, base = baseCurr
 // invoices only need a wallet quote, matching currencies share one quote.
 export function settlementInput(form, {state, tr, F, month, monthName}, changed) {
   const source = form?.elements.cashAccount;
-  if (form?.dataset?.type === 'pay' && source) {
+  if (source && ['pay', 'receive'].includes(form.dataset?.type)) {
     const policy = state.professional?.find(r => r.kind === 'policy' && !r.disabled);
     const value = policy?.showBalances === false ? null : state.balances?.[source.value];
     const balance = value == null ? '' : [tr('الرصيد الدفتري'), month && monthName?.(month),
@@ -201,17 +201,20 @@ export function extraAccountingFields(type, { state, tr, df, nf, sf }) {
   const setup = setupFields(type,{state,tr,sf});
   const mode = setup.find(field => field.name === 'paymentMode')?.value;
   const selected = mode && state.setup.find(row => row.ref === mode)?.defaultAccount;
-  const preferred = selected || settings?.cashAccount || '111';
+  const preferred = type === 'receive' ? '111' : selected || settings?.cashAccount || '111';
   if (type === 'pay') {
     fields.push({ ...nf('withholdingRate', tr('نسبة الاستقطاع'), '', '0.01'), max:99.99, required:false,
       help: tr('للموردين فقط. أدخل مبلغ السداد قبل الاستقطاع. يُدفع الصافي ويُثبت الفرق كمستحق.') });
+  }
+  if (type === 'pay' || type === 'receive') {
+    const label = type === 'receive' ? tr('حساب التحصيل') : tr('حساب الدفع');
     const blocked = restrictedAccounts(state.chartOfAccounts);
     const cash = state.chartOfAccounts.filter(a => a.cash && !a.isGroup && !blocked.has(a.code))
       .map(a => [a.code, accountLabel(a)]);
     // A blocked default requires a new choice, never a silent switch to another ledger.
-    fields.unshift({ ...sf('cashAccount', tr('حساب الدفع'), cash,
+    fields.unshift({ ...sf('cashAccount', label, cash,
       cash.some(([code]) => code === preferred) ? preferred : '', true, tr('الرصيد الدفتري')), full: true });
-  } else if (['capital','draw','open_cash','receive'].includes(type)) {
+  } else if (['capital','draw','open_cash'].includes(type)) {
     const cash = state.chartOfAccounts.filter(a => a.cash).map(a => [a.code, accountLabel(a)]);
     if (cash.length > 1) fields.push(sf('cashAccount', tr('حساب نقدي'), cash, preferred));
   }

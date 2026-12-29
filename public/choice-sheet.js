@@ -30,9 +30,6 @@ export function choiceSheet(title, dismiss) {
     event.preventDefault();
     dismiss();
   };
-  panel.addEventListener('click', event => {
-    if (event.target === panel && event.clientY < panel.getBoundingClientRect().top) dismiss();
-  });
   panel.addEventListener('dismiss', dismiss);
   return panel;
 }

@@ -100,6 +100,8 @@ export function createSession(ui) {
     model.stopLanguageUpdates?.();
     try {
       await ui.auth.logout();
+      // Let the profile menu finish going back before replacing the URL with /login.
+      await ui.mobileBack.settled();
       endSession();
     } finally {
       model.loading = false;

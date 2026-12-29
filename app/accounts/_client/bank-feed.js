@@ -15,16 +15,19 @@ export async function submitBankFilters(ui,open,form,raw) {
   else if (bankAccount) params.set('account',bankAccount);
   for (const [key,value] of Object.entries(fields)) if (value) params.set(key,value);
   const reconcile=form.id==='acc-br-filters';
+  const summary=form.id==='acc-bc-filters';
+  if (summary && !bankAccount) return warn();
   if (reconcile && !fields.brBasis) {
     params.delete('brFrom');
     params.delete('brTo');
   }
   if (reconcile && fields.brBasis && (!ledgerDate(fields.brFrom) || !ledgerDate(fields.brTo) ||
       fields.brFrom>fields.brTo)) return warn();
-  const route=farmRoute((reconcile?'/accounts/bank-reconciliation?':'/accounts/bank-feed?')+params);
+  const page=summary?'bank-clearance-summary':reconcile?'bank-reconciliation':'bank-feed';
+  const route=farmRoute('/accounts/'+page+'?'+params);
   if (route.params.has('bfInvalid')) return warn();
   const month=model.month;
-  if (reconcile || month<to.slice(0,7) || from<(model.state.bankFeed?.from || month+'-01')) {
+  if (reconcile || summary || month<to.slice(0,7) || from<(model.state.bankFeed?.from || month+'-01')) {
     model.accountingPath=route.url;
     if (month<to.slice(0,7)) model.month=to.slice(0,7);
     try {await ui.workspace.refresh();}

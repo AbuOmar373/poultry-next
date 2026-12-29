@@ -41,7 +41,7 @@ export function deliveryDialog(ctx,action,ref) {
   const title = (purchase?tr('إشعار الاستلام'):tr('إشعار التسليم'))+(doc.cancelled?' · '+tr('ملغاة'):'');
   dialog(title,ref,'<article class="acc-invoice"><h2>'+E(title)+'</h2>'+body+
     (sources.length ? deliveryLines(ctx,sources):'')+'</article><div class="form-foot">'+
-    btn(tr('طباعة'),'acc-print','','primary')+(doc.cancelled || ['receivables','payables'].includes(ctx.view)?'':btn(cancelLabel,'acc-sales-delivery-cancel',ref,'danger'))+'</div>');
+    btn(tr('طباعة'),'acc-print','','primary')+(doc.cancelled || ['receivables','payables','tax-templates'].includes(ctx.view)?'':btn(cancelLabel,'acc-sales-delivery-cancel',ref,'danger'))+'</div>');
 }
 
 export function salesDetail(ctx,row) {

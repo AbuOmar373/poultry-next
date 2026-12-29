@@ -549,7 +549,7 @@ export function createItemDesk({
           tr('فئات الاستقطاع'),
           input('purchaseTaxCategory', tr('فئة ضريبة المشتريات')),
           input('salesTaxCategory', tr('فئة ضريبة المبيعات')),
-          `<p class="caption field full">${tr('تُحفظ الفئات للرجوع إليها ولا تغيّر قيمة القيود المحاسبية.')}</p>`,
+          `<p class="caption field full">${tr('تُطبّق فئة المبيعات أو المشتريات قالبها الساري عند غياب ضريبة صنف أو قاعدة أكثر تحديدًا.')}</p>`,
         ),
       ],
       [

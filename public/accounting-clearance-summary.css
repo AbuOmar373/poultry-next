@@ -1,0 +1,64 @@
+.bc-desk .bc-primary { display:grid; gap:12px; align-items:end; grid-template-columns:minmax(165px,1.9fr) repeat(2,minmax(146px,1fr)) minmax(128px,1fr) auto; }
+.bc-primary .btn { min-height:40px; }
+.bc-desk .bf-footer { align-items:end; justify-content:start; gap:15px; }
+.bc-desk .bf-footer > .gl-field { flex:1 1 18rem; max-width:30rem; }
+.bc-desk .bf-footer > details { flex:0 1 auto; }
+.bc-desk .bf-footer > details[open] { order:3; flex-basis:100%; }
+.bc-desk .bf-footer summary { padding-block:8px; }
+.bc-desk .bf-footer > .btn { margin-inline-start:auto; }
+.bc-desk .panel-header .actions { gap:6px; flex-wrap:wrap; }
+.bc-desk .table-wrap { overflow:auto; }
+.bc-desk .table-wrap :is(td,th) { padding:11px 9px; }
+.bc-desk .table-wrap td:first-child { min-width:6.8rem; }
+.bc-desk .bc-entries .table-wrap :is(td,th):nth-child(6) { min-width:8.3rem; }
+.bc-desk .table-wrap bdi { white-space:normal; }
+.bc-desk .table-wrap td > bdi,.bc-desk .table-wrap :is(td,th):nth-child(3) { white-space:nowrap; }
+.bc-desk .table-wrap :is(.btn,.acc-link) { max-width:100%; overflow-wrap:anywhere; white-space:normal; }
+.bc-desk .table-wrap button[data-action] { font-weight:750; padding:2px 3px; min-height:26px; }
+.bc-print-ref { display:none; }
+.bc-desk summary { cursor:pointer; color:var(--green); font-size:.85rem; font-weight:650; }
+.bc-desk .bc-entries details { margin-block-start:5px; }
+.bc-desk .bc-entries details[open] { min-width:11rem; }
+.bc-parts { margin-top:6px; padding:8px; background:var(--light); border-radius:9px; }
+.bc-parts small { margin-bottom:7px; }
+.bc-leg { display:grid; justify-items:start; font-size:.82rem; gap:4px; padding-bottom:6px; margin-bottom:6px; border-bottom:1px solid var(--line); }
+.bc-leg > div { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.bc-state { display:block; width:max-content; max-width:100%; border-radius:8px; padding:3px 8px; margin-top:4px; font-size:.8rem; font-weight:650; }
+.bc-state.cleared { background:var(--light); color:var(--green); }
+.bc-state.open { background:var(--bg); color:var(--muted); }
+.bc-state.partial { background:#bd8b2117; color:var(--warn); }
+.bc-negative { color:var(--bad); }
+.bc-desk .bc-stats > div { min-width:0; }
+.bc-desk .bc-stats > div > strong { display:block; }
+.bc-desk .bc-stats .num { white-space:normal; }
+@media(max-width:1120px) {
+  .bc-desk .bc-primary { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .bc-desk .bc-primary .gl-field:first-child { grid-column:1/-1; }
+}
+@media screen and (max-width:760px) {
+  .bc-desk .bf-nav .btn { flex:1 1 8rem; white-space:normal; text-align:center; }
+  .bc-desk .br-filters { padding:12px; }
+  .bc-desk .bc-primary { gap:8px; }
+  .bc-desk .bf-footer { gap:6px; }
+  .bc-desk .bf-footer > .gl-field { flex-basis:100%; max-width:none; }
+  .bc-desk .bf-filters input[type=date] { padding-inline:4px; font-size:.91rem; }
+  .bc-desk .bc-stats { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .bc-desk .bc-stats > div { padding:10px; }
+  .bc-desk .bc-stats > div > strong { font-size:1.04rem; }
+  .bc-desk .table-wrap table,.bc-desk .table-wrap tbody { display:block; min-width:0; width:100%; }
+  .bc-desk .table-wrap thead { position:absolute; clip-path:inset(100%); width:1px; height:1px; overflow:hidden; }
+  .bc-desk .table-wrap tr { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; border-block-start:1px solid var(--line); padding:14px; }
+  .bc-desk .table-wrap tr td[data-label] { display:block; width:auto; min-width:0!important; padding:0; border:0; white-space:normal; }
+  .bc-desk td[data-label]::before { display:block; content:attr(data-label); color:var(--muted); font-weight:550; font-size:.79rem; margin-block-end:4px; }
+  .bc-desk .table-wrap td > bdi,.bc-desk .table-wrap .num { white-space:normal; }
+  .bc-entries td:last-child,.bc-entries td:has(details[open]) { grid-column:1/-1; }
+  .bc-desk .bc-entries details[open] { min-width:0; }
+}
+@media print {
+  .bc-print-ref { display:inline; }
+  #app .bc-desk .acc-link:not(.btn) { display:inline; color:black; }
+  #app .bc-desk .table-wrap :is(details,progress) { display:none; }
+  .bc-desk .bc-stats { grid-template-columns:repeat(4,minmax(0,1fr)); }
+  .bc-desk .bc-stats > div > strong { font-size:10pt; }
+  .bc-desk .bc-state { color:black; }
+}

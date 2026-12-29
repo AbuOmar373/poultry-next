@@ -1,4 +1,5 @@
 // The dashboard snapshot is shared by every farm page for the selected month.
-export function loadFarmState(api, month, options, bankFrom) {
-  return api('state?month=' + encodeURIComponent(month) + (bankFrom?'&bankFrom='+encodeURIComponent(bankFrom):''), options);
+export function loadFarmState(api, month, options, bankFrom, clearanceSummary=false) {
+  return api('state?month=' + encodeURIComponent(month) + (bankFrom?'&bankFrom='+encodeURIComponent(bankFrom):'')+
+    (clearanceSummary?'&clearanceSummary=1':''), options);
 }

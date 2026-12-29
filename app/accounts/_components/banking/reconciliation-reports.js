@@ -196,7 +196,8 @@ export function render(ctx,f,exporting) {
     tr('لا توجد حركات في الفترة'),hint:tr('اختر فترة أخرى')});
   const period=referencePeriod(params);
   if (!statement) return panel(title,invalid?tr('حركات بتاريخ مطابقة يسبق الترحيل أو استحقاق الشيك.'):
-    period?tr('تاريخ المرجع')+' · '+period.referenceFrom+' — '+period.referenceTo:f.from+' — '+f.to,body);
+    period?tr('تاريخ المرجع')+' · '+period.referenceFrom+' — '+period.referenceTo:f.from+' — '+f.to,body,
+    invalid?'':link('bank-clearance-summary',tr('تفاصيل السندات'),{...bankField(c),bfFrom:f.from,bfTo:f.to},'btn small'));
   const invalidLink={...bankField(c),bfView:'invalid',bfFrom:f.from,bfTo:f.to,
     ...(params.has('brBook') && {brBook:params.get('brBook')})};
   const balance=table([tr('البيان'),tr('مدين'),tr('دائن')],totals(tr,report).map(([label,debit,credit],i)=>[

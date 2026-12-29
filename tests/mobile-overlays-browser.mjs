@@ -2,12 +2,36 @@ import assert from 'node:assert/strict';
 import { itemBrowserTest } from './fixtures/item-browser.mjs';
 
 // A phone keyboard can resize only the visual viewport.
-async function keyboardViewport(page, height) {
-  await page.evaluate(value => {
-    if (value) Object.defineProperty(visualViewport, 'height', { configurable: true, value });
-    else delete visualViewport.height;
+async function keyboardViewport(page, height, offsetTop = 0) {
+  await page.evaluate(values => {
+    for (const [key, value] of Object.entries(values)) {
+      if (values.height) Object.defineProperty(visualViewport, key, { configurable: true, value });
+      else delete visualViewport[key];
+    }
     visualViewport.dispatchEvent(new Event('resize'));
-  }, height);
+  }, { height, offsetTop });
+}
+
+async function expectAboveKeyboard(input) {
+  const bounds = await input.evaluate(async field => {
+    await new Promise(requestAnimationFrame);
+    const sheet = field.closest('dialog');
+    const panel = sheet.getBoundingClientRect();
+    const box = field.getBoundingClientRect();
+    const head = sheet.querySelector(':scope > .dialog-head, :scope > header').getBoundingClientRect();
+    const foot = field.form?.querySelector('.form-foot')?.getBoundingClientRect();
+    return {
+      focused: document.activeElement === field,
+      keyboard: visualViewport.offsetTop + visualViewport.height,
+      bottom: panel.bottom,
+      visible: box.top >= Math.max(head.bottom, visualViewport.offsetTop)
+        && box.bottom <= Math.min(panel.bottom, foot?.top ?? panel.bottom)
+        && document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) === field,
+    };
+  });
+  assert(bounds.focused);
+  assert(Math.abs(bounds.bottom - bounds.keyboard) < 1);
+  assert(bounds.visible, 'The focused field should be clear of the header, actions and keyboard');
 }
 
 async function expectSheet(locator) {
@@ -28,6 +52,63 @@ async function expectInputOnDemand(input) {
   await input.click();
   assert(await input.evaluate(el => el.matches(':focus')));
 }
+
+async function expectKeyboardDismissed(panel, input, dismiss) {
+  const draft = await input.inputValue();
+  assert(await input.evaluate(el => el.matches(':focus')));
+  await dismiss();
+  assert(await panel.isVisible(), 'Dismissing the keyboard must not close the active sheet');
+  assert.equal(await input.evaluate(el => el.matches(':focus')), false);
+  assert.equal(await input.inputValue(), draft);
+}
+
+async function backHidesKeyboard(page, panel, field) {
+  const url = page.url();
+  const index = await page.evaluate(() => navigation.currentEntry.index);
+  await keyboardViewport(page, 390, 54);
+  await expectKeyboardDismissed(panel, field, () => page.goBack());
+  assert.equal(page.url(), url);
+  assert.equal(await page.evaluate(() => navigation.currentEntry.index), index);
+  await keyboardViewport(page);
+}
+
+async function tapBackdropWhileEditing(page, panel, field) {
+  await keyboardViewport(page, 360);
+  await expectKeyboardDismissed(panel, field, () => page.mouse.click(12, 12));
+  await keyboardViewport(page);
+}
+
+itemBrowserTest('لمس الخلفية يخفي لوحة المفاتيح ثم يغلق النافذة العلوية فقط',
+  'mobile-backdrop', async ({ page, origin }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto(origin + '/items', { waitUntil: 'domcontentloaded' });
+    const sheet = page.locator('#dialog');
+    const child = page.locator('#group-overlay');
+    const name = sheet.locator('[name=name]');
+    const outside = () => page.mouse.click(12, 12);
+    await page.locator('.item-add [data-action=master]').click();
+    await name.fill('مسودة الصنف');
+    await sheet.locator('[data-action=group-inline]').click();
+    const group = child.locator('[name=name]');
+    await group.fill('مسودة المجموعة');
+    await tapBackdropWhileEditing(page, child, group);
+    await child.locator('.dialog-head h2').click();
+    assert(await child.isVisible());
+    await outside();
+    await child.waitFor({ state: 'hidden' });
+    assert(await sheet.isVisible());
+    assert.equal(await name.inputValue(), 'مسودة الصنف');
+
+    // A keyboard hidden by the OS can leave the input focused.
+    await name.click();
+    await keyboardViewport(page, 360);
+    await keyboardViewport(page);
+    await outside();
+    await sheet.waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => !history.state?.farmOverlay);
+    assert.equal(new URL(page.url()).pathname, '/items');
+  });
 
 itemBrowserTest('نافذة الجوال تثبّت الأزرار وتغلق بالسحب من المقبض مع بقاء مسودة النافذة الأم',
   'mobile-sheets', async ({ page, origin }) => {
@@ -116,6 +197,7 @@ itemBrowserTest('البحث في قوائم الجوال يختار القيمة
     assert.equal(await picker.locator('h2').innerText(), 'مجموعة الصنف');
     await expectInputOnDemand(search);
     await search.fill('other');
+    await tapBackdropWhileEditing(page, picker, search);
     assert.equal(await group.inputValue(), '');
     await results.filter({ hasText: 'مواد أخرى' }).click();
     assert.equal(await group.inputValue(), 'other');
@@ -234,6 +316,14 @@ itemBrowserTest('رجوع الجوال يغلق آخر قائمة أو نافذ�
     await expectInputOnDemand(drawer.locator('#choice-search'));
     await drawer.locator('#choice-search').fill('علف');
     await expectSheet(picker);
+    await tapBackdropWhileEditing(page, picker, drawer.locator('#choice-search'));
+    await page.mouse.click(12, 12);
+    await picker.waitFor({ state: 'hidden' });
+    assert(await drawer.isVisible());
+    await drawer.locator('[data-jump]').click();
+    await drawer.locator('#choice-search').click();
+    await drawer.locator('#choice-search').fill('علف');
+    await backHidesKeyboard(page, picker, drawer.locator('#choice-search'));
     await backCloses(picker);
     await backCloses(drawer);
 
@@ -254,14 +344,40 @@ itemBrowserTest('رجوع الجوال يغلق آخر قائمة أو نافذ�
     const form = dialog.locator('#master-form');
     const name = form.locator('[name=name]');
     await name.fill('صنف لم يُحفظ');
+    await expectKeyboardDismissed(dialog, name, () => dialog.locator('.dialog-head h2').click());
+    await name.click();
+    await tapBackdropWhileEditing(page, dialog, name);
     await form.locator('[name=group]').click();
+    const search = picker.locator('#choice-search');
+    await search.fill('other');
+    await backHidesKeyboard(page, picker, search);
     await backCloses(picker);
     assert(await form.isVisible());
     assert.equal(await name.inputValue(), 'صنف لم يُحفظ');
     await form.locator('[name=group]').click();
     await picker.locator('[data-choice-create]').click();
+    // Native dialog cancellation may arrive in place of a history event.
+    const child = page.locator('#group-overlay');
+    const groupName = child.locator('[name=name]');
+    await groupName.fill('مجموعة مؤقتة');
+    await keyboardViewport(page, 400);
+    await expectKeyboardDismissed(child, groupName, () => child.evaluate(el => el.requestClose()));
+    await keyboardViewport(page);
     await backCloses(page.locator('#group-inline-form'));
     assert.equal(await name.inputValue(), 'صنف لم يُحفظ');
+    await name.click();
+    // Some phones resize the whole layout along with the visual viewport.
+    await page.setViewportSize({ width: 390, height: 410 });
+    await expectKeyboardDismissed(dialog, name, () => page.goBack());
+    await page.setViewportSize({ width: 390, height: 844 });
+    await backCloses(dialog);
+
+    // Android can consume Back itself, leaving the field focused after
+    // hiding the keyboard. The next Back must close the form immediately.
+    await quick.click();
+    await name.fill('مسودة');
+    await keyboardViewport(page, 380);
+    await keyboardViewport(page);
     await backCloses(dialog);
 
     // A manual dismissal may finish asynchronously. Wait for the browser to
@@ -302,12 +418,32 @@ itemBrowserTest('رجوع الجوال في الإدارة يغلق البحث �
     const name = page.locator('#adm-farmName');
     await expectInputOnDemand(name);
     await name.fill('مسودة المزرعة');
+    const email = page.locator('#adm-email');
+    await keyboardViewport(page, 350, 62);
+    await expectAboveKeyboard(name);
+    // Next/previous on the keyboard changes focus without another resize.
+    await email.evaluate(el => el.focus({ preventScroll: true }));
+    await expectAboveKeyboard(email);
+    await name.evaluate(el => el.focus({ preventScroll: true }));
+    await expectAboveKeyboard(name);
+    // With very little room, the title and buttons must scroll out of the way.
+    await keyboardViewport(page, 170);
+    await expectAboveKeyboard(name);
+    await keyboardViewport(page);
+    await expectSheet(page.locator('#adm-dialog'));
     const editor = page.url();
     await page.locator('#adm-plan').click();
     await expectSheet(page.locator('#choice-popup'));
     await page.locator('#choice-popup [data-choice-advanced]').click();
     await expectSheet(page.locator('#choice-advanced'));
     await expectInputOnDemand(page.locator('#choice-advanced-query'));
+    await page.locator('[data-advanced-filters]').click();
+    const lastFilter = page.locator('#advanced-fields input').last();
+    await lastFilter.focus();
+    await keyboardViewport(page, 280);
+    await expectAboveKeyboard(lastFilter);
+    await expectKeyboardDismissed(page.locator('#choice-advanced'), lastFilter, () => page.mouse.click(10, 8));
+    await keyboardViewport(page);
     await page.locator('#choice-advanced select').click();
     await expectSheet(page.locator('#choice-popup'));
     await page.goBack();
@@ -324,7 +460,18 @@ itemBrowserTest('رجوع الجوال في الإدارة يغلق البحث �
     await page.locator('#adm-linked-plan').waitFor({ state: 'detached' });
     assert.equal(await name.inputValue(), 'مسودة المزرعة');
     assert.equal(page.url(), editor);
+    await name.click();
+    await backHidesKeyboard(page, page.locator('#adm-dialog'), name);
     await page.goBack();
+    await page.waitForURL(list);
+    await name.waitFor({ state: 'hidden' });
+
+    await page.locator('[data-action=create]').click();
+    await expectSheet(page.locator('#adm-dialog'));
+    await name.fill('مسودة جديدة');
+    await tapBackdropWhileEditing(page, page.locator('#adm-dialog'), name);
+    assert.equal(page.url(), editor);
+    await page.mouse.click(12, 12);
     await page.waitForURL(list);
     await name.waitFor({ state: 'hidden' });
   });

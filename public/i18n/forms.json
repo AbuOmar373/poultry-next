@@ -334,7 +334,7 @@
   "فئات الاستقطاع": ["Withholding categories", "कर कटौती की श्रेणियाँ"],
   "فئة ضريبة المشتريات": ["Purchase tax category", "खरीद कर की श्रेणी"],
   "فئة ضريبة المبيعات": ["Sales tax category", "बिक्री कर की श्रेणी"],
-  "تُحفظ الفئات للرجوع إليها ولا تغيّر قيمة القيود المحاسبية.": ["Categories are saved for reference and do not change the amounts in accounting entries.", "श्रेणियाँ संदर्भ के लिए सहेजी जाती हैं। इनसे लेखा प्रविष्टियों की राशि नहीं बदलती।"],
+  "تُطبّق فئة المبيعات أو المشتريات قالبها الساري عند غياب ضريبة صنف أو قاعدة أكثر تحديدًا.": ["The sales or purchase category selects its active template unless an item tax or a more specific rule applies.", "यदि मद पर कोई कर या अधिक विशिष्ट नियम लागू न हो तो बिक्री या खरीद श्रेणी का सक्रिय टेम्पलेट चुना जाएगा।"],
   "إعدادات المخزون": ["Stock settings", "स्टॉक सेटिंग"],
   "تاريخ انتهاء الصلاحية": ["Expiry date", "समाप्ति की तारीख"],
   "مدة الضمان بالأيام": ["Warranty period (days)", "वारंटी अवधि (दिन)"],

@@ -8,6 +8,8 @@ import { invoiceMoney, lineItem } from './print.js';
 import { bindFreight, freightTools, syncFreight } from './purchase-freight.js';
 import { returnableLine } from '../parties/statements.js';
 import { priceLines } from '../../../../public/invoice-lines.js';
+import { purchaseAdjustment } from '../../../../public/purchase-adjustment.js';
+import { invoiceTemplates,templateLabel } from '../../../../public/sales-tax-templates.js';
 import { priceForeignInvoice } from '../../../../public/invoice-currency.js';
 import { stockConversions, stockThousandths, suggestedRate } from '../../../../public/stock-units.js';
 import { stockFormulaQuantity, formulaNeedsRounding } from '../../../../public/conversion-formulas.js';
@@ -39,8 +41,8 @@ function newLine(ctx, type, id, previousTemplate) {
     findUnit(state, i.unit, i.unitCode)?.enabled !== false && (sale ? i.isSalesItem : i.isPurchaseItem) !== false)
     .map(i => [i.code, i.code + ' · ' + i.name]);
   const locations = state.locations.map(loc => [loc.code, loc.name]);
-  const templates = (state.setup ?? []).filter(t=>t.type==='tax_template' && t.appliesTo===type)
-    .map(t=>[t.ref, t.name+' · '+t.percent+'%']);
+  const templates = invoiceTemplates(state).filter(t=>t.appliesTo===type)
+    .map(t=>[t.ref,templateLabel(t,tr)]);
   if (previousTemplate && !templates.some(([ref])=>ref===previousTemplate))
     templates.push([previousTemplate,previousTemplate+' · '+tr('غير متاح')]);
   const flocks = state.flocks.map(f => [f.code, f.code + ' · ' + (state.barns.find(b => b.code === f.barn)?.name || f.barn)]);
@@ -163,6 +165,8 @@ function priceForm(ctx,form) {
   f.invoiceRateRef?.setCustomValidity(rateError);
   form.querySelector('[data-add-line]').disabled = rows.length >= 50;
   syncFreight(form,ctx.state,quote,rows.length);
+  const templates=new Map(invoiceTemplates(ctx.state).filter(t=>t.appliesTo===form.dataset.type && t.date<=f.date.value)
+    .map(t=>[t.ref,t]));
   const inputs = rows.map((row,i) => {
     const c = controls(row);
     row.querySelector('legend').textContent = tr('البند') + ' ' + (i+1);
@@ -171,8 +175,7 @@ function priceForm(ctx,form) {
     row.querySelector('[data-down-line]').disabled = i===rows.length-1;
     row.querySelector('[data-copy-line]').disabled = rows.length>=50;
     if (c.taxTemplate) {
-      const valid = !c.taxTemplate.value || ctx.state.setup.some(t=>t.type==='tax_template' &&
-        t.appliesTo===form.dataset.type && t.ref===c.taxTemplate.value && t.date<=f.date.value);
+      const valid = !c.taxTemplate.value || templates.has(c.taxTemplate.value);
       c.taxTemplate.setCustomValidity(valid ? '' : tr('غير متاح'));
     }
     c.price.closest('.field').querySelector('label').textContent = tr('سعر الوحدة') + ' · ' +
@@ -186,31 +189,39 @@ function priceForm(ctx,form) {
     const values = { quantity:scaled(c.qty.value,3), price:scaled(price,4),
       freight:scaled(c.freight?.value || 0,precision), precision, basePrecision, rate, vat:0 };
     const line = Object.values(values).every(n => Number.isSafeInteger(n) && n >= 0) && priceForeignInvoice(values);
-    return { net:line?.net, vat:scaled(c.taxRate.value,2), price };
+    const template=templates.get(c.taxTemplate?.value);
+    return {net:line?.net,vat:scaled(c.taxRate.value,2),price,qty:normalized(c.qty.value || '0'),
+      template:template?.version ? template : undefined};
   });
   const result = priceLines(inputs,precision,rate,basePrecision);
   const totals = form.querySelector('[data-invoice-totals]');
   // A single free domestic line uses the stock-only posting path. Zero
   // foreign and mixed-price lines still follow the engine's restrictions.
   const free = rows.length===1 && !quote &&
+    !result?.lines[0].charges?.some(Boolean) &&
     !Number(controls(rows[0]).discountRate.value) && inputs[0].price!=='' && Number(inputs[0].price)===0;
+  const invalidAmount=line=>!line || !line.net || !line.bookNet ||
+    (line.valuation!==undefined && (line.total<=0 || line.bookNet+line.bookTax<=0));
   rows.forEach((row,i) => {
     const line = result?.lines[i];
     const c = controls(row);
-    c.price.setCustomValidity(!free && c.qty.value && c.price.value && (!line?.net || !line.bookNet) ?
+    c.price.setCustomValidity(!free && c.qty.value && c.price.value && invalidAmount(line) ?
       tr('راجع بند الفاتورة والكمية والسعر ونسبة الضريبة.') : '');
     const after = c.discountRate?.value && inputs[i].price ?
       E(tr('السعر بعد الخصم'))+' '+E(ctx.F(inputs[i].price,4))+' · ' : '';
+    const detail=line?.charges?.map((value,j)=>E(inputs[i].template.rows[j].description)+' '+
+      amount(inputs[i].template.rows[j].addDeductTax==='Deduct'?-value:value)).join(' · ');
     row.querySelector('[data-line-amount]').innerHTML = line && !missingRate ?
-      after+E(tr('الضريبة')) + ' ' + amount(line.tax) + ' · <strong>' + E(tr('الإجمالي')) + ' ' + amount(line.total) + '</strong>' : '—';
+      after+(line.valuation ? E(tr('أثر الرسوم على المخزون'))+' '+amount(line.valuation)+' · ' : '')+(detail || E(tr('الضريبة'))+' '+amount(line.tax)) + ' · <strong>' + E(tr('الإجمالي')) + ' ' + amount(line.total) + '</strong>' : '—';
   });
   totals.innerHTML = missingRate ? E(rateError) : result ? `<span>${E(tr('قبل الضريبة'))} ${amount(result.net)}</span>
-    <span>${E(tr('الضريبة'))} ${amount(result.tax)}</span>
+    <span>${E(inputs.some(r=>r.template)?tr('الضرائب والرسوم'):tr('الضريبة'))} ${amount(result.tax)}</span>
+    ${result.valuation ? `<span>${E(tr('أثر الرسوم على المخزون'))} ${amount(result.valuation)}</span>` : ''}
     <strong>${E(tr('إجمالي الفاتورة'))} ${amount(result.total)}</strong>
     ${quote ? '<span>' + E(tr('المقابل بالريال')) + ' ' + M(result.bookNet + result.bookTax) + '</span>' : ''}`
     : E(tr('راجع بند الفاتورة والكمية والسعر ونسبة الضريبة.'));
   const paymentError = updateInvoicePayment(ctx,form,rateError ? null : result,quote,amount);
-  return rateError || (!result || (!free && result.lines.some(line => !line.net || !line.bookNet)) ?
+  return rateError || (!result || (!free && result.lines.some(invalidAmount)) ?
     tr('راجع بند الفاتورة والكمية والسعر ونسبة الضريبة.') : paymentError);
 }
 
@@ -222,7 +233,8 @@ export function capture(form) {
   const previous = rowsOf(form).map(row => {
     const c = controls(row);
     return { id:Number(row.dataset.invoiceRow), unit:c.uom.selectedOptions[0]?.conversion, manualTax:c.taxRate.dataset.manualTax,
-      values:Object.fromEntries(Object.entries(c).map(([key, el]) => [key,el.value])) };
+      values:Object.fromEntries(Object.entries(c).map(([key, el]) =>
+        [key,key==='taxTemplate' && c.taxRate.dataset.salesTemplate ? '' : el.value])) };
   });
   const dueEdited = form.elements.dueDate?.dataset.edited;
   return () => {
@@ -266,12 +278,16 @@ function editInvoice(ctx,type,source,action) {
   // Copies require a fresh supplier document reference, while amendments
   // retain the existing bill number because the source was cancelled.
   const bill = action==='copy' ? null : source;
+  const taxChoices=invoiceTemplates(state).filter(t=>t.appliesTo===type);
+  const allTaxes=sale?'salesTaxAll':'purchaseTaxAll';
   const fields = [df('date', tr('تاريخ الحركة'), date),
     { ...tf('ref', tr('رقم المستند'), draft ? source.ref : newRef(type)), maxLength:80 },
     { ...tf('party', sale ? tr('العميل') : tr('المورد'),source?.party ?? ''), partyType:type,partyKey },
     ...(!sale ? [{...tf('supplierBill',tr('رقم فاتورة المورد'),bill?.supplierBill ?? '',false),maxLength:80},
       df('billDate',tr('تاريخ فاتورة المورد'),bill?.billDate ?? '',false)] : []),
-    ...extra];
+    ...extra,...(taxChoices.some(t=>t.version) ?
+      [{...ctx.sf(allTaxes,tr('قالب لكل البنود'),taxChoices.map(t=>[t.ref,templateLabel(t,tr)]),'',false),
+        emptyLabel:tr('حسب البند')}] : [])];
   const body = `${invoiceExtras(ctx,source,type)}<div data-invoice-lines></div>
     <button type="button" class="btn small" data-add-line>${I('plus')}${E(tr('إضافة بند'))}</button>
     ${sale?'':freightTools(ctx)}
@@ -312,7 +328,10 @@ function editInvoice(ctx,type,source,action) {
         configureLine(ctx,row,'init',previous.unit ?? {});
         if (previous.unit && !c.uom.value) c.uom.setCustomValidity(tr('تغيّرت وحدات الصنف. اختر الوحدة من جديد.'));
       }
-    } else configureLine(ctx,row,'init');
+    } else {
+      configureLine(ctx,row,'init');
+      if (f[allTaxes]?.value && c.taxTemplate) c.taxTemplate.value=f[allTaxes].value;
+    }
     suggestTax(form, state, c);
     updateRowDimensions(form,ctx);
     return c.product ?? c.item;
@@ -344,6 +363,7 @@ function editInvoice(ctx,type,source,action) {
       const id = ++counter;
       const old = rowPrefix(row.dataset.invoiceRow);
       const values = Object.fromEntries(Object.entries(c).map(([k,el])=>[k.replace(old,rowPrefix(id)),el.value]));
+      if (c.taxRate.dataset.salesTemplate) values.taxTemplate='';
       const focus = append({id,values,unit:c.uom.selectedOptions[0]?.conversion,manualTax:c.taxRate.dataset.manualTax});
       row.after(focus.closest('[data-invoice-row]'));
       focus.focus();
@@ -361,14 +381,23 @@ function editInvoice(ctx,type,source,action) {
       const key = target.name.split('_')[0];
       const c = controls(row);
       if (key==='taxTemplate') {
-        const selected = state.setup.find(t=>t.ref===c.taxTemplate.value);
+        const selected = invoiceTemplates(state).find(t=>t.ref===c.taxTemplate.value);
         c.taxRate.value = selected?.percent ?? state.accountingSettings?.[type+'Tax'] ?? '0';
       }
+      if ((key==='taxTemplate' || key==='taxRate') && f[allTaxes]) f[allTaxes].value='';
       if (key==='taxRate' && c.taxTemplate) c.taxTemplate.value = '';
       if (['item','product','taxRate','taxTemplate'].includes(key)) suggestTax(form, state, c, key);
       if (['item','uom','product','pack'].includes(key)) {
         controls(row).uom.setCustomValidity('');
         configureLine(ctx,row,key);
+      }
+    } else if (target.name===allTaxes) {
+      for (const item of rowsOf(form)) {
+        const c=controls(item);
+        c.taxTemplate.value=target.value;
+        delete c.taxRate.dataset.manualTax;
+        c.taxRate.value=state.accountingSettings?.[type+'Tax'] || '0';
+        suggestTax(form,state,c,target.value?'taxTemplate':'');
       }
     } else if (['center','book'].includes(target.name) || target.name.startsWith('dimension-')) {
       updateRowDimensions(form,ctx);
@@ -441,9 +470,10 @@ function editInvoice(ctx,type,source,action) {
 function readLine(row,savingDraft) {
   const c = controls(row);
   const line = { product:c.product?.value ?? 'item', qty:normalized(c.qty.value),
-    ...salePrice(c.price.value,c.discountRate?.value), taxRate:normalized(c.taxRate.value) };
+    ...salePrice(c.price.value,c.discountRate?.value),
+    taxRate:normalized(c.taxRate.value || (c.taxRate.dataset.manualTax ? '0' : '')) };
   if (savingDraft && c.taxRate.dataset.manualTax) line.manualTax = 'yes';
-  if (c.taxTemplate?.value) line.taxTemplate = c.taxTemplate.value;
+  if (c.taxTemplate?.value && (savingDraft || !c.taxRate.dataset.salesTemplate)) line.taxTemplate = c.taxTemplate.value;
   if (c.taxRate.dataset.taxRevision) line.taxRevision = c.taxRate.dataset.taxRevision;
   if (c.freight) line.freight = normalized(c.freight.value || '0');
   if (line.product === 'item') {
@@ -529,6 +559,7 @@ function adjustment(ctx,bill,returning) {
   const base = 10 ** precision;
   const amount = invoiceMoney(ctx,bill.foreign);
   const rows = invoiceLines(state,bill).filter(r => !returning || returnableLine(r));
+  const templates=state.events.find(e=>e.ref===bill.ref)?.postedPurchaseTax;
   if (!rows.length) return;
   const options = rows.map(line => [line.lineNo,lineName(ctx,line)]);
   const id = returning ? 'acc-lines-return' : 'acc-lines-note';
@@ -567,6 +598,7 @@ function adjustment(ctx,bill,returning) {
     summary.replaceChildren();
     if (!line) return;
     const values = line.foreign ?? line;
+    const template=templates?.find(t=>t.code===line.taxTemplate);
     const available = values.total + (values.adjusted ?? 0) - (values.returned ?? 0);
     const taxLeft = values.tax + (values.adjustedTax ?? 0) - (values.returnedTax ?? 0);
     const netLeft = available - taxLeft;
@@ -589,33 +621,38 @@ function adjustment(ctx,bill,returning) {
         // Cumulative shares absorb the last fraction on a final return.
         const ratio = (n,q) => Number((BigInt(n)*BigInt(q)+BigInt(full)/2n)/BigInt(full));
         const share = n => ratio(n,after) - ratio(n,before);
-        tax = share(values.tax);
+        const change=purchaseAdjustment(template,values,share(values.net),true,share);
+        tax = change?.tax ?? share(values.tax);
         total = share(values.net) + tax;
         const refund = scaled(f.refundAmount?.value || 0,precision);
         delta = refund - total;
         if (refund > total || refund > source.paid) error = tr('المبلغ يتجاوز الرصيد المتاح.');
-        else if (total > available || !total) error = tr('راجع كمية المرتجع ودقة قيمة الفاتورة.');
+        else if (total > available || total<=0 || share(values.net)>netLeft || change?.valid===false)
+          error = tr('راجع كمية المرتجع ودقة قيمة الفاتورة.');
         else if (-delta > source.balance)
           error = tr('قيمة المرتجع تتجاوز الرصيد غير المسدد للفاتورة.');
       }
     } else {
       const credit = f.type.value === 'credit_note';
       if (credit) {
-        f.amount.max = String(Math.min(source.balance,netLeft) / base);
+        f.amount.max = String((template?netLeft:Math.min(source.balance,netLeft)) / base);
         parts.push([tr('المتبقي من البند قبل الضريبة'),amount(netLeft)]);
       } else f.amount.removeAttribute('max');
       const net = scaled(f.amount.value,precision);
       if (net > 0 && Number.isSafeInteger(net)) {
-        tax = credit && net === netLeft ? taxLeft :
+        const change=purchaseAdjustment(template,values,net,credit);
+        tax = change ? change.tax : credit && net === netLeft ? taxLeft : line.charges ?
+          Number((BigInt(net)*BigInt(credit?taxLeft:values.tax)+BigInt(credit?netLeft:values.net)/2n)/
+            BigInt(credit?netLeft || 1:values.net)) :
           Number((BigInt(net)*BigInt(scaled(line.taxRate ?? 0,2))+5000n)/10000n);
         total = net + tax;
         delta = credit ? -total : total;
-        if (credit && (net > netLeft || tax > taxLeft || total > source.balance))
+        if (change?.valid===false || total<=0 || (credit && (net > netLeft || (!change && tax > taxLeft) || total > source.balance)))
           error = tr('قيمة الإشعار تتجاوز المتبقي من البند أو رصيد الفاتورة.');
       }
     }
     if (total != null) {
-      parts.push([tr('الضريبة'),amount(tax)], [tr('الإجمالي'),amount(total)]);
+      parts.push([template?tr('صافي الرسوم على الفاتورة'):tr('الضريبة'),amount(tax)], [tr('الإجمالي'),amount(total)]);
       if (!error) parts.push([tr('الرصيد بعد الحركة'),amount(source.balance + delta)]);
     }
     input.setCustomValidity(error);

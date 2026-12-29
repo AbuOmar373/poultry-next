@@ -8,6 +8,25 @@ const choices={
 };
 
 export const reconciliationViews=['match','transactions','dates','reconciliation','summary','invalid','history','imports','manual'];
+export const clearancePath=path=>path?.split('?')[0]==='/accounts/bank-clearance-summary';
+
+export function clearanceParams(input,params) {
+  // Use the same account and date keys as the feed, but leave selection,
+  // reconciliation and import controls out of this read-only report.
+  const allowed=new URLSearchParams();
+  for (const name of ['account','fxAccount','bfFrom','bfTo','bfKind','bfState','bfOrder','bfTerm','bfMin','bfMax','bfInvalid'])
+    if (input.has(name)) allowed.set(name,input.get(name));
+  bankParams(allowed,params);
+  for (const [name,values] of Object.entries({bcView:['entries','month'],
+    bcType:['payment','journal','sales','purchase','other']})) {
+    const value=input.get(name);
+    if (values.includes(value)) params.set(name,value);
+    else if (value) params.set('bfInvalid','1');
+  }
+  if (params.has('bfFrom') && params.has('bfTo') && params.get('bfFrom')>params.get('bfTo') ||
+      params.has('bfMin') && params.has('bfMax') && Number(params.get('bfMin'))>Number(params.get('bfMax')))
+    params.set('bfInvalid','1');
+}
 export function bankParams(input,params,reconciliation=false) {
   let invalid=input.has('bfInvalid') || input.has('account') && input.has('fxAccount') ||
     ['account','fxAccount'].some(k=>input.has(k) && !params.has(k) &&

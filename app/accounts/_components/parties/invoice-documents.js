@@ -26,7 +26,18 @@ export function invoiceDocuments(state, from, trends) {
     // amounts and the item's own tax rate, even when the same SKU occurs twice.
     for (const amount of (!trends && invoice?.lines) || [invoice]) {
       const source = event.lines?.[amount?.lineNo-1];
+      const template=(event.postedSalesTax ?? event.postedPurchaseTax)?.find(t=>t.code===(source ?? event).taxTemplate);
+      // Mirror the tax account postings. Capitalization offsets the
+      // supplier leg only on stock movements, never on value notes.
+      const vat=template && amount?.charges?.reduce((sum,n,i)=>{
+        const row=template.rows[i];
+        if (!row.isTax) return sum;
+        const supplier=row.category!=='Valuation';
+        const capitalized=!note && row.category && row.category!=='Total';
+        return sum+(Number(supplier)-Number(!!capitalized))*(row.addDeductTax==='Deduct'?-n:n);
+      },0);
       rows.push({event:source ? {...event,...source} : event, ref, date, type, sale:side==='ar',
+        ...(vat!==undefined && {[side==='ar'?'outputTax':'inputTax']:sign*vat}),
         returned:!!credit, note:!!note, month:date.slice(0,7), lineNo:amount?.lineNo,
         net:sign*(amount?.net ?? amount?.total ?? 0), tax:sign*(amount?.tax ?? 0), total:sign*(amount?.total ?? 0)});
     }

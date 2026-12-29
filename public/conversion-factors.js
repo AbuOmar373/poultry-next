@@ -1,14 +1,12 @@
 import { formulaBetween, requiresFormula, wavelengthMetres } from './conversion-formulas.js';
 import { decimalRatio, inverse, isDecimalSubunit, isExact, multiply, parts, ratio } from './conversion-ratios.js';
+import { latinDigits } from './digits.js';
 export {
   convertFormula, formulaFor, formulaText, requiresFormula, reverseFormula, stockFormulaQuantity,
 } from './conversion-formulas.js';
 
 export function normalizeNumber(text) {
-  return text.trim().replace(/[٠-٩۰-۹०-९]/gu, (digit) => {
-    const zero = digit >= '०' ? '०' : digit >= '۰' ? '۰' : '٠';
-    return digit.charCodeAt(0) - zero.charCodeAt(0);
-  }).replace('٫', '.').replace(/[\u061c\u200e\u200f]/gu, '').replace('−', '-').replace(/^\./, '0.').replace(/^-\./, '-0.');
+  return latinDigits(text.trim()).replace('٫', '.').replace(/[\u061c\u200e\u200f]/gu, '').replace('−', '-').replace(/^\./, '0.').replace(/^-\./, '-0.');
 }
 
 // The nine-place limit applies to editable factors. Built-in conversions and

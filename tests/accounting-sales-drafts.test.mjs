@@ -152,6 +152,7 @@ async function checkPayments() {
   const paid = await state();
   const receipt = paid.events.find(e=>e.ref===paymentRef);
   assert.equal(receipt.type,'receive');
+  assert.equal(receipt.postedInvoicePayment,true);
   assert.equal(receipt.invoice,draft.ref);
   assert.equal(receipt.center,'C1');
   assert.equal(receipt.date,draft.date);

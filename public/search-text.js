@@ -1,3 +1,5 @@
+import { latinDigits } from './digits.js';
+
 // Search only. Record identifiers, aliases and validation must keep their
 // original spelling even when the search box treats two names as equivalent.
 const variants = { 'ٱ': 'ا', 'ى': 'ي', 'ی': 'ي', 'ک': 'ك', 'ة': 'ه', '٫': '.', '٬': ',' };
@@ -5,13 +7,9 @@ const marks = /[\u0300-\u036f\u0610-\u061a\u061c\u0640\u064b-\u065f\u0670\u06d6-
 
 export function normalizeSearch(value) {
   // Decompose accents and Arabic presentation forms, keeping Devanagari vowels.
-  return String(value ?? '').normalize('NFKD').toLowerCase()
+  return latinDigits(String(value ?? '').normalize('NFKD').toLowerCase()
     .replace(marks, '')
-    .replace(/[ٱىیکة٫٬]/gu, (letter) => variants[letter])
-    .replace(/[٠-٩۰-۹०-९]/gu, (digit) => {
-      const zero = digit >= '०' ? '०' : digit >= '۰' ? '۰' : '٠';
-      return digit.charCodeAt(0) - zero.charCodeAt(0);
-    })
+    .replace(/[ٱىیکة٫٬]/gu, (letter) => variants[letter]))
     .trim().replace(/\s+/gu, ' ');
 }
 

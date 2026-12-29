@@ -2,6 +2,9 @@ import { baseCurrency, currencyPrecision, moneyScale } from '../../../../public/
 import { renderCheques, printReference } from './cheque-register.js';
 import { renderTemplates, openTemplate, preview } from './cheque-print.js';
 import { templateRows, printTemplates, publishLabel } from './cheque-templates.js';
+import { renderClearance, summaryNav } from './clearance-summary.js';
+import { paymentPrint } from '../payments/details.js';
+import { paymentRows } from '../payments/register.js';
 import { bankingMenu as menu } from '../extension-menus.js';
 import { bankMovements } from '../ledger/books.js';
 import { allocationEvent, allocationField } from './allocations.js';
@@ -95,6 +98,8 @@ export function render(ctx, exporting) {
         { empty: tr('اربط حسابًا نقديًا بالبنك أولًا.') }), addProfile);
   }
   if (view === 'bank-clearance-summary') {
+    if (ctx.params?.get('bcView')==='entries') return renderClearance(ctx,exporting);
+    const monthly=body=>ctx.clearance?'<div class="bc-desk bf-desk">'+summaryNav(ctx)+body+'</div>':body;
     const heads = [tr('الحساب'), tr('الحركات المطابقة'), tr('قبض'), tr('دفع'), tr('قيد المطابقة'),
       tr('صافي غير المطابق'), tr('رصيد الدفاتر'), tr('الرصيد المتوقع في كشف البنك')];
     const rows = clearanceSummary(state);
@@ -109,20 +114,20 @@ export function render(ctx, exporting) {
     }));
     const summary = panel(title, tr('القبض والدفع بحسب تاريخ المطابقة خلال الشهر. تشمل الحركات المعلقة كل الفترات السابقة.'),
       table(heads, rows.map(r => [
-        link('bank-reconciliation', label(r.code), { account: r.code }), E(r.cleared), M(r.received), M(r.paid),
+        link(view, label(r.code), { account:r.code,bcView:'entries' }), E(r.cleared), M(r.received), M(r.paid),
         link('bank-reconciliation', String(r.pending), { account: r.code, status: 'pending' }),
         M(r.pendingAmount), M(r.balance), M(r.balance - r.pendingAmount),
         ...(withPartial ? [r.partial ? link('bank-reconciliation', String(r.partial), { account:r.code, status:'partial' }) : '0'] : []),
-      ])));
-    if (!wallets.length) return summary;
-    return summary + panel(tr('حسابات العملات الأجنبية'),tr('تظهر أرصدة كل حساب بعملته. لا تدخل إعادة التقييم في المطابقة.'),
+      ]),{mobileLabels:true}));
+    if (!wallets.length) return monthly(summary);
+    return monthly(summary + panel(tr('حسابات العملات الأجنبية'),tr('تظهر أرصدة كل حساب بعملته. لا تدخل إعادة التقييم في المطابقة.'),
       table(heads,wallets.map(r => {
         const units = value => '<bdi dir="ltr" class="num">' + E(ctx.F(value / 1000,r.precision)) +
           ' ' + E(r.currency) + '</bdi>';
-        return [link('currency-ledger',walletName(r),{fxAccount:r.ref}), E(r.cleared), units(r.received), units(r.paid),
+        return [link(view,walletName(r),{fxAccount:r.ref,bcView:'entries'}), E(r.cleared), units(r.received), units(r.paid),
           E(r.pending), units(r.pendingAmount), units(r.balance), units(r.balance - r.pendingAmount),
           ...(withPartial ? [E(r.partial ?? 0)] : [])];
-      })),link('bank-feed',tr('مزامنة الحركات البنكية ومطابقتها'),{},'btn small'));
+      }),{mobileLabels:true}),link('bank-feed',tr('مزامنة الحركات البنكية ومطابقتها'),{},'btn small')));
   }
   return view==='cheque-templates'?renderTemplates(ctx,exporting):renderCheques(ctx,exporting);
 }
@@ -137,6 +142,10 @@ export function open(ctx, action, value) {
   if (action==='acc-banking-template') return openTemplate(ctx,value);
   if (action==='acc-banking-edit') return openTemplate(ctx,value,true);
   if (action==='acc-banking-reference') return printReference(ctx,value);
+  if (action==='acc-banking-receipt') {
+    const row=paymentRows(ctx).all.find(r=>r.ref===value && r.kind==='posted');
+    return row && paymentPrint(ctx,[row]);
+  }
   const { eligible, templates, cheques } = state.banking;
   if (action==='acc-banking-print') {
     const cheque=cheques.find(c=>c.ref===value);

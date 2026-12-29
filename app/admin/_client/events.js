@@ -2,8 +2,10 @@ import { planLimits } from '../plans/_components/plans.js';
 import { focusDialogField } from '../../../public/dialog-focus.js';
 import { historyFields } from '../renewal-history/_components/renewal-history.js';
 import { installMobileBack } from '../../_client/mobile-back.js';
+import { installNumberInput } from '../../_client/number-input.js';
 
 export function bindAdminEvents(root, model, ui, signal, handlers) {
+  installNumberInput(root, signal);
   const { t, byId } = ui;
   const {
     run, start, session, sessionEnded, stopRenewals, setLanguage,

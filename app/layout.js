@@ -27,6 +27,8 @@ export default async function RootLayout({ children }) {
         <link rel="stylesheet" href="/accounting-bank-editor.css" />
         <link rel="stylesheet" href="/accounting-bank-directory.css" />
         <link rel="stylesheet" href="/accounting-reconciliation.css" />
+        <link rel="stylesheet" href="/accounting-clearance-summary.css" />
+        <link rel="stylesheet" href="/accounting-sales-tax.css" />
         <link rel="stylesheet" href="/accounting-bank-entry-expanded.css" />
         <link rel="stylesheet" href="/accounting-cheques.css" />
         <link rel="stylesheet" href="/accounting-cheque-print.css" />

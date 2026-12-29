@@ -163,6 +163,50 @@ function formulaForm(type, from, to) {
   return { stock, item, data, form, fill, qty, price, alt };
 }
 
+function quickInvoice(type, rows) {
+  const { form, data, fill } = formulaForm(type, 'celsius', 'fahrenheit');
+  data.professional = [{ kind: type === 'sale' ? 'sales-tax-template' : 'purchase-tax-template',
+    code:'T', version:1, date:'2026-01-01', name:'Tax', rows }];
+  Object.assign(form.elements, {
+    date:{value:'2026-01-01'}, taxRate:{value:'0'},
+    taxTemplate:{value:'T', setCustomValidity(message) { this.error = message; }},
+  });
+  fill('qty', '1');
+  return { fill, data, fields:form.elements };
+}
+
+test('Quick purchase preview separates supplier deductions from inventory charges and validates the effective date', () => {
+  const rows = [
+    {chargeType:'On Net Total', account:'113', rate:'15', category:'Total', addDeductTax:'Add'},
+    {chargeType:'Actual', account:'513', amount:'10', category:'Valuation and Total'},
+    {chargeType:'Actual', account:'406', amount:'2', category:'Total', addDeductTax:'Deduct'},
+  ];
+  const { fill, fields } = quickInvoice('purchase', rows);
+  const preview = fill('price','100');
+  assert.match(preview, /إجمالي الفاتورة.*123\.00/);
+  assert.match(preview, /أثر الرسوم على المخزون.*10\.00/);
+  rows[1].category = 'Valuation';
+  assert.match(fill('price','100'), /إجمالي الفاتورة.*113\.00/);
+  assert.doesNotMatch(fill('date','2025-12-31'), /إجمالي الفاتورة/);
+  assert.ok(fields.taxTemplate.error);
+  fill('date','2026-01-01');
+  assert.equal(fields.taxTemplate.error, '');
+  fill('taxTemplate','');
+  assert.match(fill('taxRate','10'), /إجمالي الفاتورة.*110\.00/);
+});
+
+test('Quick sale preview extracts inclusive VAT only once and converts the result at the invoice rate', () => {
+  const { fill, fields, data } = quickInvoice('sale', [
+    {chargeType:'On Net Total', account:'213', rate:'15', includedInPrintRate:true},
+  ]);
+  fields.taxRate.value = '15';
+  assert.match(fill('price','115'), /الضرائب والرسوم.*15\.00.*إجمالي الفاتورة.*115\.00/);
+  data.fx = {accounts:[{currency:'KWD',precision:3}],
+    rates:[{ref:'K',fxRate:'12.5',currency:'KWD',date:'2026-01-01'}]};
+  fields.invoiceRateRef = {value:'',setCustomValidity() {}};
+  assert.match(fill('invoiceRateRef','K'), /إجمالي الفاتورة.*115.*KWD.*المقابل بالريال.*1437\.50/);
+});
+
 test('Stock submits the current formula and never falls back to a stale fixed multiplier', () => {
   const { stock, data, item, alt, form } = formulaForm('sale', 'celsius', 'fahrenheit');
   const formula = 'celsius:fahrenheit';

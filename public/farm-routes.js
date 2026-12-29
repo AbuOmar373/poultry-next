@@ -2,7 +2,7 @@ import { accountingViews, professionalSections } from './accounting-menu.js';
 import { ledgerDate, ledgerParams } from './ledger-filters.js';
 import { trialParams } from './trial-filters.js';
 import {statementParams,statementViews} from './customer-filters.js';
-import {bankParams} from './bank-filters.js';
+import {bankParams,clearanceParams} from './bank-filters.js';
 import {chequeParams} from './cheque-filters.js';
 import { profitParams } from './profit-filters.js';
 import {ageingSide,ageingViews,payableViews,receivableParams,receivableViews} from './receivable-filters.js';
@@ -64,6 +64,8 @@ export function farmRoute(candidate) {
   const input = new URLSearchParams(search);
   const section = page === 'accounts' ? path.split('/')[2] : '';
   const params = new URLSearchParams();
+  // The public section link also works when copied without the desk flag.
+  if (section==='tax-templates' && ['sales-tax-template','purchase-tax-template'].includes(input.get('section'))) params.set('desk','professional');
   for (const name of fields[page] ?? []) {
     const value = input.get(name);
     if (!value || value.length > 160 || /[\u0000-\u001f]/.test(value)) continue;
@@ -103,7 +105,18 @@ export function farmRoute(candidate) {
   if (ageingViews.includes(section)) receivableParams(input,params,ageingSide(section));
   if (section==='trial-balance') trialParams(input,params);
   if (section==='bank-feed' || section==='bank-reconciliation') bankParams(input,params,section==='bank-reconciliation');
+  if (section==='bank-clearance-summary') clearanceParams(input,params);
   if (section==='cheque-register') chequeParams(input,params);
+  const taxTemplate=['sales-tax-template','purchase-tax-template'].includes(params.get('section'));
+  if (taxTemplate || params.get('section')==='tax-rule' || ['sales-invoices','purchase-invoices'].includes(section)) {
+    for (const key of taxTemplate ? ['stRef','stCategory','stTerm'] : ['stRef']) {
+      const value=input.get(key)?.trim();
+      if (value && value.length<=(key==='stRef'?80:160) && !/[\p{Cc}\p{Cf}]/u.test(value)) params.set(key,value);
+    }
+    if (taxTemplate) for (const [key,options] of Object.entries({
+      stStatus:['active','default','disabled'],stOrder:['recent','old','name'],
+    })) if (options.includes(input.get(key))) params.set(key,input.get(key));
+  }
   if (section==='cheque-templates') {
     const ref=input.get('cpRef')?.trim();
     if (ref && ref.length<=80 && !/[\p{Cc}\p{Cf}]/u.test(ref)) params.set('cpRef',ref);

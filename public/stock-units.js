@@ -1,6 +1,8 @@
 import { findUnit } from './units.js';
 import { focusDialogField } from './dialog-focus.js';
 import { priceForeignInvoice } from './invoice-currency.js';
+import { priceLines } from './invoice-lines.js';
+import { invoiceTemplates } from './sales-tax-templates.js';
 import { currencyPrecision } from './base-currency.js';
 import { formulaNeedsRounding, stockRule } from './conversion-formulas.js';
 import { isExact, parts, stockByRatio } from './conversion-ratios.js';
@@ -358,12 +360,37 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
     }
     if (qty.validationMessage && qty.validity.customError)
       content += `<div class="bad">${E(qty.validationMessage)}</div>`;
-    if ((type === 'purchase' || type === 'sale') && (!stock || (item && (factor || result != null)))) {
+    const invoice = type === 'purchase' || type === 'sale';
+    const selected = invoice && f.taxTemplate?.value;
+    const template = selected && invoiceTemplates(farm()).find(t =>
+      t.appliesTo === type && t.ref === selected && t.date <= f.date.value);
+    if (invoice) f.taxTemplate?.setCustomValidity('');
+    if (selected && !template) {
+      f.taxTemplate.setCustomValidity(tr('غير متاح'));
+      content += line(tr('قالب ضريبة'), E(tr('غير متاح')));
+    } else if (invoice && (!stock || (item && (factor || result != null)))) {
       const values = { quantity:scaled(qty.value,3), price:scaled(f.price.value,4),
-        freight:scaled(f.freight?.value || '0',precision), vat:scaled(f.taxRate?.value || '0',2),
+        freight:scaled(f.freight?.value || '0',precision), vat:template?.version ? 0 : scaled(f.taxRate?.value || '0',2),
         rate:scaled(quote?.fxRate ?? '1',6), precision, basePrecision };
-      const total = Object.values(values).every(v => v != null) && priceForeignInvoice(values);
-      if (total) {
+      const base = Object.values(values).every(v => v != null) && priceForeignInvoice(values);
+      // Pass the pre-tax line to the same calculator as a posted invoice.
+      // Inclusive rates extract VAT, while valuation-only fees affect stock.
+      const total = base && template?.version ? priceLines([
+        {net:base.net, qty:fixed(values.quantity,3), vat:0, template},
+      ], precision, Number(values.rate), basePrecision) : base;
+      if (base && template?.version && (!total ||
+          (type === 'purchase' && (base.net || total.lines[0].charges.some(Boolean)) &&
+            (total.total <= 0 || total.bookNet + total.bookTax <= 0)))) {
+        const message = tr('راجع بند الفاتورة والكمية والسعر ونسبة الضريبة.');
+        f.taxTemplate.setCustomValidity(message);
+        content += `<div class="bad">${E(message)}</div>`;
+      } else if (total) {
+        if (template?.version) {
+          const money = value => quote ? amount(value / 10 ** precision, quote.currency) : M(value) + ' ' + tr('ر.س');
+          content += line(tr('قالب ضريبة'), E(template.name));
+          content += line(tr('الضرائب والرسوم'), money(total.tax));
+          if (total.valuation) content += line(tr('أثر الرسوم على المخزون'), money(total.valuation));
+        }
         if (quote) content += line(tr('إجمالي الفاتورة'), amount(total.total / 10 ** precision, quote.currency));
         content += line(quote ? tr('المقابل بالريال') : tr('إجمالي الفاتورة'),
           M(total.bookNet + total.bookTax) + ' ' + tr('ر.س'));
@@ -422,6 +449,11 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
   function capture(form) {
     const unit = form?.elements.uom;
     if (!unit && !form?.elements.eggUnit) return;
+    const { taxRate, taxTemplate } = form.elements;
+    const taxDraft = taxRate && {
+      rate:taxRate.value, template:taxTemplate?.value, manual:taxRate.dataset.manualTax,
+      automatic:taxRate.dataset.salesTemplate, revision:taxRate.dataset.taxRevision,
+    };
     const previous =
       unit && !unit.disabled
         ? {
@@ -437,6 +469,7 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
       if (!next) return;
       layout(next);
       configure(next, previous);
+      if (taxDraft) next.dispatchEvent(new CustomEvent('draft-restored', {detail:taxDraft}));
       preview(next);
     };
   }

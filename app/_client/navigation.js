@@ -3,6 +3,7 @@ import { adminReturnURL } from '../../public/admin-routes.js';
 import { accountingURL } from '../accounts/_components/index.js';
 import { isProfessional } from '../accounts/_components/professional-menu.js';
 import { pushPage } from './mobile-back.js';
+import { clearancePath } from '../../public/bank-filters.js';
 
 export function createRouting(ui) {
   const { model } = ui;
@@ -85,6 +86,9 @@ export function createRouting(ui) {
     model.accountingPath = model.page === 'accounts' ? route.url : '/accounts';
     model.mode = route.params.get('mode') || 'live';
     model.month = route.params.get('month') || initialMonth();
+    const end=route.params.get('bfTo')?.slice(0,7);
+    if (clearancePath(route.url) && !route.params.has('bfInvalid') && end>model.month &&
+        (model.mode!=='live' || end<=today().slice(0,7))) model.month=end;
     if (model.mode === 'live' && model.month > today().slice(0, 7)) model.month = initialMonth();
     if (model.state?.mode === model.mode && model.month < model.state.start.slice(0, 7)) model.month = model.state.start.slice(0, 7);
     model.reportTab = route.params.get('tab') || 'cost';
@@ -117,7 +121,8 @@ export function createRouting(ui) {
       if (destination === 'accounts') model.accountingPath = accountingTarget(code);
       model.page = destination;
       model.search = '';
-      if (destination==='accounts' && model.accountingPath.split('?')[0]==='/accounts/bank-reconciliation')
+      if (destination==='accounts' && (model.accountingPath.split('?')[0]==='/accounts/bank-reconciliation' ||
+          clearancePath(model.accountingPath)))
         await ui.workspace.refresh();
       else ui.shell.draw();
       window.scrollTo(0, 0);

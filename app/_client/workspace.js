@@ -1,5 +1,5 @@
 import { loadFarmState } from '../dashboard/_api/state.js';
-import { bankStart } from '../../public/bank-filters.js';
+import { bankStart, clearancePath } from '../../public/bank-filters.js';
 import { extensionFor, accountingInput, settlementInput } from '../accounts/_components/index.js';
 
 export function createWorkspace(ui) {
@@ -11,7 +11,8 @@ export function createWorkspace(ui) {
 
   async function loadView(lang, signal) {
     const options = { lang, signal };
-    const data = await loadFarmState(api, model.month, options,model.page==='accounts' && bankStart(model.accountingPath));
+    const path=model.page==='accounts' ? model.accountingPath : undefined;
+    const data = await loadFarmState(api, model.month, options,bankStart(path),clearancePath(path) && finance());
     const accounts = model.page === 'settings' && owner() ? await ui.preferences.users(options) : [];
     const entries = model.page === 'audit' && finance() ? await ui.records.entries(options) : [];
     const translations = model.translationView && finance() ? (await ui.preferences.translations(options)).rows : null;

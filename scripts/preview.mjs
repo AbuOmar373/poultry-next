@@ -36,6 +36,8 @@ const statementAssets = new Map([
 for (const [module, url] of statementAssets) routes.set(url, [new URL(import.meta.resolve(module)), javascript]);
 const farmStyles = ['item-units', 'accounting', 'accounting-lines', 'accounting-ledger',
   'accounting-bank-feed', 'accounting-bank-editor', 'accounting-bank-directory', 'accounting-reconciliation', 'accounting-bank-entry-expanded',
+  'accounting-clearance-summary',
+  'accounting-sales-tax',
   'accounting-cheques', 'accounting-cheque-print',
   'accounting-cheque-templates', 'accounting-cheque-position', 'accounting-cheque-scan',
   'accounting-bank-import', 'accounting-bank-rules'];

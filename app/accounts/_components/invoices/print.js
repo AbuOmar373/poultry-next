@@ -46,7 +46,7 @@ function postedLines(ctx, invoice, event, amount) {
   const factor = 10 ** (invoice.foreign?.precision ?? currencyPrecision(state));
   const headers = [tr('البند'), tr('البيان'), tr('الكمية'), tr('الوحدة'),
     ...(discount ? [tr('السعر قبل الخصم'),tr('خصم البند (%)')] : []),tr('سعر الوحدة'),
-    ...(freight ? [tr('النقل')] : []), tr('قبل الضريبة'), tr('الضريبة'), tr('الإجمالي')];
+    ...(freight ? [tr('النقل')] : []), tr('قبل الضريبة'), event.postedPurchaseTax?tr('صافي الرسوم على الفاتورة'):tr('الضريبة'), tr('الإجمالي')];
   const rows = invoice.lines.map((line, index) => {
     const [name, unit] = lineItem(ctx, { type: event.type, ...line });
     const source = line.foreign ?? line;
@@ -54,7 +54,7 @@ function postedLines(ctx, invoice, event, amount) {
     return [E(line.lineNo ?? index + 1), E(description), E(line.qty), E(unit || '—'),
       ...(discount ? [E(F(line.listRate ?? line.price,4)),E(F(line.discountRate ?? 0,2))] : []),E(F(line.price,4)),
       ...(freight ? [amount(line.foreign?.freight ?? Math.round(Number(line.freight || 0) * factor))] : []),
-      amount(source.net), E(line.taxRate || '0') + '% · ' + amount(source.tax), amount(source.total)];
+      amount(source.net), (line.charges ? '' : E(line.taxRate || '0') + '% · ') + amount(source.tax), amount(source.total)];
   });
   return table(headers, rows);
 }
@@ -184,7 +184,16 @@ export function invoicePrint(ctx, ref) {
         ...(hasCross ? [advanceAmount(adjustment,sign)] : []),
         ...(showDifference ? [M(realized)] : [])];
     });
-  const taxLabel = event.taxRate == null ? tr('الضريبة') : tr('الضريبة') + ' (' + event.taxRate + '%)';
+  const taxLabel = event.postedPurchaseTax ? tr('صافي الرسوم على الفاتورة') : event.postedSalesTax ? tr('الضرائب والرسوم') :
+    event.taxRate == null ? tr('الضريبة') : tr('الضريبة') + ' (' + event.taxRate + '%)';
+  const charges=(event.postedSalesTax ?? event.postedPurchaseTax ?? []).flatMap(t=>{
+    const lines=(invoice.lines ?? [invoice]).filter(l=>(l.taxTemplate || event.taxTemplate)===t.code);
+    return t.rows.map((row,i)=>[E(t.name),E(row.description),
+      ...(!sale?[E(row.category==='Valuation'?tr('تقييم المخزون فقط'):
+        row.category==='Total'?tr('إجمالي الفاتورة فقط'):tr('التقييم والإجمالي'))]:[]),
+      row.includedInPrintRate?E(tr('مشمول في السعر')):'—',
+      amount((row.addDeductTax==='Deduct'?-1:1)*lines.reduce((n,l)=>n+((l.foreign ?? l).charges?.[i] ?? 0),0))]);
+  });
   return `<article class="acc-invoice">
     <div class="rowline"><strong>${E(company?.name ?? state.name)}</strong><span class="caption">${E(tr('بيّاض'))} · ${E(f?.currency ?? tr('ريال'))}</span></div>
     ${state.mode === 'demo' ? `<p class="callout warning">${E(tr('وضع التدريب'))}</p>` : ''}
@@ -195,7 +204,10 @@ export function invoicePrint(ctx, ref) {
     <div class="separator"></div>
     ${invoice.lines?.length ? postedLines(ctx, invoice, event, amount) :
       table([tr('البيان'), tr('الكمية'), tr('الوحدة'), tr('سعر الوحدة'), tr('قبل الضريبة')], rows)}
+    ${charges.length?table([sale?tr('قالب ضريبة المبيعات'):tr('قالب ضريبة المشتريات'),tr('البيان'),
+      ...(!sale?[tr('أثر الرسم')]:[]),tr('مشمول في السعر'),tr('المبلغ')],charges):''}
     ${list([[tr('قبل الضريبة'), amount(net)], [taxLabel, amount(amounts.tax ?? 0)], [tr('الإجمالي'), amount(amounts.total)],
+      ...(amounts.valuation ? [[tr('أثر الرسوم على المخزون'),amount(amounts.valuation)]] : []),
       ...(amounts.adjusted ? [[tr('صافي الإشعارات'), amount(amounts.adjusted)]] : []),
       ...(amounts.writtenOff ? [[tr('المبلغ المشطوب')+' · '+invoice.writeOffRef, amount(amounts.writtenOff)]] : []),
       [tr('المرتجعات'), amount(amounts.returned ?? 0)], ...(amounts.refunded ? [[tr('المبلغ المسترد'), amount(amounts.refunded)]] : []),

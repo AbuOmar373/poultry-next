@@ -1,39 +1,137 @@
 // The drawer and the expanded bank editor keep their own positioning.
 const sheets = 'dialog.dialog[open]:not(:has(#acc-feed-entry[data-expanded])), #choice-advanced[open], #choice-popup.choice-jump';
 
+function editingPanel(mobile) {
+  const field = document.activeElement;
+  if (!mobile.matches || !field?.matches('textarea, input:not([type=checkbox], [type=radio], [type=file], [type=range]), [contenteditable=true]')) return;
+  return field.closest('dialog[open], #choice-popup.choice-jump');
+}
+
+function outsidePanel(panel, event) {
+  const box = panel.getBoundingClientRect();
+  return event.clientX < box.left || event.clientX >= box.right ||
+    event.clientY < box.top || event.clientY >= box.bottom;
+}
+
+function installSheetTaps(mobile, signal, keyboardVisible, dismiss) {
+  // A native backdrop targets the dialog itself, including taps in its
+  // padding. Only a gesture that starts and ends outside should close it.
+  let backdrop;
+  window.addEventListener('pointerdown', event => {
+    backdrop = null;
+    if (!mobile.matches || !event.isPrimary || event.button !== 0) return;
+    // Quick search is a manual popover, so the target may be a link behind it.
+    const panel = document.querySelector('#choice-popup.choice-jump') ?? event.target;
+    if (!panel.matches(sheets) || !outsidePanel(panel, event)) return;
+    backdrop = { panel, keyboard: editingPanel(mobile) === panel && keyboardVisible() };
+    event.preventDefault();
+    event.stopPropagation();
+  }, { capture: true, signal });
+  window.addEventListener('pointercancel', () => { backdrop = null; }, { capture: true, signal });
+  window.addEventListener('click', event => {
+    const tap = backdrop;
+    backdrop = null;
+    if (!mobile.matches) return;
+    if (tap && event.detail > 0) {
+      event.preventDefault();
+      event.stopPropagation();
+      const { panel } = tap;
+      if (!panel.isConnected || !panel.matches(sheets) || !outsidePanel(panel, event)) return;
+      if (tap.keyboard) panel.focus({ preventScroll: true });
+      else dismiss(panel);
+      return;
+    }
+    // A tap inside the form can leave text editing but never dismisses the sheet.
+    if (event.target.closest('input, textarea, select, [contenteditable=true], label')) return;
+    editingPanel(mobile)?.focus({ preventScroll: true });
+  }, { capture: true, signal });
+}
+
 export function installMobileSheets(mobile, signal, dismiss) {
-  // The software keyboard can shrink just the visual viewport on phones.
   const view = window.visualViewport;
+  const keyboard = navigator.virtualKeyboard;
+  const root = document.documentElement;
+  let fullHeight = root.clientHeight;
+  let width = root.clientWidth;
   let frame;
+  let editing;
+
+  function keyboardVisible() {
+    // A phone can consume Back itself and leave the input focused. Count
+    // only keyboard-sized viewport loss, ignoring zoom and browser chrome.
+    const visible = view ? view.height * view.scale : root.clientHeight;
+    return keyboard?.boundingRect?.height > 0 || Math.max(fullHeight, root.clientHeight) - visible >= 100;
+  }
+
+  installSheetTaps(mobile, signal, keyboardVisible, dismiss);
+
+  function hideKeyboard(layer) {
+    const panel = editingPanel(mobile);
+    if (!panel || !layer?.contains(panel) || !keyboardVisible()) return false;
+    panel.focus({ preventScroll: true });
+    return true;
+  }
+
   function revealField() {
-    // Scroll only the sheet, leaving the page (and any parent sheet) alone.
     const field = document.activeElement;
-    if (!field?.matches('input, textarea, select')) return;
-    const sheet = field.closest('dialog.dialog[open]');
-    if (!sheet?.matches(sheets) || sheet.matches('.choice-sheet')) return;
+    const sheet = field?.matches('input, textarea, select')
+      ? field.closest('dialog.dialog[open], #choice-advanced[open]') : null;
+    if (editing && editing !== sheet) editing.removeAttribute('data-scroll-actions');
+    editing = sheet;
+    if (!sheet) return;
+
+    // Long captions and wrapped actions can otherwise cover the entire field.
+    const head = sheet.querySelector(':scope > .dialog-head, :scope > header');
+    const foot = field.form?.querySelector('.plan-actions, .form-foot');
+    const reserved = (head?.offsetHeight ?? 0) + (foot?.offsetHeight ?? 0);
+    const tight = reserved + field.offsetHeight + 16 > sheet.clientHeight;
+    sheet.toggleAttribute('data-scroll-actions', tight);
+    const panel = sheet.getBoundingClientRect();
+    const top = (tight || !head ? panel.top : head.getBoundingClientRect().bottom) + 8;
+    const bottom = (tight || !foot?.offsetHeight ? panel.bottom : Math.min(panel.bottom, foot.getBoundingClientRect().top)) - 8;
     const rect = field.getBoundingClientRect();
-    const head = sheet.querySelector(':scope > .dialog-head');
-    const foot = field.form?.querySelector('.form-foot');
-    const top = (head?.getBoundingClientRect().bottom ?? sheet.getBoundingClientRect().top) + 8;
-    const bottom = (foot?.offsetHeight ? foot.getBoundingClientRect().top : sheet.getBoundingClientRect().bottom) - 8;
+    // Avoid scrollIntoView, which can also move the page or a parent dialog.
     if (rect.top < top || rect.bottom > bottom) {
       sheet.scrollTop += rect.top - top - Math.max(0, (bottom - top - rect.height) / 2);
     }
   }
-  function size() {
+  function size(event) {
     cancelAnimationFrame(frame);
-    const style = document.documentElement.style;
-    const active = !signal.aborted && mobile.matches && view?.scale === 1;
-    document.documentElement.toggleAttribute('data-sheet-compact', active && view.height < 330);
-    if (active && view.height < innerHeight) {
-      style.setProperty('--sheet-viewport', view.height + 'px');
-      style.setProperty('--sheet-bottom', Math.max(0, innerHeight - view.height - view.offsetTop) + 'px');
-      frame = requestAnimationFrame(revealField);
+    // Some browsers resize the layout, others pan or shrink only the visual
+    // viewport. An overlay keyboard may instead expose its own top edge.
+    const active = !signal.aborted && mobile.matches;
+    const layout = root.clientHeight;
+    // Keep the pre-keyboard layout height across field changes, but not rotation.
+    if (root.clientWidth !== width || (event?.type !== 'focusout' && !editingPanel(mobile))) {
+      fullHeight = layout;
+      width = root.clientWidth;
+    }
+    const top = Math.max(0, view?.offsetTop ?? 0);
+    const overlay = keyboard?.boundingRect;
+    const bottom = Math.min(layout, top + (view?.height ?? layout), overlay?.height ? overlay.top : layout);
+    const height = bottom - top;
+    root.toggleAttribute('data-sheet-compact', active && height < 330);
+    if (active && height > 0 && height < layout) {
+      root.style.setProperty('--sheet-viewport', height + 'px');
+      root.style.setProperty('--sheet-bottom', (layout - bottom) + 'px');
     } else {
-      style.removeProperty('--sheet-viewport');
-      style.removeProperty('--sheet-bottom');
+      root.style.removeProperty('--sheet-viewport');
+      root.style.removeProperty('--sheet-bottom');
+    }
+    if (active) frame = requestAnimationFrame(revealField);
+    else {
+      editing?.removeAttribute('data-scroll-actions');
+      editing = null;
     }
   }
+  // Next/Previous on the keyboard does not trigger another viewport resize.
+  function focusChanged(event) {
+    if (mobile.matches && event.target.matches('input, textarea, select') && event.target.closest('dialog')) size(event);
+  }
+  document.addEventListener('focusin', focusChanged, { signal });
+  document.addEventListener('focusout', focusChanged, { signal });
+  window.addEventListener('resize', size, { signal });
+  keyboard?.addEventListener('geometrychange', size, { signal });
   view?.addEventListener('resize', size, { signal });
   view?.addEventListener('scroll', size, { signal });
   mobile.addEventListener('change', size, { signal });
@@ -48,7 +146,11 @@ export function installMobileSheets(mobile, signal, dismiss) {
     document.removeEventListener('touchmove', move);
     sheet.classList.remove('sheet-dragging');
     sheet.style.removeProperty('--sheet-offset');
-    if (commit && sheet.isConnected && sheet.matches(sheets)) dismiss(sheet);
+    if (commit && sheet.isConnected && sheet.matches(sheets)) {
+      // An explicit swipe should still dismiss the sheet in one gesture.
+      hideKeyboard(sheet);
+      dismiss(sheet);
+    }
   }
   function start(event) {
     finish();
@@ -86,4 +188,5 @@ export function installMobileSheets(mobile, signal, dismiss) {
   document.addEventListener('touchcancel', () => finish(), { signal });
   mobile.addEventListener('change', () => finish(), { signal });
   signal.addEventListener('abort', () => finish(), { once: true });
+  return hideKeyboard;
 }

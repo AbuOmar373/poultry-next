@@ -184,8 +184,28 @@ export function createEvents(ui) {
     if (section) form.addEventListener('invalid',event=>{
       if (section.contains(event.target)) section.open = true;
     },true);
+    if (form.elements.taxRate) {
+      if (Object.hasOwn(preset, 'taxRate') && !preset.taxTemplate) form.elements.taxRate.dataset.manualTax = 'yes';
+      suggestTax(form, model.state);
+      // A reopened dialog first sees the initial item. Reapply its actual
+      // draft after the party, date, item and manual choices are restored.
+      form.addEventListener('draft-restored', ({detail}) => {
+        if (!detail) return;
+        const {taxRate, taxTemplate} = form.elements;
+        taxRate.value = detail.rate;
+        if (taxTemplate) taxTemplate.value = detail.template || '';
+        if (detail.manual) taxRate.dataset.manualTax = detail.manual;
+        else delete taxRate.dataset.manualTax;
+        if (detail.automatic) taxRate.dataset.salesTemplate = detail.automatic;
+        else delete taxRate.dataset.salesTemplate;
+        suggestTax(form, model.state);
+        if (detail.revision && detail.revision !== taxRate.dataset.taxRevision) {
+          form.querySelector('button[type=submit]').disabled = true;
+          form.querySelector('.form-error').textContent = tr('تغيّرت إعدادات المحاسبة. حدّث الصفحة قبل التعديل.');
+        }
+      });
+    }
     stockUnits.mount(form);
-    if (!Object.hasOwn(preset, 'taxRate')) suggestTax(form, model.state);
     settlementInput(form, accountingContext());
     suggestDueDate(form, model.state.accountingSettings, model.state.setup);
     if (t === 'daily') dailyPreview();
@@ -202,7 +222,11 @@ export function createEvents(ui) {
     stockUnits.prepare(f, raw);
     Object.assign(raw, collectDimensions(raw));
     for (const key of Object.keys(raw)) if (key.startsWith(dimensionPrefix)) delete raw[key];
+    // An empty submitted rate would let the server reapply the very
+    // template the operator explicitly cleared.
+    if (f.elements.taxRate?.dataset.manualTax && !raw.taxRate && !raw.taxTemplate) raw.taxRate = '0';
     if (f.elements.taxRate?.dataset.taxRevision) raw.taxRevision = f.elements.taxRate.dataset.taxRevision;
+    if (f.elements.taxRate?.dataset.salesTemplate) delete raw.taxTemplate;
     if (t === 'asset' || t === 'open_asset' || t === 'asset_edit') collectAssetAllocation(f, raw);
     const r = await eventForms.get(t).submit(save, raw);
     f.closest('dialog').close();

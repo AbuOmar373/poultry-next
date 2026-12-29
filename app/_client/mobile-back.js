@@ -25,9 +25,10 @@ function dismiss(layer) {
 
 export function installMobileBack(root, signal, openDrawer) {
   const mobile = window.matchMedia('(max-width: 720px)');
-  installMobileSheets(mobile, signal, dismiss);
+  const hideKeyboard = installMobileSheets(mobile, signal, dismiss);
   let stack = [];
   let entryURL;
+  let adminFrom;
   let returning = false;
 
   function top() {
@@ -55,6 +56,7 @@ export function installMobileBack(root, signal, openDrawer) {
   // remains, without putting any form values in the browser's history.
   function sync() {
     if (signal.aborted || returning) return;
+    adminFrom = history.state?.adminFrom;
     const layer = top();
     if (layer) {
       if (!history.state?.farmOverlay) {
@@ -82,9 +84,17 @@ export function installMobileBack(root, signal, openDrawer) {
       sync();
       return true;
     }
-    if (!samePage) return false;
+    if (!samePage) {
+      // A routed admin editor uses its own URL instead of a same-page
+      // overlay. Restore that entry without rebuilding the unsaved form.
+      if (adminFrom !== location.pathname + location.search) return false;
+      const editor = root.querySelector('#adm-dialog[open][data-route]');
+      if (!hideKeyboard(editor)) return false;
+      history.pushState({ adminFrom }, '', editor.dataset.route);
+      return true;
+    }
     const layer = top();
-    if (!manual && layer) dismiss(layer);
+    if (!manual && layer && !hideKeyboard(layer)) dismiss(layer);
     sync();
     return true;
   }
@@ -94,6 +104,11 @@ export function installMobileBack(root, signal, openDrawer) {
   document.addEventListener('cancel', event => {
     if (!event.target.matches('dialog')) return;
     const layer = top();
+    if (event.cancelable && hideKeyboard(layer ?? event.target)) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (!layer || layer === event.target || !event.target.contains(layer)) return;
     event.preventDefault();
     event.stopPropagation();
