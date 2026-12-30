@@ -1,5 +1,6 @@
 import { previewInvoiceWithholding } from './withholding-history.js';
 import { findUnit } from './units.js';
+import { eggPackSize, isEggCountUnit } from './egg-units.js';
 import { focusDialogField } from './dialog-focus.js';
 import { priceForeignInvoice } from './invoice-currency.js';
 import { priceLines } from './invoice-lines.js';
@@ -10,7 +11,7 @@ import { formulaNeedsRounding, stockRule } from './conversion-formulas.js';
 import { isExact, parts, stockByRatio } from './conversion-ratios.js';
 import {
   availableConversions, convertFormula, factorScale, formulaText, requiresFormula,
-  reverseFormula, scaledFactor, stockFormulaQuantity,
+  reverseFormula, saleUnitRows, scaledFactor, stockFormulaQuantity,
 } from './conversion-factors.js';
 
 // The server resolves every conversion in the transaction. Preview the same decimal
@@ -72,14 +73,16 @@ function fixed(value, digits) {
 
 // Item factors override proportional conversions. A fixed multiplier cannot
 // replace a temperature or wavelength formula, even on an older item.
-export function stockConversions(data, item) {
+export function stockConversions(data, item, type) {
   if (!item) return [];
   const base = findUnit(data, item.unit, item.unitCode);
   if (base?.enabled === false) return [];
   const rows = [{ unit: item.unit, code: base?.code, factor: '1' }];
   const conversions = new Map(base ? availableConversions(data, base.code).map((row) => [row.code, row]) : []);
   const seen = new Set([base?.code]);
-  for (const row of item.uoms ?? []) {
+  const definitions = type === 'sale'
+    ? saleUnitRows(data, item, row => findUnit(data, row.unit, row.unitCode)?.code) : item.uoms ?? [];
+  for (const row of definitions) {
     const unit = findUnit(data, row.unit);
     if (unit && (unit.enabled === false || seen.has(unit.code))) continue;
     const special = requiresFormula(unit?.standardCode ?? unit?.code, base?.standardCode ?? base?.code);
@@ -98,14 +101,32 @@ export function stockConversions(data, item) {
   return rows;
 }
 
+export function eggItemField(data, items, tr) {
+  const countItems = new Set(data.items.filter(row =>
+    isEggCountUnit(findUnit(data, row.unit, row.unitCode))).map(row => row.code));
+  const choices = items.filter(([code]) => countItems.has(code));
+  // Even the only item sold by count could be unrelated to eggs.
+  return {
+    name: 'eggItem', label: tr('صنف البيض'), required: true,
+    options: [...choices, ['!manual', tr('عبوة دون صنف')]],
+    value: choices.length ? '' : '!manual',
+    help: choices.length ? '' : tr('لتطبيق وحدات الصنف، أضف صنف بيض بوحدة مخزون «حبة» أو «عدد» في صفحة الأصناف.'),
+  };
+}
+
 export function createStockUnits({ farm, tr, E, M, locale }) {
   const itemFor = (code) => farm().items.find((i) => i.code === code);
+  const flockSale = f => f.product?.value === 'eggs';
+  const selectedItem = f => itemFor(flockSale(f) ? f.eggItem.value : f.namedItem('item').value);
+  function movementUnits(f, item) {
+    const rows = stockConversions(farm(), item, f.product ? 'sale' : undefined);
+    return flockSale(f) ? rows.filter(eggPackSize) : rows;
+  }
   const packCodes = { 1: 'each', 30: 'tray', 360: 'carton' };
   const packName = (size) => ({
     1: tr('حبة'), 30: tr('طبق 30 بيضة'), 360: tr('كرتون 360 بيضة'),
   })[size] ?? tr('عبوة أخرى');
-  // Egg production belongs to a flock, so its pack sizes are independent of
-  // conversions configured for specific purchased stock items.
+  // Production entries and sales without an item use standalone packs.
   const eggOptions = () => [
     ...Object.entries(packCodes)
       .filter(([,code]) => findUnit(farm(), '', code)?.enabled)
@@ -179,14 +200,17 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
     const product = f.product?.value;
     if (form.dataset.type === 'sale') {
       const stock = product === 'item';
+      const manual = flockSale(f) && f.eggItem.value === '!manual';
+      const byItem = stock || (flockSale(f) && !manual);
       show(f.flock, !stock);
+      show(f.eggItem, flockSale(f));
       show(f.namedItem('item'), stock);
       show(f.location, stock);
-      show(f.uom, stock);
-      show(f.eggUnit, product === 'eggs');
-      show(f.pack, product === 'eggs');
-      f.qty.step = stock ? '0.001' : '1';
-      label(f.qty, stock ? tr('الكمية') : tr('عدد الأطباق / العبوات / الدفعات'));
+      show(f.uom, byItem);
+      show(f.eggUnit, manual);
+      show(f.pack, manual);
+      f.qty.step = byItem ? '0.001' : '1';
+      label(f.qty, byItem ? tr('الكمية') : tr('عدد الأطباق / العبوات / الدفعات'));
       label(f.price, tr('سعر البيع للوحدة'));
     }
     if (f.collected) {
@@ -197,7 +221,7 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
   function configure(form, previous) {
     const f = form.elements;
     if (!f.uom || f.uom.disabled) return;
-    const item = itemFor(f.namedItem('item').value);
+    const item = selectedItem(f);
     const type = form.dataset.type;
     const unit = f.uom;
     unit.setCustomValidity('');
@@ -207,7 +231,7 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
       return;
     }
     const preferred = type === 'purchase' ? item.purchaseUom : type === 'sale' ? item.salesUom : '';
-    const units = stockConversions(farm(), item);
+    const units = movementUnits(f, item);
     // Keep insertion order so the stock unit stays at index zero, including
     // when another unit belongs to the same category as the stock unit.
     const byCategory = new Map();
@@ -245,7 +269,7 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
     if (code || wanted) {
       const index = [...unit.options].findIndex((option) =>
         code ? option.dataset.code === code : option.value === wanted);
-      if (previous || index >= 0) unit.selectedIndex = index;
+      if (previous || index >= 0 || type === 'sale') unit.selectedIndex = index;
     }
     if (previous && (unit.selectedIndex < 0 || unit.options[0]?.dataset.code !== previous.baseCode ||
       formulaOf(unit) !== previous.formula || ratioOf(unit) !== previous.ratio ||
@@ -280,7 +304,7 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
     const type = form.dataset.type;
     const stock = f.uom && !f.uom.disabled;
     const eggs = f.eggUnit && !f.eggUnit.disabled;
-    const item = stock && itemFor(f.namedItem('item').value);
+    const item = stock && selectedItem(f);
     const factor = stock ? factorOf(f.uom) : (f.pack || f.eggPack)?.value;
     const formula = stock && formulaOf(f.uom);
     const ratio = stock && ratioOf(f.uom);
@@ -299,7 +323,7 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
     }
     const unitLabel = quote ? tr('سعر الوحدة') + ' · ' + quote.currency : tr('سعر الوحدة (ريال)');
     if (stock && f.price) {
-      const resetPrice = ['product', 'item', 'uom'].includes(changed);
+      const resetPrice = ['product', 'item', 'eggItem', 'uom'].includes(changed);
       if (resetPrice) manualPrices.delete(f.price);
       if (changed === 'price') manualPrices.add(f.price);
       if (resetPrice || (!manualPrices.has(f.price) &&
@@ -320,11 +344,16 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
       const chosen = f.uom.value;
       const origin = item.unit;
       const stockUnit = findUnit(farm(), item.unit, item.unitCode);
-      const wholeStock = item.wholeUnit || stockUnit?.wholeUnit;
+      const wholeStock = flockSale(f) || item.wholeUnit || stockUnit?.wholeUnit;
       const wholeInput = f.uom.selectedOptions[0].dataset.whole === 'true' || (wholeStock && f.uom.selectedIndex === 0);
       qty.step = wholeInput ? '1' : '0.001';
-      const balance = farm().inventory.find((i) => i.code === item.code)?.locations[f.location.value];
-      if (balance != null) content += line(tr('المتاح في الموقع بنهاية الشهر'), amount(balance / 1000, origin));
+      if (flockSale(f)) {
+        const balance = farm().flocks.find(row => row.code === f.flock.value)?.eggQty;
+        if (balance != null) content += line(tr('مخزون بيض القطيع'), amount(balance, tr('بيضة')));
+      } else {
+        const balance = farm().inventory.find((i) => i.code === item.code)?.locations[f.location.value];
+        if (balance != null) content += line(tr('المتاح في الموقع بنهاية الشهر'), amount(balance / 1000, origin));
+      }
       if (f.uom.selectedIndex > 0 && [stockUnit, findUnit(farm(), chosen)].some((unit) =>
           (unit?.standardCode ?? unit?.code) === 'voltAmpere'))
         content += `<small>${tr('يساوي الفولت أمبير واطًا واحدًا فقط عندما يكون معامل القدرة 1.')}</small>`;
@@ -341,6 +370,7 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
           qty.setCustomValidity(tr('أدخل عددًا صحيحًا بوحدة {unit}.', { unit: chosen }));
         else if (wholeStock && (rounded || result % 1000))
           qty.setCustomValidity(tr('يجب أن تكون كمية المخزون عددًا صحيحًا.'));
+        else if (flockSale(f)) content += line(tr('عدد البيض'), amount(result / 1000, tr('بيضة')));
         else content += line(tr('كمية المخزون'), (rounded ? '≈ ' : '') + amount(result / 1000, origin));
       }
       if (f.price) {
@@ -423,20 +453,20 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
       );
     layout(form);
     configure(form);
-    preview(form, f.product?.value === 'item' ? 'product' : '');
+    preview(form, f.product && !f.uom.disabled ? 'product' : '');
   }
   function input(el) {
     const form = el.form;
     const f = form.elements;
     if (!f.uom && !f.eggUnit) return;
-    if (el.name === 'product') {
+    if (el.name === 'product' || el.name === 'eggItem') {
       layout(form);
       f.price.value = '';
       f.price.setCustomValidity('');
     }
-    if (['product', 'item'].includes(el.name)) {
-      const item = itemFor(f.namedItem('item').value);
-      if (item?.defaultLocation) f.location.value = item.defaultLocation;
+    if (['product', 'item', 'eggItem'].includes(el.name)) {
+      const item = selectedItem(f);
+      if (item?.defaultLocation && !f.location.disabled) f.location.value = item.defaultLocation;
       configure(form);
     }
     if (f.pack && (el.name === 'eggUnit' || el.name === 'pack')) {
@@ -493,6 +523,7 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
     for (const key of ['qty', 'price', 'freight', 'amount']) {
       if (raw[key]) raw[key] = raw[key].replace(/^\./, '0.');
     }
+    if (raw.eggItem === '!manual') delete raw.eggItem;
     if (raw.eggUnit && raw.eggUnit !== 'custom') {
       const definition = findUnit(farm(), '', packCodes[raw.eggUnit] || raw.eggUnit);
       if (!definition?.enabled) throw Error(tr('تغيّرت وحدات الصنف. اختر الوحدة من جديد.'));
@@ -501,7 +532,7 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
     delete raw.eggUnit;
     const select = form.elements.uom;
     if (!select || select.disabled) return;
-    const options = stockConversions(farm(), itemFor(form.elements.namedItem('item').value));
+    const options = movementUnits(form.elements, selectedItem(form.elements));
     const selected = select.selectedOptions[0];
     const current = options.find((row) => row.unit === select.value && row.code === selected?.dataset.code);
     const factor = scaledFactor(current?.factor);
@@ -511,7 +542,12 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
     if (current.formula) raw.expectedFormula = current.formula;
     else raw.expectedFactor = factorOf(select);
     if (current.ratio) raw.expectedRatio = current.ratio;
-    if (select.selectedIndex === 0) delete raw.uom;
+    if (flockSale(form.elements)) {
+      // Keep the item out of warehouse postings. The server resolves the
+      // pack size again and freezes it with the unit used on the invoice.
+      raw.eggUom = findUnit(farm(), current.unit, current.code).name;
+      delete raw.uom;
+    } else if (select.selectedIndex === 0) delete raw.uom;
     else raw.uom = current.unit;
   }
   return {

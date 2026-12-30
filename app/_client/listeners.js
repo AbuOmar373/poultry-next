@@ -161,6 +161,9 @@ export function createListeners(ui) {
   listen(root, 'cancel', (e) => {
     if (model.loading && e.target.querySelector('.item-quick')) e.preventDefault();
   }, true);
+  // Clear the previous error before the form validates the new input.
+  // The following change event must keep the result, including on blur.
+  listen(root, 'input', ({ target }) => target.setCustomValidity?.(''), true);
   listen(root, 'change', change);
   listen(root,
     'invalid',
@@ -179,7 +182,6 @@ export function createListeners(ui) {
     true,
   );
   listen(root, 'input', (e) => {
-    e.target.setCustomValidity?.('');
     if (e.target.closest('.ar-report')) return receivableInput(e.target);
     if (e.target.closest('.tb-report')) {
       if (e.target.form?.id==='acc-profit-filters') profitInput(e.target);

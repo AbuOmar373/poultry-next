@@ -38,6 +38,17 @@ export function conversionValue(input) {
   return value && decimal(value);
 }
 
+// A variant's own definition wins. A template factor is meaningful only
+// when it converts to the very same stock unit as the variant.
+export function saleUnitRows(data, item, baseCode) {
+  const rows = item.uoms ?? [];
+  if (!item.variantOf) return rows;
+  const template = data.items.find(row => row.code === item.variantOf && row.hasVariants && !row.disabled);
+  const base = baseCode(item);
+  return template?.uoms?.length && base && baseCode(template) === base
+    ? rows.concat(template.uoms) : rows;
+}
+
 // Store the exact ratio for each edge in both directions. Prefer the direct
 // edge, then a common source, a common destination and finally a chain.
 // Sorting BOTH document IDs makes ties independent of traversal direction.

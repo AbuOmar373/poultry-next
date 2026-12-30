@@ -110,7 +110,7 @@ export function createAudit(ui) {
         const factor = eggs ? e.pack ?? e.eggPack ?? '1' : e?.formula ? formulaText(e.formula) : e?.factor ?? (stock && '1');
         return [x.date, x.ref, model.TYPE[x.type], x.detail, x.value / moneyScale(model.state), x.note,
           qty, eggs ? e.eggUom || stockUnits.packName(factor) : e?.uom || stock, factor,
-          eggs ? qty * factor : stock && (e.stockQty ?? qty), eggs ? tr('بيضة') : stock, e?.ratio];
+          eggs ? e.stockQty ?? qty * factor : stock && (e.stockQty ?? qty), eggs ? tr('بيضة') : stock, e?.ratio];
       }),
     );
   }

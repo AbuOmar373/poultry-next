@@ -5,11 +5,12 @@ import { invoiceDetails } from './sales-editor.js';
 import { postedTemplates } from '../../../../public/item-tax.js';
 
 export function lineItem({ state, TYPE, tr }, event) {
-  const item = state.items.find((row) => row.code === event.item);
-  if (item) return [item.code + ' · ' + item.name, event.uom || item.unit];
+  const item = state.items.find((row) => row.code === (event.item || event.eggItem));
+  if (event.item && item) return [item.code + ' · ' + item.name, event.uom || item.unit];
   if (event.product === 'eggs') {
     const pack = event.pack + ' ' + tr('بيضة');
-    return [tr('بيض') + ' · ' + event.flock, event.eggUom ? event.eggUom + ' · ' + pack : pack];
+    const name = item ? item.code + ' · ' + item.name : tr('بيض');
+    return [name + ' · ' + event.flock, event.eggUom ? event.eggUom + ' · ' + pack : pack];
   }
   if (event.product === 'manure') return [tr('سماد') + ' · ' + event.flock, ''];
   if (event.type === 'asset') return [event.code + ' · ' + event.name, ''];

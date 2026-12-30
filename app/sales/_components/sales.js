@@ -10,6 +10,12 @@ export function createSales(ui) {
   const { tr } = ui.i18n;
   const { F, E, N, M } = ui.format;
 
+  function productName(e) {
+    if (e.item || e.eggItem) return itemName(e.item || e.eggItem);
+    if (e.type === 'dispose') return tr('استبعاد قطيع');
+    return e.product === 'eggs' ? tr('بيض') : tr('سماد');
+  }
+
   function sales() {
     const docs = selectedEvents(['sale', 'dispose']);
     return (
@@ -55,8 +61,10 @@ export function createSales(ui) {
                 E(e.party || '—'),
                 inv?.lines ? '—' : e.item ? E(locName(e.location)) : refText(e.flock),
                 inv?.lines ? btn(tr('بنود الفاتورة') + ' · ' + F(inv.lines.length),'detail',e.ref,'small ghost') :
-                  E(e.item ? itemName(e.item) : e.type === 'dispose' ? tr('استبعاد قطيع') : e.product === 'eggs' ? tr('بيض') : tr('سماد')),
+                  E(productName(e)),
                 e.item ? stockUnits.entered(e) + (e.uom ? `<br><small>${stockUnits.base(e)}</small>` : '')
+                  : e.eggItem ? stockUnits.amount(e.qty, e.eggUom) +
+                    `<br><small>${stockUnits.amount(e.stockQty, tr('بيضة'))}</small>`
                   : e.product === 'eggs' ? `${N(e.qty)} ${E(e.eggUom)} × ${N(e.pack)} ${tr('بيضة')}`
                   : e.product === 'manure' ? N(e.qty) : '—',
                 e.price == null ? '—' : N(e.price, 4) + (inv?.foreign ? ' ' + E(inv.foreign.currency) : ''),
@@ -112,11 +120,11 @@ export function createSales(ui) {
         const eggs = e.product === 'eggs';
         const stock = e.item && stockUnits.stockLabel(e.item);
         return [
-          e.date, e.ref, e.party, e.item ? itemName(e.item) : e.type === 'dispose' ? tr('استبعاد قطيع') : eggs ? tr('بيض') : tr('سماد'),
+          e.date, e.ref, e.party, productName(e),
           e.item ? locName(e.location) : e.flock, e.qty,
           eggs ? e.eggUom || stockUnits.packName(e.pack) : e.uom || stock,
           eggs ? e.pack : e.formula ? formulaText(e.formula) : e.factor,
-          eggs ? e.qty * e.pack : e.stockQty, eggs ? tr('بيضة') : stock,
+          eggs ? e.stockQty ?? e.qty * e.pack : e.stockQty, eggs ? tr('بيضة') : stock,
           e.price, (invoice?.lines?.[e.lineNo-1]?.total ?? invoice?.total ?? 0) / moneyScale(model.state),
           e.lineNo > 1 ? '' : (invoice?.balance ?? 0) / moneyScale(model.state), e.ratio,
           invoice?.foreign?.currency ?? model.state.baseCurrency ?? 'SAR', invoice?.foreign?.fxRate ?? 1,

@@ -34,7 +34,8 @@ function selectedRecord(data, control) {
     return;
   }
   const kind = linkedMasterKind(control);
-  if (kind === 'item' || kind === 'template')
+  if (kind === 'item' || kind === 'template' || (form?.id === 'event-form' && name === 'eggItem') ||
+      (form?.id === 'acc-lines-sale' && /^eggItem_[1-9]\d*$/.test(name)))
     return target('item', data.items?.find((row) => row.code === value));
   if (kind === 'location') return target(kind, data.locations?.find((row) => row.code === value));
   if (kind === 'barn') return target(kind, data.barns?.find((row) => row.code === value));

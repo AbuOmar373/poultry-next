@@ -18,7 +18,8 @@ export function createDocumentEditor(ui) {
   }
 
   function productName(row) {
-    if (row.item) return row.item + ' · ' + itemName(row.item);
+    const code = row.item || row.eggItem;
+    if (code) return code + ' · ' + itemName(code);
     if (row.product === 'eggs') return tr('بيض');
     if (row.product === 'manure') return tr('سماد');
     return '';
@@ -62,7 +63,7 @@ export function createDocumentEditor(ui) {
           return sf(name, label, cash.map(a => [a.code, accountLabel(a)]), selected);
         }
         case 'qty':
-          return nf(name, [tr('الكمية'), unit(row)].filter(Boolean).join(' · '), value, row.item ? '0.001' : '1');
+          return nf(name, [tr('الكمية'), unit(row)].filter(Boolean).join(' · '), value, row.item || row.eggItem ? '0.001' : '1');
         case 'price': return nf(name, tr('سعر الوحدة') + ' · ' + currency, value, '0.0001');
         case 'amount': case 'freight': case 'residual':
           return nf(name, labels[key] + ' · ' + currency, value, currencyStep(currency));

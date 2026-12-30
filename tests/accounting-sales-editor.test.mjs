@@ -4,6 +4,7 @@ import { compute, normalizeEvent, TYPES } from '../lib/engine.mjs';
 import { discountedRate } from '../public/sales-discount.js';
 import { draftTotals, editorLine, receiptPreview, salePrice } from '../app/accounts/_components/invoices/sales-editor.js';
 import { invoicePrint } from '../app/accounts/_components/invoices/print.js';
+import { payload } from '../app/accounts/_components/invoices/lines.js';
 
 const start = '2026-01-01', month = start.slice(0,7);
 const stock = {item:'F',location:'MAIN',qty:'1',product:'item',taxRate:'15'};
@@ -65,6 +66,35 @@ test('Restoring a sales line preserves its original rate, unit snapshot and row 
   assert.equal(row.values['row-3-book'],'B');
   assert.equal(row.values['row-3-center'],'C');
   assert.equal(row.values['row-3-dimension-P'],'North');
+});
+
+test('Copied flock sales preserve the chosen egg unit without becoming warehouse movements',()=>{
+  const data = {items:[{code:'E',unit:'Each',salesUom:'Carton'}]};
+  const posted = {product:'eggs',flock:'A',eggItem:'E',eggUom:'Tray',pack:'24',qty:'1.5',price:'10',taxRate:'0'};
+  const {values,unit} = editorLine(posted,1,data);
+  assert.equal(values.eggItem,'E');
+  assert.equal(unit.unit,'Tray');
+  assert.equal(unit.factor,'24');
+  const controls = ['product','flock','eggItem','item','location','pack','qty','price','taxRate']
+    .map(key=>({name:key+'_1',value:values[key],dataset:{}}));
+  controls.push({name:'uom_1',value:'Tray',selectedIndex:1,selectedOptions:[{conversion:{...unit,code:'tray'}}]});
+  const row = {dataset:{invoiceRow:'1'},querySelectorAll:()=>controls};
+  const form = {id:'acc-lines-sale',dataset:{type:'sale'},elements:{dueDate:{dataset:{}}},querySelectorAll:()=>[row]};
+  const saved = () => payload(form,sale)[1].event.lines[0];
+  const expected = {product:'eggs',flock:'A',eggItem:'E',eggUom:'Tray',expectedFactor:'24',qty:'1.5',price:'10',taxRate:'0'};
+  assert.deepEqual(saved(),expected);
+  form.dataset.savingDraft='yes';
+  const draft = saved();
+  assert.deepEqual(draft,{...expected,unitCode:'tray'});
+  const reopened = editorLine(draft,1,data);
+  assert.equal(reopened.values.eggItem,'E');
+  assert.deepEqual(reopened.unit,{...unit,code:'tray'});
+  const manual = editorLine({product:'eggs',flock:'A',pack:'12'},1,data);
+  assert.equal(manual.values.eggItem,'!manual');
+  assert.equal(manual.values.pack,'12');
+  assert.equal(manual.unit,undefined);
+  const incomplete = editorLine({product:'eggs',flock:'A'},1,data);
+  assert.equal(incomplete.values.eggItem,'');
 });
 
 test('Payment preview checks precision, caps collection and preserves the ledger allocation for FX',()=>{

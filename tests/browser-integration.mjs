@@ -60,6 +60,7 @@ import './sidebar-browser.mjs';
 import './mobile-overlays-browser.mjs';
 import './expense-items-browser.mjs';
 import './invoice-items-browser.mjs';
+import './sale-egg-units-browser.mjs';
 import './asset-items-browser.mjs';
 
 // Run the built Next.js pages on the real NestJS HTTP server. Never point a

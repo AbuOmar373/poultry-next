@@ -229,6 +229,103 @@ test('تحويل وحدات الأصناف ومطابقة القيود مع ال
     assert.equal(july.report.result, -2000);
   });
 
+  await t.test('يُباع بيض القطيع بمعامل الصنف المحفوظ دون سحب من المستودع أو إعادة تسعير الفاتورة', async () => {
+    const { api, openFlock, save, state, create, edit } = await farm('egg-sale-units');
+    await openFlock();
+    await save({ type: 'open_egg', ref: 'O', flock: 'A', qty: '150', amount: '30' });
+    const item = { ...eggs, unit: 'Nos', wholeUnit: false, purchaseUom: '',
+      uoms: [{ unit: 'طبق', factor: '24' }, { unit: 'صندوق', factor: '2.5' }] };
+    await create(item);
+    const line = { product: 'eggs', eggItem: item.code, flock: 'A', eggUom: 'طبق',
+      qty: '1.5', price: '12', expectedFactor: '24' };
+    const sale = { type: 'sale', ref: 'TRAYS', party: 'عميل', ...line };
+    for (const invalid of [
+      { eggItem: 'F01' }, { eggItem: 'OTHER' }, { eggUom: '' }, { eggUom: 'كرتون' },
+      { eggUom: 'صندوق', qty: '2', expectedFactor: '2.5' }, { qty: '0.01' }, { qty: '7' },
+      { pack: '30' }, { expectedFactor: '30' }, { product: 'manure' },
+    ]) await save({ ...sale, ...invalid }, 400);
+    await save({ ...sale, factor: '1', stockQty: '1' });
+    const mixed = { type: 'sale', ref: 'MIXED', party: 'عميل', lines: [
+      { ...line, eggUom: 'عدد', qty: '2', price: '0.50', expectedFactor: '1' },
+      { ...line, qty: '1' },
+    ] };
+    await save(mixed);
+    const sold = await state();
+    const posted = byRef(sold.events, sale.ref);
+    assert.deepEqual([posted.eggItem, posted.eggUom, posted.pack, posted.qty], [item.code, 'طبق', '24', '1.5']);
+    assert.equal(posted.stockQty, '36');
+    assert.equal(posted.item, undefined);
+    assert.deepEqual(byRef(sold.events, mixed.ref).lines.map(l => l.pack), ['1', '24']);
+    assert.equal(byRef(sold.invoices, sale.ref).total, 1800);
+    assert.equal(sold.report.sales, 3100);
+    assert.equal(sold.report.eggQty, 88);
+    assert.equal(sold.report.itemSales, 0);
+    assert.equal(sold.materialMoves.length, 0);
+
+    await edit({ ...item, uoms: [{ unit: 'طبق', factor: '30' }] });
+    assert.equal((await save(sale)).alreadySaved, true);
+    assert.equal((await save(mixed)).alreadySaved, true);
+    await save({ ...sale, ref: 'STALE' }, 400);
+    assert.deepEqual((await state()).report, sold.report);
+    const correction = { ref: sale.ref, version: sold.documentEdits[sale.ref].version, reason: 'مراجعة عدد الأطباق' };
+    await api('audit/edit', { ...correction, changes: { qty: '1.01' } }, 400);
+    await api('audit/edit', { ...correction, changes: { qty: '2' } });
+    const revised = await state();
+    assert.equal(revised.report.eggQty, 76);
+    assert.equal(byRef(revised.events, sale.ref).pack, '24');
+    assert.equal(byRef(revised.events, sale.ref).stockQty, '48');
+    assert.equal(byRef(revised.invoices, sale.ref).total, 2400);
+    await edit({ ...item, isSalesItem: false });
+    await save({ ...sale, ref: 'DISABLED' }, 400);
+  });
+
+  await t.test('لا تُعتمد مسودة البيض دون اختيار صنف أو حجم عبوة يدوي', async () => {
+    const { api, produceEggs, create, state } = await farm('egg-sale-draft');
+    await produceEggs();
+    await create(eggs);
+    const line = { product: 'eggs', flock: 'A', qty: '1', price: '12' };
+    const saveDraft = (ref, fields) => api('accounting/sales-draft', { action: 'save', version: 0,
+      event: { type: 'sale', ref, date, party: 'عميل', lines: [{ ...line, ...fields }] } }, 201);
+    const submit = ({ ref, version }, status) => api('accounting/sales-draft',
+      { action: 'submit', drafts: [{ originalRef: ref, version }] }, status);
+    await submit(await saveDraft('EMPTY', { eggItem: '' }), 400);
+    await submit(await saveDraft('NO-UNIT', { eggItem: eggs.code }), 400);
+    assert.equal((await state()).report.eggQty, 50);
+    await submit(await saveDraft('TRAY', { eggItem: eggs.code, eggUom: 'طبق', expectedFactor: '30' }), 200);
+    await submit(await saveDraft('PACK', { pack: '12' }), 200);
+    const after = await state();
+    assert.equal(after.report.eggQty, 8);
+    assert.equal(byRef(after.invoices, 'TRAY').lines[0].stockQty, '30');
+  });
+
+  await t.test('يرث البيع معامل القالب عند تطابق وحدة المخزون ويتقدم عليه معامل الصنف', async () => {
+    const { create, produceEggs, save, state } = await farm('egg-variants');
+    const template = { ...eggs, hasVariants: true };
+    await create(template);
+    const variant = { code: 'SMALL', variantOf: template.code, group: 'other', unit: 'Each',
+      uoms: [{ unit: 'كرتون', factor: '180' }] };
+    await create(variant);
+    await create({ ...variant, code: 'BY-BOX', unit: 'صندوق', uoms: [] });
+    await produceEggs();
+    const stock = { item: variant.code, location: 'MAIN' };
+    await save({ type: 'open_stock', ref: 'OPEN', ...stock, qty: '210', amount: '21' });
+    const sale = { type: 'sale', product: 'item', ...stock, party: 'عميل', qty: '1', price: '12' };
+    await save({ ...sale, ref: 'CARTON', uom: 'كرتون', expectedFactor: '180' });
+    await save({ ...sale, ref: 'TRAY', uom: 'Tray', expectedFactor: '30' });
+    await save({ type: 'sale', ref: 'FLOCK', product: 'eggs', flock: 'A', eggItem: variant.code,
+      eggUom: 'طبق', qty: '1', price: '12', party: sale.party });
+    const after = await state();
+    const { eggItemField, stockConversions } = await import('../public/stock-units.js');
+    const select = code => eggItemField(after, [[code, code]], text => text);
+    assert.equal(select(variant.code).value, '');
+    assert.equal(select('BY-BOX').value, '!manual');
+    const factors = code => stockConversions(after, byCode(after.items, code), 'sale').map(r => r.factor);
+    assert.deepEqual(factors(variant.code), ['1', '180', '30']);
+    assert.deepEqual(factors('BY-BOX'), ['1']);
+    assert.equal(after.report.eggQty, 20);
+    assert.equal(byCode(after.inventory, variant.code).qty, 0);
+  });
+
   await t.test('عبوات بيض القطيع مع بقاء المرفوض والتالف في اليومية بالحبة', async () => {
     const { openFlock, save, state } = await farm('flock-packs');
     await openFlock();

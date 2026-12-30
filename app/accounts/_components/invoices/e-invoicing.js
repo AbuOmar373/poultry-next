@@ -109,10 +109,10 @@ function partyFields(ctx,prefix,data) {
 
 function supplyFields(ctx,line,index) {
   const {tr,E,state,sf,tf,field} = ctx;
-  const item = state.items.find(i=>i.code===line.item);
+  const item = state.items.find(i=>i.code===(line.item || line.eggItem));
   const description = item?.name || (line.product==='eggs' ? tr('بيض') : tr('سماد'));
   const entered = line.uom || line.eggUom || item?.unit;
-  const unit = state.units?.find(u=>(!line.uom && item?.unitCode && u.code===item.unitCode) ||
+  const unit = state.units?.find(u=>(!line.uom && !line.eggUom && item?.unitCode && u.code===item.unitCode) ||
     (entered && (u.name===entered || u.aliases?.includes(entered))));
   const codes = ['PCE','KGM','GRM','LTR','EA','C62','H87','XBX','XPK','XBG','XCT','TNE'];
   const suggested = {box:'XBX',pack:'XPK',feedBag20:'XBG',carton:'XCT'}[unit?.code] ?? unit?.commonCode;
