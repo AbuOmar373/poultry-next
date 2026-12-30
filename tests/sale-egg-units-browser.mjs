@@ -28,6 +28,7 @@ itemBrowserTest('فاتورة بيض القطيع تستخدم وحدات الص
 
     await page.goto(origin + '/sales', { waitUntil: 'domcontentloaded' });
     await page.locator('.workspace [data-action=event][data-value=sale]').click();
+    assert.equal(await page.locator('#dialog[open] .dialog-head .caption').innerText(), 'لغة الإدخال · العربية');
     const form = page.locator('#event-form[data-type=sale]');
     const field = name => form.locator('[name=' + name + ']');
     const preview = form.locator('#stock-unit-preview');

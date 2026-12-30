@@ -117,7 +117,7 @@ export function createMasters(ui) {
     tr, E, I, field, dialog, farm: () => model.state, canCreate: finance, preset: () => masterDesks[model.page].calculatorPreset(),
   });
   const linkedMasters = createLinkedMasters({
-    tr, E, dialog, formHTML, tf, sf, itemDesk, farm: () => model.state,
+    tr, entryLanguage: ui.i18n.entryLanguage, E, dialog, formHTML, tf, sf, itemDesk, farm: () => model.state,
     onBarnAdded(form, barn) {
       const rows = form.querySelector('.share-rows');
       if (!rows) return;

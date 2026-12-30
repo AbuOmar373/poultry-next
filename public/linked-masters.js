@@ -26,7 +26,7 @@ function label(kind, control, record) {
   return record.code + ' · ' + record.name + (showUnit ? ' (' + record.unit + ')' : '');
 }
 
-export function createLinkedMasters({ tr, E, dialog, formHTML, tf, sf, itemDesk, farm, onBarnAdded }) {
+export function createLinkedMasters({ tr, entryLanguage, E, dialog, formHTML, tf, sf, itemDesk, farm, onBarnAdded }) {
   function open(kind, control, query = '') {
     if (!kind || linkedMasterKind(control) !== kind || !control.isConnected || control.matches(':disabled')) return;
     const overlay = document.createElement('dialog');
@@ -52,12 +52,13 @@ export function createLinkedMasters({ tr, E, dialog, formHTML, tf, sf, itemDesk,
     } else {
       const firstBarn = kind === 'barn' && !farm().barns.length;
       const fields = [
-        { ...tf('code', tr('الرمز'), firstBarn ? 'H01' : ''), id: 'linked-code', maxLength: 50 },
+        { ...tf('code', tr('الرمز'), firstBarn ? 'H01' : '', true, tr('استخدم رمزًا ثابتًا لا يعاد استخدامه.')),
+          id: 'linked-code', maxLength: 50 },
         { ...tf('name', tr('الاسم'), query.trim()), id: 'linked-name' },
       ];
       dialog(
         kind === 'barn' ? tr('تعريف حظيرة') : tr('تعريف مستودع / صومعة'),
-        tr('استخدم رمزًا ثابتًا لا يعاد استخدامه.'),
+        entryLanguage(),
         formHTML('linked-master-form', fields, '', `class="item-quick" data-kind="${E(kind)}"`),
         overlay,
       );

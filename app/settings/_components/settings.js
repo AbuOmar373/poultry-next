@@ -182,7 +182,7 @@ export function createSettings(ui) {
     'add-user': () => {
       dialog(
         tr('إضافة مستخدم'),
-        entryLanguage() + ' · ' + tr('تطبق الصلاحيات على الخادم.'),
+        entryLanguage(),
         formHTML('user-form', [
           { ...tf('name', tr('الاسم')), maxLength: 80 },
           tf('username', tr('اسم المستخدم (لاتيني)')),
@@ -192,7 +192,7 @@ export function createSettings(ui) {
             type: 'password',
             autocomplete: 'new-password',
           },
-          sf('role', tr('الصلاحية'), Object.entries(model.ROLE), 'worker'),
+          sf('role', tr('الصلاحية'), Object.entries(model.ROLE), 'worker', true, tr('تطبق الصلاحيات على الخادم.')),
           {
             ...sf('language', tr('اللغة المفضلة'), Object.entries(languages), '', false),
             emptyLabel: tr('يختارها المستخدم عند أول دخول'),

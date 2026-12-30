@@ -37,10 +37,13 @@ export function createDialogs(ui) {
     if (k === 'item') return ui.masters.itemDesk.quick();
     const titles = { barn: tr('تعريف حظيرة'), location: tr('تعريف مستودع / صومعة') };
     const suggestedCode = k === 'barn' && !model.state.barns.length ? 'H01' : '';
-    const fs = [tf('code', tr('الرمز'), suggestedCode), tf('name', tr('الاسم'))];
+    const fs = [
+      tf('code', tr('الرمز'), suggestedCode, true, tr('استخدم رمزًا ثابتًا لا يعاد استخدامه.')),
+      tf('name', tr('الاسم')),
+    ];
     dialog(
       titles[k],
-      entryLanguage() + ' · ' + tr('استخدم رمزًا ثابتًا لا يعاد استخدامه.'),
+      entryLanguage(),
       formHTML('master-form', fs, '', `data-kind="${E(k)}"`),
     );
   }
