@@ -1,3 +1,5 @@
+import { invoiceTemplates } from './sales-tax-templates.js';
+
 // The editor and the store must agree on which statement a transaction belongs to.
 export function partySide(type, values, state) {
   switch (type) {
@@ -25,8 +27,7 @@ export function partySide(type, values, state) {
       return flow === 'income' ? 'ar' : flow === 'expense' ? 'ap' : undefined;
     }
     case 'tax-rule': {
-      const template = (state.setup ?? state.events)?.find(row =>
-        !row.voided && row.type === 'tax_template' && row.ref === values.template);
+      const template = invoiceTemplates(state).find(row => row.ref === values.template);
       return template?.appliesTo === 'sale' ? 'ar' : template?.appliesTo === 'purchase' ? 'ap' : undefined;
     }
     case 'bank_guarantee':

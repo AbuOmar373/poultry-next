@@ -34,15 +34,28 @@
 .acc-row-foot strong, [data-invoice-totals] strong { color: var(--green); }
 [data-invoice-totals] { margin-block: 14px; }
 .acc-invoice .summary-list strong { overflow-wrap: anywhere; }
-.sales-addresses, .pi-freight {
+.sales-addresses, .invoice-rule-fields, .pi-freight {
   margin-block: 12px;
   padding: 8px 12px;
   border: 1px solid var(--line);
   border-radius: 10px;
 }
-.sales-addresses summary, .pi-freight summary { cursor: pointer; font-weight: 700; color: var(--green); }
-.sales-addresses .form-grid { margin-block: 12px 4px; }
+.sales-addresses summary, .invoice-rule-fields summary, .pi-freight summary { cursor: pointer; font-weight: 700; color: var(--green); }
+.sales-addresses .form-grid, .invoice-rule-fields .form-grid { margin-block: 12px 4px; }
 .sales-addresses textarea { min-height: 70px; }
+.invoice-rule-fields fieldset {
+  min-inline-size: 0;
+  padding: 12px 0 4px;
+  border: none;
+  border-block-start: 1px solid var(--line);
+}
+.invoice-rule-fields legend {
+  color: var(--green);
+  padding-inline-end: 10px;
+  font-weight: 700;
+}
+.invoice-rule-fields summary small { overflow-wrap: anywhere; font-weight: 400; }
+.invoice-rule-fields .field { min-width: 0; }
 .sales-scan, .sales-row-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .sales-scan input {
   min-width: 0;

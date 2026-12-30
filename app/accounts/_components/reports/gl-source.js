@@ -209,7 +209,7 @@ export function ledgerSource(state,tr=String,TYPE={},through) {
       const precision=wallet?.precision ?? paymentFx?.paymentPrecision;
       if (currency) units={currency,precision,fxRate:rate?.fxRate ?? paymentFx?.paymentFxRate,
         amount:Math.abs(movement.units)/10**(3-precision)};
-    } else if (account==='WH1') {
+    } else if (account==='WH1' || account && account===withheld.get(ref)?.account) {
       const tax=entry.withheld ?? withheld.get(ref);
       if (remittance) units={currency:remittance.originalCurrency,precision:remittance.originalPrecision,
         amount:remittance.originalAmount,fxRate:remittance.paymentFxRate};

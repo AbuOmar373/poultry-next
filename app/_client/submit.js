@@ -31,7 +31,7 @@ export function createForms(ui) {
     const active = f.dataset.savingDraft === 'yes'
       ? f.querySelector(draftButtons)
       : e.submitter ?? f.querySelector('button[type=submit]');
-    const saving = !['login-form', 'forgot-password-form', 'renewal-form', 'expired-renewal-form', 'acc-profit-filters','acc-ar-filters','acc-cs-filters','acc-bf-filters','acc-br-filters','acc-ba-filters','acc-ba-day','acc-cheque-filters','acc-cp-filters','acc-bc-filters','acc-stax-filters','acc-ptpl-filters'].includes(f.id);
+    const saving = !['login-form', 'forgot-password-form', 'renewal-form', 'expired-renewal-form', 'acc-profit-filters','acc-ar-filters','acc-cs-filters','acc-bf-filters','acc-br-filters','acc-ba-filters','acc-ba-day','acc-cheque-filters','acc-cp-filters','acc-bc-filters','acc-stax-filters','acc-ptpl-filters','acc-itpl-filters','acc-trule-filters','acc-wh-filters'].includes(f.id);
     const translates = f.matches(
       '#event-form, #master-form, #linked-master-form, #linked-asset-form, #input-text-form, ' +
       '#user-form, #settings-form, [data-kind=item], [id^="acc-lines-"], #acc-journal, #acc-payments-entry',
@@ -123,6 +123,8 @@ export function createForms(ui) {
 
       } else if (f.id === 'master-form') {
         await saveMaster(save, f.dataset.kind, raw);
+      } else if (f.id === 'edit-document-form') {
+        await ui.audit.submitDocument(f, raw, save);
       } else if (f.id === 'void-form') {
         await ui.records.voidRecord(raw);
       } else if (f.id === 'settings-form') {
@@ -194,6 +196,13 @@ export function createForms(ui) {
           updateTranslationResults(model.translationView.index);
         } catch (reloadError) {
           toast(reloadError.message, true);
+        }
+      }
+      if (err.status === 409 && f.id === 'edit-document-form') {
+        try {
+          await refresh(true);
+        } catch (refreshError) {
+          toast(refreshError.message, true);
         }
       }
       if (error && error.isConnected) {

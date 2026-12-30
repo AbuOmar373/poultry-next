@@ -49,9 +49,9 @@ export class AccountingSettingsDto {
 }
 
 export class ProfessionalSettingsDto {
-  kind!: 'company' | 'fiscal-year' | 'dimension' | 'account-category' | 'item-tax' | 'tax-rule'
+  kind!: 'company' | 'fiscal-year' | 'dimension' | 'account-category' | 'item-tax' | 'tax-rule' | 'tax-withholding-category'
     | 'distribution' | 'annual-budget' | 'allocation' | 'policy' | 'subscriptions' | 'custom-dimension'
-    | 'sales-tax-template' | 'purchase-tax-template';
+    | 'sales-tax-template' | 'purchase-tax-template' | 'item-tax-template';
   code!: string;
   version!: number;
   values!: Record<string, unknown>;

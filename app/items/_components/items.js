@@ -1,7 +1,7 @@
 import { pushPage } from '../../_client/mobile-back.js';
 import { focusDialogField } from '../../../public/dialog-focus.js';
 import { saveItem, unitDefaults, importItemRow, saveLinkedItem, itemValue as value } from '../_api/items.js';
-import { itemGroupCode } from '../../item-groups/_components/item-groups.js';
+import { itemGroupCode, itemTaxLinks } from '../../item-groups/_components/item-groups.js';
 import { syncWorkspaceLinks, workspaceURL } from '../../../public/farm-routes.js';
 import { matchesSearch } from '../../../public/search-text.js';
 import { findUnit, itemUsesUnit, unitURL } from '../../units/_components/units.js';
@@ -549,6 +549,7 @@ export function createItemDesk({
           tr('فئات الاستقطاع'),
           input('purchaseTaxCategory', tr('فئة ضريبة المشتريات')),
           input('salesTaxCategory', tr('فئة ضريبة المبيعات')),
+          itemTaxLinks(farm(), 'item', item.code, tr, E),
           `<p class="caption field full">${tr('تُطبّق فئة المبيعات أو المشتريات قالبها الساري عند غياب ضريبة صنف أو قاعدة أكثر تحديدًا.')}</p>`,
         ),
       ],

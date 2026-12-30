@@ -1,7 +1,7 @@
-import { Controller, Get } from '@nestjs/common';
+import { Body, Controller, Get, Post } from '@nestjs/common';
 import { Context, type FarmContext } from '../../common/context.js';
-import { FarmData } from '../../common/route.js';
-import { AuditQueryDto } from './dto/audit.dto.js';
+import { FarmData, TranslatedInput } from '../../common/route.js';
+import { AuditQueryDto, EditDocumentDto } from './dto/audit.dto.js';
 import { AuditService } from './audit.service.js';
 
 @Controller('api')
@@ -12,6 +12,12 @@ export class AuditController {
   @Get('audit')
   list(@Context() ctx: FarmContext) {
     return this.audit.list(ctx, new AuditQueryDto(ctx.mode));
+  }
+
+  @Post('audit/edit')
+  @TranslatedInput()
+  edit(@Context() ctx: FarmContext, @Body() body: EditDocumentDto) {
+    return this.audit.edit(ctx, body);
   }
 
   @Get('backup')

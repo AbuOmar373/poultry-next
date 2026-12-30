@@ -1,3 +1,22 @@
+import { StockEventDto } from '../../inventory/dto/inventory.dto.js';
+
+export abstract class InvoiceEventDto extends StockEventDto {
+  taxCategory?: string;
+  withholdingCategory?: string;
+  withholdingGroup?: string;
+  useForShoppingCart?: 'yes' | 'no' | '';
+  billingCity?: string;
+  billingCounty?: string;
+  billingState?: string;
+  billingZipcode?: string;
+  billingCountry?: string;
+  shippingCity?: string;
+  shippingCounty?: string;
+  shippingState?: string;
+  shippingZipcode?: string;
+  shippingCountry?: string;
+}
+
 export class InvoicePaymentDto {
   ref!: string;
   date!: string;

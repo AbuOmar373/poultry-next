@@ -4,3 +4,10 @@ import type { Mode } from '../../../common/context.js';
 export class AuditQueryDto {
   constructor(readonly mode: Mode) {}
 }
+
+export class EditDocumentDto {
+  ref!: string;
+  version!: string;
+  reason!: string;
+  changes!: Record<string, string>;
+}

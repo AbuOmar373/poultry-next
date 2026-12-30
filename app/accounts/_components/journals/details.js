@@ -61,7 +61,8 @@ function voucher(ctx,r,printing) {
     [tr('حساب المخزون'),event.stockAccount==='all'?tr('جميع حسابات المواد'):event.stockAccount],
     [tr('حساب فرق المخزون'),event.differenceAccount]);
   const w = event.postedWithholding;
-  if (w) header.push([tr('فئة الاستقطاع الضريبي'),w.template],[tr('نوع الطرف'),w.side==='customer'?tr('عميل'):tr('مورد')],
+  if (w) header.push([tr('فئة الاستقطاع الضريبي'),w.category || w.template],[tr('مجموعة الاستقطاع الضريبي'),w.group],
+    [tr('نوع الطرف'),w.side==='customer'?tr('عميل'):tr('مورد')],
     [tr('المبلغ الخاضع'),ctx.F(w.taxable/moneyScale(state),state.basePrecision)],
     [tr('نسبة الاستقطاع'),w.rate+'%'],[tr('الاستقطاع'),ctx.F(w.tax/moneyScale(state),state.basePrecision)],
     [tr('تجاهل حد الاستقطاع'),w.ignoreThreshold?tr('نعم'):''],[tr('سبب التعديل'),w.reason]);
@@ -98,7 +99,7 @@ export function journalPreview(ctx,event,totals,rates,setup) {
     const source = netSource(entered,event.postedWithholding,index,currencyPrecision(ctx.state),
       row.precision,rates.get(entered.rateRef)?.fxRate);
     const invoice = source.invoiceAmount && ctx.state.invoices.find(b=>b.ref===source.reference)?.foreign;
-    const scope = row.account==='WH1'?event.lines[event.postedWithholding.line-1]:source;
+    const scope = event.postedWithholding && index===event.lines.length?event.lines[event.postedWithholding.line-1]:source;
     return {...row,source,account:source.account,number:index+1,...lineScope(event,scope),
       currency:invoice?.currency ?? row.currency,fxRate:invoice?.fxRate ?? rates.get(source.rateRef)?.fxRate};
   });

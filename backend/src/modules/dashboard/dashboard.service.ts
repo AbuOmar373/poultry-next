@@ -14,6 +14,7 @@ export class DashboardService {
     const totals = compute(data, month, t);
     const result = safeState(data, totals, u, allowedTypes(u), finance(u));
     if (finance(u)) {
+      result.documentEdits = await store.documentEdits(mode, data, month);
       if (url.searchParams.get('clearanceSummary') === '1')
         result.bankClearance = bankClearanceProjection(data, totals, t);
       const reports = await store.monthly.list(mode, month);

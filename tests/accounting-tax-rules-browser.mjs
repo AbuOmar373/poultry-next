@@ -1,0 +1,200 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {itemBrowserTest} from './fixtures/item-browser.mjs';
+
+itemBrowserTest('تصفية القواعد الضريبية وتجربة تطابق العناوين والمجموعات واستيراد الشروط',
+  'tax-rules-browser',async({page,origin,post,submit})=>{
+    const path=origin+'/accounts/tax-templates?section=tax-rule&mode=demo&month=2025-02';
+    const setup='accounting/professional',date='2025-01-01';
+    await post('settings?mode=demo',{start:date,name:'مزرعة النخيل'});
+    for (const appliesTo of ['sale','purchase']) await post('event?mode=demo',{event:{
+      type:'tax_template',date,appliesTo,ref:appliesTo==='sale'?'SALE':'BUY',
+      name:appliesTo==='sale'?'مبيعات محلية':'مشتريات محلية',percent:'15',
+    }});
+    await page.setViewportSize({width:1380,height:960});
+    await page.goto(path,{waitUntil:'domcontentloaded'});
+    const desk=page.locator('.trule-desk'),form=page.locator('#acc-ptax-tax-rule');
+    const card=desk.locator('[data-trule-row=LOCAL]'),copy=desk.locator('[data-trule-row=COPY]');
+    const field=name=>form.locator('[name="'+name+'"]');
+    const action=(root,key)=>root.locator('[data-action=acc-trule-'+key+']');
+    await desk.locator('[data-action=acc-ptax-tax-rule]').click();
+    assert.equal(await field('code').inputValue(),'ACC-TAX-RULE-2025-00001');
+    await field('name').fill('متاجر الرياض');
+    await field('code').fill('LOCAL');
+    await field('appliesTo').selectOption('purchase');
+    assert.equal(await field('template').locator('option[value=SALE]').count(),0);
+    assert.equal(await field('template').locator('option[value=BUY]').count(),1);
+    assert(await field('supplierGroup').isVisible());
+    await field('appliesTo').selectOption('sale');
+    await field('template').selectOption('SALE');
+    await field('party').fill('متجر النخيل');
+    assert(!await field('customerGroup').isVisible());
+    await field('party').fill('');
+    await field('customerGroup').fill('الجملة');
+    await field('taxCategory').fill('محلي');
+    await field('fromDate').fill('2025-02-01');
+    await field('toDate').fill('2025-01-01');
+    assert(await field('toDate').evaluate(el=>!el.validity.valid));
+    await field('toDate').fill('2025-12-31');
+    await field('priority').fill('5');
+    await form.locator('.trule-address summary').first().click();
+    await field('billingCity').fill('الرياض');
+    await field('billingZipcode').fill('01234');
+    await form.locator('.trule-address summary').last().click();
+    await field('shippingCountry').fill('السعودية');
+    assert(await field('useForShoppingCart').isChecked());
+    await field('useForShoppingCart').uncheck();
+    const created=await submit(form,setup);
+    assert.equal(created.kind,'tax-rule');
+    assert.equal(created.values.useForShoppingCart,false);
+    assert.equal(created.values.customerGroup,'الجملة');
+    assert.equal(created.values.billingZipcode,'01234');
+    await card.waitFor();
+    await page.reload({waitUntil:'domcontentloaded'});
+    await card.waitFor();
+    assert.match(await card.innerText(),/السعودية/);
+    const href=await card.locator('a[href*="sales-invoices"]').getAttribute('href');
+    assert.equal(new URL(href,origin).searchParams.get('trRef'),'LOCAL');
+    // Desktop tax rules.
+    await action(card,'test').click();
+    const simulation=page.locator('#acc-trule-preview');
+    const results=simulation.locator('[data-trule-result]');
+    await simulation.locator('[name=customerGroup]').fill('الجملة / المتاجر');
+    assert.match(await results.innerText(),/LOCAL/);
+    await simulation.locator('[name=useForShoppingCart]').selectOption('yes');
+    assert.doesNotMatch(await results.innerText(),/LOCAL/);
+    await simulation.locator('[name=useForShoppingCart]').selectOption('');
+    assert.match(await results.innerText(),/LOCAL/);
+    await simulation.locator('[name=billingCity]').fill('جدة');
+    assert.doesNotMatch(await results.innerText(),/LOCAL/);
+    await page.keyboard.press('Escape');
+    await action(card,'copy').click();
+    assert.equal(await field('name').inputValue(),'');
+    await field('name').fill('اختبار');
+    await field('code').fill('COPY');
+    await field('disabled').selectOption('yes');
+    await submit(form,setup);
+    await copy.waitFor();
+    const filters=desk.locator('#acc-trule-filters');
+    await filters.locator('[name=stCategory]').selectOption('محلي');
+    await filters.locator('[name=stStatus]').selectOption('active');
+    await filters.locator('[name=trSide]').selectOption('sale');
+    await filters.locator('[name=stTerm]').fill('الرياض');
+    await filters.locator('[type=submit]').click();
+    await copy.waitFor({state:'detached'});
+    assert.equal(new URL(page.url()).searchParams.get('trSide'),'sale');
+    const [csv]=await Promise.all([page.waitForEvent('download'),page.locator('[data-action=acc-export]').click()]);
+    const text=await readFile(await csv.path(),'utf8');
+    assert.match(text,/01234/);
+    assert.doesNotMatch(text,/COPY|undefined/);
+    await card.locator('summary').click();
+    const [json]=await Promise.all([page.waitForEvent('download'),action(card,'download').click()]);
+    for (const [type,data] of [['json',await readFile(await json.path(),'utf8')],['csv',text]]) {
+      await action(desk,'import').click();
+      await page.locator('#trule-file').setInputFiles({name:'rule.'+type,buffer:Buffer.from(data),
+        mimeType:type==='json'?'application/json':'text/csv'});
+      await form.waitFor();
+      assert.notEqual(await field('code').inputValue(),'LOCAL');
+      assert.equal(await field('billingCity').inputValue(),'الرياض');
+      assert.equal(await field('shippingCountry').inputValue(),'السعودية');
+      assert(!await field('useForShoppingCart').isChecked());
+      await page.keyboard.press('Escape');
+    }
+    await page.setViewportSize({width:390,height:844});
+    await page.goto(path,{waitUntil:'domcontentloaded'});
+    await copy.waitFor();
+    await copy.locator('summary').click();
+    await action(copy,'delete').click();
+    const deleted=await submit(page.locator('#acc-trule-delete'),setup);
+    assert.deepEqual(deleted.values,{deleted:true});
+    await copy.waitFor({state:'detached'});
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    // Mobile tax rules.
+    await card.locator('[data-action=acc-ptax-tax-rule]').click();
+    assert(await form.evaluate(f=>[f.closest('dialog'),f.closest('.dialog-body'),
+      ...f.querySelectorAll('.trule-address')].every(el=>el.scrollWidth<=el.clientWidth+1)));
+    await field('priority').fill('10');
+    const edited=await submit(form,setup);
+    assert.equal(edited.version,1);
+  });
+
+itemBrowserTest('تتبع الفاتورة قاعدة العنوان وتسترجع بيانات المورد وتعرض السجل والطباعة بمصدر الضريبة',
+  'tax-rule-invoice',async({page,origin,post,submit})=>{
+    const query='mode=demo&month=2025-02';
+    const path=origin+'/accounts/tax-templates?section=tax-rule&'+query;
+    const date='2025-01-01',party='مورد الوسطى';
+    await post('settings?mode=demo',{start:date,name:'مزرعة الوادي'});
+    const save=(kind,code,values)=>post('accounting/professional?mode=demo',{kind,code,values,version:0});
+    for (const [code,rate] of [['NORMAL','15'],['SPECIAL','5']]) {
+      await save('purchase-tax-template',code,{name:code==='NORMAL'?'شراء عام':'شراء مخفض',
+        date,isDefault:code==='NORMAL',rows:[{account:'113',rate,chargeType:'On Net Total'}]});
+    }
+    await save('tax-rule','CENTRAL',{name:'توريد أعلاف الرياض',template:'SPECIAL',appliesTo:'purchase',
+      supplierGroup:'محلي',billingCity:'الرياض',shippingZipcode:'01000',taxCategory:'إنتاج',useForShoppingCart:false});
+    await page.goto(path,{waitUntil:'domcontentloaded'});
+    const card=page.locator('[data-trule-row=CENTRAL]');
+    await card.locator('a[href*="purchase-invoices"]').click();
+    await page.waitForURL(u=>u.searchParams.get('trRef')==='CENTRAL');
+    await page.locator('.si-desk [data-action=event][data-value=purchase]').first().click();
+    const quick=page.locator('#event-form');
+    const field=name=>quick.locator('[name="'+name+'"]');
+    const openConditions=target=>target.locator('[data-rule-fields] summary').click();
+    await field('ref').fill('QUICK-TAX');
+    await field('party').fill(party);
+    await field('item').selectOption('F01');
+    await field('location').selectOption('MAIN');
+    await field('qty').fill('1');
+    await field('price').fill('100');
+    assert.equal(await field('taxTemplate').inputValue(),'NORMAL');
+    await openConditions(quick);
+    await field('supplierGroup').fill('محلي / أعلاف');
+    await field('billingCity').fill('الرياض');
+    await field('shippingZipcode').fill('01000');
+    await field('taxCategory').fill('إنتاج');
+    assert.equal(await field('taxTemplate').inputValue(),'SPECIAL');
+    assert.match(await quick.locator('#stock-unit-preview').innerText(),/105/);
+    await field('useForShoppingCart').selectOption('yes');
+    assert.equal(await field('taxTemplate').inputValue(),'NORMAL');
+    await field('useForShoppingCart').selectOption('');
+    const first=await submit(quick,'event');
+    assert.equal(first.event.taxRevision,'tax-rule/CENTRAL/1/1');
+    assert.equal(first.event.shippingZipcode,'01000');
+    const row=ref=>page.locator('[data-sales-ref="'+ref+'"]').first();
+    await row('QUICK-TAX').waitFor();
+    await page.locator('.si-desk [data-action=acc-lines-purchase]').first().click();
+    const invoice=page.locator('#acc-lines-purchase');
+    const line=name=>invoice.locator('[name="'+name+'"]');
+    await line('ref').fill('DETAIL-TAX');
+    await line('party').fill(party);
+    await openConditions(invoice);
+    assert.equal(await line('shippingZipcode').inputValue(),'01000');
+    assert.equal(await line('taxTemplate_1').inputValue(),'SPECIAL');
+    await line('party').fill('مورد آخر');
+    assert.equal(await line('billingCity').inputValue(),'');
+    assert.equal(await line('taxTemplate_1').inputValue(),'NORMAL');
+    await line('party').fill(party);
+    await line('item_1').selectOption('F01');
+    await line('qty_1').fill('2');
+    await line('price_1').fill('100');
+    assert.match(await invoice.locator('[data-invoice-totals]').innerText(),/210/);
+    await line('billingCity').fill('مكة');
+    assert.match(await invoice.locator('[data-invoice-totals]').innerText(),/230/);
+    await line('billingCity').fill('الرياض');
+    const second=await submit(invoice,'event');
+    assert.equal(second.event.lines[0].taxRevision,'tax-rule/CENTRAL/1/1');
+    await row('DETAIL-TAX').waitFor();
+    const state=await (await page.request.get(origin+'/api/state?'+query)).json();
+    assert.equal(state.invoices.find(r=>r.ref==='DETAIL-TAX').total,21000);
+    assert.equal(state.events.find(r=>r.ref==='DETAIL-TAX').lines[0].taxRule,'CENTRAL');
+    await row('DETAIL-TAX').locator('[data-action=acc-invoice]').first().click();
+    assert.match(await page.locator('#dialog .acc-invoice').innerText(),/توريد أعلاف الرياض/);
+    await page.keyboard.press('Escape');
+    await page.goto(path,{waitUntil:'domcontentloaded'});
+    await page.locator('.trule-desk [data-action=acc-ptax-tax-rule]').first().click();
+    const editor=page.locator('#acc-ptax-tax-rule');
+    await editor.locator('[name=appliesTo]').selectOption('purchase');
+    await editor.locator('[name=template]').selectOption('SPECIAL');
+    await editor.locator('[name=party]').fill(party);
+    assert.equal(await editor.locator('[name=shippingZipcode]').inputValue(),'01000');
+    assert.equal(await editor.locator('[name=billingCity]').inputValue(),'الرياض');
+  });

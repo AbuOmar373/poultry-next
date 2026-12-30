@@ -22,6 +22,7 @@ export function createDialogs(ui) {
     'barn-asset': (code) => eventDialog('asset', { barn: code, category: 'building', name: barnName(code) }),
     master: masterDialog,
     'edit-text': editTextDialog,
+    'edit-document': ui.audit.editDocumentDialog,
     void: voidDialog,
     detail: detailDialog,
     ...userDialogs,

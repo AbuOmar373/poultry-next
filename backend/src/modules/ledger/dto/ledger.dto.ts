@@ -18,6 +18,8 @@ abstract class SettlementDto extends CashMovementDto {
 
 export class PayDto extends SettlementDto {
   withholdingRate?: string | number;
+  withholdingCategory?: string;
+  withholdingGroup?: string;
 }
 
 export class ReceiveDto extends SettlementDto {}

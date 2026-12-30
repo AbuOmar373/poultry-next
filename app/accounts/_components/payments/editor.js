@@ -5,6 +5,7 @@ import { invoiceParties } from '../parties/statements.js';
 import { draftSubmit } from '../invoices/sales-editor.js';
 import { direction, entryForm } from './form.js';
 import { paymentAccounts, paymentBankHints } from './bank-defaults.js';
+import { applyPaymentCategory, paymentCategory } from './withholding.js';
 import { decimal, distributePayment, outstanding, outstandingInvoices, quoteAllocation } from './allocation.js';
 
 const optional = ['cashAccount','toAccount','receivedAmount','feeAccount','fxAccount','paymentRateRef',
@@ -20,7 +21,10 @@ export function paymentPayload(form,raw) {
   // disabled, so it is deliberately absent from FormData.
   const settlement = raw.settlementRateRef || (raw.fxAccount && form.elements.settlementRateRef.value);
   if (entries.length && settlement) event.settlementRateRef = settlement;
-  if (type==='pay') {
+  if (type==='pay' && raw.withholdingCategory) {
+    event.withholdingCategory = raw.withholdingCategory;
+    if (raw.withholdingGroup) event.withholdingGroup = raw.withholdingGroup;
+  } else if (type==='pay') {
     if (raw.taxTemplate) event.taxTemplate = raw.taxTemplate;
     if (raw.withholdingRate) event.withholdingRate = raw.withholdingRate;
   }
@@ -180,6 +184,8 @@ export function paymentEditor(ctx,action,row) {
     show(f.withholdingRate,pay);
     if (changed==='taxTemplate') f.withholdingRate.value = state.setup.find(r=>r.ref===f.taxTemplate.value)?.percent ?? '';
     if (changed==='withholdingRate' && f.taxTemplate) f.taxTemplate.value = '';
+    const category = paymentCategory(form,state,tr,selected()?.party ?? f.party.value,changed,
+      !(changed==='restore' && source.ref));
     const withholding = pay ? minorUnits(f.withholdingRate.value || '0',2) : 0;
     const rates = new Map((state.fx?.rates ?? []).filter(r=>r.date<=f.date.value &&
       (r.purpose==='market' || r.purpose===(pay?'buy':'sell'))).map(r=>[r.ref,r]));
@@ -196,7 +202,7 @@ export function paymentEditor(ctx,action,row) {
     const foreignBill = available().find(i=>currency(i)===invoiceCurrency) ?? rows[0];
     const invoicePrecision = foreignBill?.foreign?.precision ?? basePrecision;
     f.minimum.step = f.maximum.step = String(10**-invoicePrecision);
-    return {wallet,rate,settlement:same?rate:settlement,withholding,code,precision,basePrecision,invoicePrecision};
+    return {wallet,rate,settlement:same?rate:settlement,withholding,category,code,precision,basePrecision,invoicePrecision};
   }
   const inputs = ()=>[...form.querySelectorAll('[data-pe-invoice]')];
   const values = ()=>new Map(inputs().map(el=>[el.dataset.peInvoice,el.value]));
@@ -248,7 +254,7 @@ export function paymentEditor(ctx,action,row) {
     const {precision,invoicePrecision,code,withholding,wallet} = terms;
     const transfer = f.type.value==='transfer';
     const refs = [], edits = values();
-    let total = 0, allocated = 0, tax = 0, realized = 0, error = '';
+    let total = 0, allocated = 0, tax = 0, realized = 0, error = terms.category?.error || '';
     const stale = tr('تغيّر رصيد فاتورة أو لم تعد متاحة. أعد جلب الفواتير أو امسح المراجع.');
     if (unresolved.length) error = stale+' '+unresolved.join('، ');
     const eligible = new Set(available().map(r=>r.ref));
@@ -262,8 +268,13 @@ export function paymentEditor(ctx,action,row) {
         error = stale;
         continue;
       }
-      const price = amount && withholding!==null && quoteAllocation(row,amount,terms);
-      if (!price) { error = tr('راجع المبلغ ودقة العملة ونسبة الاستقطاع.'); continue; }
+      const gross = amount && withholding!==null && quoteAllocation(row,amount,terms);
+      if (row.withholding && (terms.category || withholding || !f.taxTemplate?.disabled && f.taxTemplate?.value)) {
+        error = tr('سُجّل الاستقطاع على الفاتورة. أزل استقطاع السداد.');
+        continue;
+      }
+      const price = applyPaymentCategory(terms.category,row,gross);
+      if (!price) { error ||= tr('راجع المبلغ ودقة العملة ونسبة الاستقطاع.'); continue; }
       allocated += price.paymentAmount;
       tax += price.paymentTax;
       realized += price.realized;
@@ -276,7 +287,7 @@ export function paymentEditor(ctx,action,row) {
     if (rows.length && autoSplit && !refs.length && amount)
       error = tr('راجع المبلغ ودقة العملة ونسبة الاستقطاع.');
     if (!error && !transfer && excess<0) error = tr('المبلغ المخصص يتجاوز مبلغ السند.');
-    if (!error && withholding && excess>0) error = tr('وزّع المبلغ كاملًا قبل تطبيق الاستقطاع.');
+    if (!error && (withholding || terms.category) && excess>0) error = tr('وزّع المبلغ كاملًا قبل تطبيق الاستقطاع.');
     if (f.fxAccount && !f.fxAccount.disabled && f.fxAccount.value && (!wallet || wallet.date>f.date.value || !terms.rate))
       error = tr('اختر حسابًا له سعر صرف صالح في تاريخ السند.');
     if (submit && error) throw Error(error);
@@ -289,7 +300,7 @@ export function paymentEditor(ctx,action,row) {
     } else {
       if (rows.length) output.push(metric(tr('إجمالي المستحق'),total,'due',f.invoiceCurrency.value,invoicePrecision));
       output.push(metric(tr('المبلغ المخصص'),allocated,'allocated'),metric(tr('غير مخصص'),excess,'unallocated'));
-      if (withholding) output.push(metric(tr('الاستقطاع'),tax,'tax-amount'));
+      if (withholding || terms.category) output.push(metric(tr('الاستقطاع'),tax,'tax-amount'));
       if (realized) output.push(metric(tr('فرق صرف الفاتورة'),realized,'realized',base,basePrecision));
       output.push(metric(tr('صافي السداد'),amount-tax,'net'));
     }

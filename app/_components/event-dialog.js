@@ -10,6 +10,9 @@ import { isAccrualCostItem } from '../../public/cost-items.js';
 import { liabilityLabel } from '../accounts/_components/ledger/cost-items.js';
 import { extraAccountingFields, settlementInput, suggestDueDate } from '../accounts/_components/index.js';
 import { suggestTax } from '../accounts/_components/ledger/professional-tax.js';
+import { collectItemTax } from '../../public/item-tax.js';
+import { bindWithholding, withholdingFields } from '../accounts/_components/invoices/withholding.js';
+import { bindInvoiceTaxFields, invoiceTaxFields } from '../accounts/_components/invoices/tax-rule-fields.js';
 import { collectDimensions, dimensionPrefix } from '../../public/accounting-dimensions.js';
 
 export function createEvents(ui) {
@@ -130,7 +133,7 @@ export function createEvents(ui) {
     const accounting = extraAccountingFields(t,accountingContext());
     const full = model.page === 'accounts' && model.accountingPath.startsWith('/accounts/');
     const optional = new Set(['invoiceRateRef','paymentRateRef','fxAccount','settlementRateRef',
-      'withholdingRate','termRef','paymentMode','center','book','taxTemplate','dueDate']);
+      'withholdingRate','withholdingCategory','withholdingGroup','termRef','paymentMode','center','book','taxTemplate','itemTaxTemplate','dueDate']);
     const advanced = full ? [] : accounting.filter(f=>(optional.has(f.name) || f.name.startsWith(dimensionPrefix)) &&
       !f.required && !Object.hasOwn(preset,f.name));
     const fields = [
@@ -156,12 +159,14 @@ export function createEvents(ui) {
       formHTML(
         formId,
         fields,
-        `${options}<div class="callout">${E(help)}</div>${t === 'daily' ? '<div id="daily-preview" class="mini-grid"></div>' : ''}`,
+        `${options}${invoiceTaxFields(accountingContext(),t,preset,true)}${withholdingFields(accountingContext(),t,preset)}<div class="callout">${E(help)}</div>${t === 'daily' ? '<div id="daily-preview" class="mini-grid"></div>' : ''}`,
         `data-type="${E(t)}"`,
       ),
       target,
     );
     const form = document.getElementById(formId);
+    bindInvoiceTaxFields(form,model.state);
+    bindWithholding(form,model.state);
     if (t === 'expense') watchExpense(form);
     if (t === 'asset' || t === 'open_asset' || t === 'asset_edit') {
       form.elements.barn.closest('.field').insertAdjacentHTML('afterend', assetAllocationFields(asset));
@@ -194,6 +199,10 @@ export function createEvents(ui) {
         const {taxRate, taxTemplate} = form.elements;
         taxRate.value = detail.rate;
         if (taxTemplate) taxTemplate.value = detail.template || '';
+        if (form.elements.itemTaxTemplate) {
+          form.elements.itemTaxTemplate.value=detail.itemTemplate || '';
+          form.elements.itemTaxTemplate.dataset.suggested=detail.itemSuggested || '';
+        }
         if (detail.manual) taxRate.dataset.manualTax = detail.manual;
         else delete taxRate.dataset.manualTax;
         if (detail.automatic) taxRate.dataset.salesTemplate = detail.automatic;
@@ -227,6 +236,7 @@ export function createEvents(ui) {
     if (f.elements.taxRate?.dataset.manualTax && !raw.taxRate && !raw.taxTemplate) raw.taxRate = '0';
     if (f.elements.taxRate?.dataset.taxRevision) raw.taxRevision = f.elements.taxRate.dataset.taxRevision;
     if (f.elements.taxRate?.dataset.salesTemplate) delete raw.taxTemplate;
+    collectItemTax(f.elements.itemTaxTemplate,raw);
     if (t === 'asset' || t === 'open_asset' || t === 'asset_edit') collectAssetAllocation(f, raw);
     const r = await eventForms.get(t).submit(save, raw);
     f.closest('dialog').close();

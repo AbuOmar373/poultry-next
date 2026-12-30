@@ -8,6 +8,7 @@ import { allocationField } from '../banking/allocations.js';
 import { chequeDates } from '../../../../public/cheque-dates.js';
 import { journalIndices as indices } from '../../_api/ledger.js';
 import { setupFields } from './templates.js';
+import { applyPaymentCategory, paymentCategory, paymentCategoryFields } from '../payments/withholding.js';
 import { dimensionHeaders, rowDimensionFields, scopeLabel, updateRowDimensions } from './custom-dimensions.js';
 import { dimensionKey, rowPrefix } from '../../../../public/accounting-dimensions.js';
 import { cashSettlementAmounts, minorUnits, paymentAmounts, walletTransfer } from '../../../../public/invoice-currency.js';
@@ -77,7 +78,8 @@ export function settlementInput(form, {state, tr, F, month, monthName}, changed)
     helpFor(source).textContent = [balance, hint].filter(Boolean).join(' · ');
   }
   const field = form?.elements.settlementRateRef;
-  if (!field) return;
+  const quickPay = form?.dataset?.type==='pay';
+  if (!field && !quickPay) return;
   const { invoice, date, amount, fxAccount, cashAccount, paymentRateRef, withholdingRate } = form.elements;
   const bill = state.invoices.find(row => row.ref === invoice.value);
   const f = bill?.foreign;
@@ -87,6 +89,34 @@ export function settlementInput(form, {state, tr, F, month, monthName}, changed)
   const precision = f?.precision ?? basePrecision;
   const base = baseCurrency(state);
   const currency = f?.currency ?? base;
+  let category;
+  if (quickPay) {
+    const inputs = form.elements;
+    // Invoice-level withholding (including a zero tax below threshold)
+    // already consumed the basis. Do not withhold on the same bill twice.
+    if (bill?.withholding) {
+      for (const input of [inputs.withholdingCategory,inputs.withholdingGroup,withholdingRate,inputs.taxTemplate]) {
+        if (input) input.value='';
+        toggleField(input,false);
+      }
+    } else {
+      if (!inputs.withholdingCategory && withholdingRate?.disabled) {
+        toggleField(withholdingRate,true);
+        toggleField(inputs.taxTemplate,true);
+      }
+      category = paymentCategory(form,state,tr,bill?.party,changed,bill?.account==='211');
+    }
+    if (bill && !f && !fxAccount?.value && category && !category.error && amount.value) {
+      const value = minorUnits(amount.value,basePrecision);
+      const result = value && applyPaymentCategory(category,bill,{paymentAmount:value});
+      const message = result ? '' : tr('راجع المبلغ ودقة العملة ونسبة الاستقطاع.');
+      inputs.withholdingCategory.setCustomValidity(message);
+      const format = n => F(n / moneyScale(state),basePrecision)+' '+base;
+      category.help.textContent += ' · '+(message || tr('الاستقطاع')+' '+format(result.tax)+
+        ' · '+tr('صافي السداد')+' '+format(result.paymentNet));
+    }
+  }
+  if (!field) return;
   amount.step = String(10 ** -precision);
   amount.closest('.field').querySelector('label').textContent =
     (f ? tr('المبلغ') + ' · ' + currency : tr('المبلغ (ريال)')) + ' *';
@@ -123,10 +153,12 @@ export function settlementInput(form, {state, tr, F, month, monthName}, changed)
   if ((!f && !account) || (f && !invoiceRate) || (cross && !walletRate)) return;
   const minor = minorUnits(amount.value,precision);
   const withholding = minorUnits(withholdingRate?.value || '0',2);
-  const amounts = minor && withholding != null && withholding < 10000 && (account
+  const gross = minor && withholding != null && withholding < 10000 && (account
     ? paymentAmounts(bill, minor, invoiceRate ?? 1_000_000, account.precision,
       walletRate ?? invoiceRate, withholding, !cross, basePrecision)
     : cashSettlementAmounts(bill, minor, invoiceRate, withholding, basePrecision));
+  if (category?.error) return;
+  const amounts = applyPaymentCategory(category,bill,gross);
   if (!amounts) {
     if (amount.value) {
       output.textContent = tr('راجع المبلغ ودقة العملة ونسبة الاستقطاع.');
@@ -203,6 +235,7 @@ export function extraAccountingFields(type, { state, tr, df, nf, sf }) {
   const selected = mode && state.setup.find(row => row.ref === mode)?.defaultAccount;
   const preferred = type === 'receive' ? '111' : selected || settings?.cashAccount || '111';
   if (type === 'pay') {
+    fields.push(...paymentCategoryFields({state,tr,sf}));
     fields.push({ ...nf('withholdingRate', tr('نسبة الاستقطاع'), '', '0.01'), max:99.99, required:false,
       help: tr('للموردين فقط. أدخل مبلغ السداد قبل الاستقطاع. يُدفع الصافي ويُثبت الفرق كمستحق.') });
   }

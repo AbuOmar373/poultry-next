@@ -99,6 +99,24 @@ export function createRecordDialogs(ui) {
     }
     return value;
   }
+  function recentEdits(ref) {
+    if (model.page !== 'audit') return '';
+    const entries = model.audit.filter(row => row.action === 'edit' && row.edit?.ref === ref);
+    if (!entries.length) return '';
+    const history = entries.map(({actor, time, edit}) => {
+      const when = time.slice(0,19).replace('T',' ');
+      const rows = edit.changes.map(({label, before, after}) => [
+        E(label), '<bdi>' + E(before || '—') + '</bdi>', '<bdi>' + E(after || '—') + '</bdi>',
+      ]);
+      return `<section>
+        <strong><bdi>${E(actor)}</bdi> · <bdi dir="ltr">${E(when)}</bdi></strong>
+        <p>${E(tr('سبب التعديل'))} — <bdi>${E(edit.reason)}</bdi></p>
+        ${table([tr('الحقل'),tr('القيمة السابقة'),tr('القيمة الجديدة')],rows,{compact:true})}
+      </section>`;
+    }).join('');
+    return `<details class="document-edits"><summary>${E(tr('التعديلات الأخيرة على المستند'))} (${entries.length})</summary>${history}</details>`;
+  }
+
   function detailDialog(ref, target) {
     const currency = model.state.baseCurrency ?? 'SAR';
     const e = model.state.events.find((e) => e.ref === ref),
@@ -275,7 +293,7 @@ export function createRecordDialogs(ui) {
     dialog(
       tr('تفاصيل المستند'),
       tr('المعلومات الأصلية والقيود المباشرة.'),
-      `${itemRows}${schedule}<div class="detail-list">${Object.entries(details)
+      `${recentEdits(ref)}${itemRows}${schedule}<div class="detail-list">${Object.entries(details)
         .filter(([k]) => labels[k])
         .map(([k, v]) => `<div><span>${E(labels[k])}</span><strong${k === 'formula' ? ' dir="ltr"' : ''}>${E(detailValue(e, k, v))}</strong></div>`)
         .join(

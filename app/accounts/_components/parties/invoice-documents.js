@@ -1,3 +1,6 @@
+import { postedTemplates } from '../../../../public/item-tax.js';
+import { singleVat } from '../../../../public/sales-tax-templates.js';
+
 export function invoiceSide(type) {
   if (type === 'sale' || type === 'dispose') return 'ar';
   if (['purchase', 'asset', 'asset_add', 'flock'].includes(type)) return 'ap';
@@ -24,9 +27,10 @@ export function invoiceDocuments(state, from, trends) {
     const sign = credit || type === 'credit_note' ? -1 : 1;
     // Trends count a single document. Registers use the actual posted line
     // amounts and the item's own tax rate, even when the same SKU occurs twice.
+    const templates=postedTemplates(event);
     for (const amount of (!trends && invoice?.lines) || [invoice]) {
       const source = event.lines?.[amount?.lineNo-1];
-      const template=(event.postedSalesTax ?? event.postedPurchaseTax)?.find(t=>t.code===(source ?? event).taxTemplate);
+      const template=templates[(amount?.lineNo ?? 1)-1];
       // Mirror the tax account postings. Capitalization offsets the
       // supplier leg only on stock movements, never on value notes.
       const vat=template && amount?.charges?.reduce((sum,n,i)=>{
@@ -36,7 +40,9 @@ export function invoiceDocuments(state, from, trends) {
         const capitalized=!note && row.category && row.category!=='Total';
         return sum+(Number(supplier)-Number(!!capitalized))*(row.addDeductTax==='Deduct'?-n:n);
       },0);
-      rows.push({event:source ? {...event,...source} : event, ref, date, type, sale:side==='ar',
+      const document=source ? {...event,...source} : event;
+      rows.push({event:template && event.postedItemTax ? {...document,taxRate:singleVat(template)} : document,
+        ref, date, type, sale:side==='ar',
         ...(vat!==undefined && {[side==='ar'?'outputTax':'inputTax']:sign*vat}),
         returned:!!credit, note:!!note, month:date.slice(0,7), lineNo:amount?.lineNo,
         net:sign*(amount?.net ?? amount?.total ?? 0), tax:sign*(amount?.tax ?? 0), total:sign*(amount?.total ?? 0)});

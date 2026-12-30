@@ -73,8 +73,8 @@ export function purchaseValuation(rows, items, lines) {
 
 // Items use integer minor units and decimal quantities. Each line and the
 // invoice expose signed tax (payable impact) and valuation (stock impact).
-export function calculatePurchaseCharges(rows, items, precision = 2) {
-  const quote = calculateInvoiceCharges(rows, items, precision, impact);
+export function calculatePurchaseCharges(rows, items, precision = 2, itemRows) {
+  const quote = calculateInvoiceCharges(rows, items, precision, impact, itemRows);
   const values = purchaseValuation(rows, items, quote.items);
   quote.valuation = 0;
   for (const [i, value] of values.entries()) {

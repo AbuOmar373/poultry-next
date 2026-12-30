@@ -1,5 +1,6 @@
 import { EventDto } from '../../../common/event.js';
-import { StockEventDto, type StockUnitFields } from '../../inventory/dto/inventory.dto.js';
+import { InvoiceEventDto } from '../../accounting/dto/invoice.dto.js';
+import type { StockUnitFields } from '../../inventory/dto/inventory.dto.js';
 
 type PurchaseLine = StockUnitFields & {
   center?: string;
@@ -15,10 +16,12 @@ type PurchaseLine = StockUnitFields & {
   discountRate?: string;
   taxRate?: string | number;
   taxTemplate?: string;
+  itemTaxTemplate?: string;
+  itemTaxRevision?: string;
   taxRevision?: string;
 };
 
-export class PurchaseDto extends StockEventDto {
+export class PurchaseDto extends InvoiceEventDto {
   // An existing supplier can be selected from a payable or an advance.
   party?: string;
   partyRef?: string;
@@ -26,6 +29,7 @@ export class PurchaseDto extends StockEventDto {
   supplierBill?: string;
   billDate?: string;
   purchaseOrder?: string;
+  supplierGroup?: string;
   contactName?: string;
   contactPhone?: string;
   billingAddress?: string;

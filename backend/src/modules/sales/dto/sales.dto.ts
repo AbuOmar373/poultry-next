@@ -1,4 +1,5 @@
-import { StockEventDto, type StockUnitFields } from '../../inventory/dto/inventory.dto.js';
+import { InvoiceEventDto } from '../../accounting/dto/invoice.dto.js';
+import type { StockUnitFields } from '../../inventory/dto/inventory.dto.js';
 
 type SaleLine = {
   center?: string;
@@ -8,6 +9,8 @@ type SaleLine = {
   price: string | number;
   taxRate?: string | number;
   taxTemplate?: string;
+  itemTaxTemplate?: string;
+  itemTaxRevision?: string;
   taxRevision?: string;
   listRate?: string;
   discountRate?: string;
@@ -16,12 +19,13 @@ type SaleLine = {
   | { product: 'eggs' | 'manure'; flock: string; pack?: string | number; eggUom?: string }
 );
 
-export class SaleDto extends StockEventDto {
+export class SaleDto extends InvoiceEventDto {
   // An existing customer can be selected from a receivable or an advance.
   party?: string;
   partyRef?: string;
   amendedFrom?: string;
   customerOrder?: string;
+  customerGroup?: string;
   contactName?: string;
   contactPhone?: string;
   billingAddress?: string;

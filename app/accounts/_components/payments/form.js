@@ -3,6 +3,7 @@ import { dimensionKey } from '../../../../public/accounting-dimensions.js';
 import { accountLabel } from '../ledger/account-scope.js';
 import { setupFields } from '../ledger/templates.js';
 import { paymentAccounts } from './bank-defaults.js';
+import { paymentCategoryFields } from './withholding.js';
 
 export const direction = type => type==='receive' ? 'ar' : type==='pay' ? 'ap' : '';
 
@@ -74,9 +75,9 @@ export function entryForm(ctx,type,source,party,action) {
     '<div data-pe-rows></div><p class="caption" role="status" data-pe-hint></p></fieldset>';
   const amounts = '<div class="pe-summary" data-pe-summary aria-live="polite"></div>'+
     '<p class="caption" data-pe-info></p>';
-  const taxes = section(tr('الاستقطاع'),grid([...(tax?[preset(tax)]:[]),
+  const taxes = section(tr('الاستقطاع'),grid([...paymentCategoryFields(ctx,source),...(tax?[preset(tax)]:[]),
     {...nf('withholdingRate',tr('نسبة الاستقطاع'),source.withholdingRate,'0.01'),max:99.99,required:false}]),
-    !!source.withholdingRate,'data-pe-tax');
+    !!source.withholdingRate || !!source.withholdingCategory,'data-pe-tax');
   const bank = grid([
     {...tf('referenceNo',tr('الرقم المرجعي'),copy?'':source.referenceNo,false),maxLength:140},
     df('referenceDate',tr('تاريخ المرجع'),copy?'':source.referenceDate,false),

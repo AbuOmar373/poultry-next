@@ -65,7 +65,9 @@ export function farmRoute(candidate) {
   const section = page === 'accounts' ? path.split('/')[2] : '';
   const params = new URLSearchParams();
   // The public section link also works when copied without the desk flag.
-  if (section==='tax-templates' && ['sales-tax-template','purchase-tax-template'].includes(input.get('section'))) params.set('desk','professional');
+  const rulePage=section==='tax-templates' && input.get('section')==='tax-rule';
+  const withholdingPage=section==='tax-templates' && input.get('section')==='tax-withholding-category';
+  if (rulePage || withholdingPage || (section==='tax-templates' && ['sales-tax-template','purchase-tax-template','item-tax-template'].includes(input.get('section')))) params.set('desk','professional');
   for (const name of fields[page] ?? []) {
     const value = input.get(name);
     if (!value || value.length > 160 || /[\u0000-\u001f]/.test(value)) continue;
@@ -107,15 +109,30 @@ export function farmRoute(candidate) {
   if (section==='bank-feed' || section==='bank-reconciliation') bankParams(input,params,section==='bank-reconciliation');
   if (section==='bank-clearance-summary') clearanceParams(input,params);
   if (section==='cheque-register') chequeParams(input,params);
-  const taxTemplate=['sales-tax-template','purchase-tax-template'].includes(params.get('section'));
-  if (taxTemplate || params.get('section')==='tax-rule' || ['sales-invoices','purchase-invoices'].includes(section)) {
-    for (const key of taxTemplate ? ['stRef','stCategory','stTerm'] : ['stRef']) {
+  const taxTemplate=['sales-tax-template','purchase-tax-template','item-tax-template'].includes(params.get('section'));
+  const invoicePage=['sales-invoices','purchase-invoices'].includes(section);
+  if (taxTemplate || withholdingPage || rulePage || invoicePage) {
+    for (const key of taxTemplate || withholdingPage || rulePage ? ['stRef','stCategory','stTerm'] : ['stRef']) {
       const value=input.get(key)?.trim();
       if (value && value.length<=(key==='stRef'?80:160) && !/[\p{Cc}\p{Cf}]/u.test(value)) params.set(key,value);
     }
     if (taxTemplate) for (const [key,options] of Object.entries({
       stStatus:['active','default','disabled'],stOrder:['recent','old','name'],
     })) if (options.includes(input.get(key))) params.set(key,input.get(key));
+  }
+  if (withholdingPage && ['active','disabled','upcoming','expired'].includes(input.get('stStatus'))) params.set('stStatus',input.get('stStatus'));
+  if (rulePage) {
+    for (const [name,options] of Object.entries({
+      stStatus:['active','disabled','upcoming','expired'],stOrder:['priority','name','recent'],trSide:['sale','purchase'],
+    })) if (options.includes(input.get(name))) params.set(name,input.get(name));
+  }
+  if (rulePage || invoicePage) {
+    const rule=input.get('trRef')?.trim();
+    if (rule && rule.length<=50 && !/[\p{Cc}\p{Cf}]/u.test(rule)) params.set('trRef',rule);
+  }
+  if (invoicePage) {
+    const ref=input.get('itRef')?.trim();
+    if (ref && ref.length<=50 && !/[\p{Cc}\p{Cf}]/u.test(ref)) params.set('itRef',ref);
   }
   if (section==='cheque-templates') {
     const ref=input.get('cpRef')?.trim();

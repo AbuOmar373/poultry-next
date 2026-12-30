@@ -4,6 +4,10 @@ import { costCenterChart } from './cost-centers.js';
 import { customDimensionFields, scopeLabel } from './custom-dimensions.js';
 import { dimensionEntries } from '../../../../public/accounting-dimensions.js';
 import { suggestTax, taxDefinitions } from './professional-tax.js';
+import * as wh from './withholding-categories.js';
+import * as itemTemplates from './item-tax-templates.js';
+import { itemTaxSources } from '../../../../public/item-tax.js';
+import { taxRuleFields } from '../../../../public/tax-rule-details.js';
 import * as salesTax from './sales-tax-templates.js';
 import { invoiceTemplates, templateLabel } from '../../../../public/sales-tax-templates.js';
 import { bindInstallments, installmentEditor, paymentTermPayload } from './payment-terms.js';
@@ -46,6 +50,11 @@ export function setupFields(type,{ state, sf, tr }) {
   fields.push(...customDimensionFields(type, state, sf));
   pick('paymentMode','payment_mode',['pay','receive'].includes(type));
   pick('taxTemplate','tax_template',['purchase','sale','pay'].includes(type));
+  if (['sale','purchase'].includes(type)) {
+    const choices=itemTaxSources(state,type).map(t=>[t.code,t.name+' · '+t.code]);
+    if (choices.length) fields.push({...sf('itemTaxTemplate',tr('قالب ضريبة الصنف'),
+      [['!none',tr('دون قالب صنف')],...choices],'',false),emptyLabel:tr('تلقائي')});
+  }
   pick('termRef','payment_term',['sale','purchase'].includes(type));
   pick('noticeType','dunning_type',type === 'dunning');
   return fields;
@@ -67,7 +76,8 @@ export function templateInput(el,state) {
     else tax.value = state.accountingSettings?.[el.form.dataset.type+'Tax'] ?? '';
   }
   if (el === tax && elements.taxTemplate) elements.taxTemplate.value = '';
-  if (['item','party','date','product','taxTemplate','taxRate'].includes(el.name))
+  if (['item','party','date','product','taxTemplate','taxRate'].includes(el.name) ||
+      taxRuleFields(el.form.dataset.type).includes(el.name))
     suggestTax(el.form, state, elements, el.name);
   if (el.name === 'dueDate' && elements.termRef) elements.termRef.value = '';
   if (['date','billDate','termRef'].includes(el.name) && elements.termRef && elements.date.value) {
@@ -126,11 +136,18 @@ export function render(ctx, exporting) {
   const type = definitions[view];
   const section = type === 'tax_template' ? ctx.params?.get('section') : null;
   if (section==='sales-tax-template' || section==='purchase-tax-template') return salesTax.render(ctx,exporting);
-  if (section === 'item-tax-template' || section === 'tax-rule') {
-    const item = section === 'item-tax-template';
-    const definitions = taxDefinitions(ctx, item ? 'item-tax' : 'tax-rule', exporting);
-    return exporting ? definitions : definitions + (item ? itemTaxes(ctx) : taxDefaults(ctx));
+  if (section==='item-tax-template') {
+    const templates=itemTemplates.render(ctx,exporting);
+    if (exporting) return templates;
+    return templates+taxDefinitions(ctx,'item-tax',false)+itemTaxes(ctx);
   }
+  if (section==='tax-rule') {
+    const definitions=taxDefinitions(ctx,'tax-rule',exporting);
+    return exporting ? definitions : definitions+taxDefaults(ctx);
+  }
+  const withholding=section==='tax-withholding-category';
+  if (withholding && exporting && wh.useCategoryExport(ctx)) return wh.render(ctx,true);
+  const categories=withholding && !exporting ? wh.render(ctx,false) : '';
   const appliesTo = taxScopes.get(section);
   const rows = (type==='tax_template' ? invoiceTemplates(state) : state.setup)
     .filter(row => row.type === type && (!appliesTo || row.appliesTo === appliesTo));
@@ -139,7 +156,7 @@ export function render(ctx, exporting) {
   const tag = type === 'finance_book' ? 'book' : '';
   const movements = tag ? ctx.periodRows(state.journal).filter(row => row.periodClosing !== true).flatMap(dimensionEntries) : [];
   const journal = type === 'journal_template';
-  const title = appliesTo ? TYPE[appliesTo] : menu(tr)[2][view];
+  const title = categories ? tr('قوالب الاستقطاع الثابتة') : appliesTo ? TYPE[appliesTo] : menu(tr)[2][view];
   const heads = [tr('المرجع'),tr('تاريخ الحركة'),tr('الاسم'),tr('التفاصيل')];
   if (tag) heads.push(tr('الإيرادات'),tr('المصروفات'),tr('صافي النتيجة'));
   const data = rows.map(r => {
@@ -168,7 +185,7 @@ export function render(ctx, exporting) {
   });
   if (exporting) return csv(appliesTo ? section : view,heads,data.map(row => row.map(v => typeof v === 'number' ? v / moneyScale(state) : v)));
   const add = btn(TYPE[type],journal ? 'acc-journal' : 'acc-setup-'+type,journal ? 'template' : appliesTo || '','primary','plus');
-  return panel(title,tag ? tr('تقتصر نتيجة الشهر على القيود المرتبطة بالتعريف. افتح الاسم لعرض حركته.') : '',
+  return categories+panel(title,tag ? tr('تقتصر نتيجة الشهر على القيود المرتبطة بالتعريف. افتح الاسم لعرض حركته.') : '',
     table([...heads,''],data.map((row,i) => [btn(row[0],rows[i].version ? (rows[i].appliesTo==='sale'?'acc-stax-edit':'acc-ptpl-edit') : 'detail',row[0],'small ghost'),E(row[1]),
       tag ? link('general-ledger',row[2],{[tag]:row[0]}) : E(row[2]),E(row[3]),...row.slice(4).map(M),
       journal ? btn(tr('إنشاء قيد'),'acc-journal','use:'+row[0],'small') : ''])),add);

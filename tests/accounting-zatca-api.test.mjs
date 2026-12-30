@@ -285,4 +285,17 @@ test('Tax documents are scoped, immutable and signed once before separate owner 
     assert.match(single.xml,/name="0200000">383</);
     assert.equal(single.total,115);
   });
+
+  await t.test('تأخذ المسودة الإلكترونية نسبة الصنف من الفاتورة المعتمدة بعد تعديل القالب',async () => {
+    const save=(rate,version)=>api(owner,'accounting/professional?mode=demo',{
+      kind:'item-tax-template',code:'FEED',version,values:{name:'علف',rows:[{account:'213',rate}]},
+    });
+    await save('15',0);
+    await post('sale','ITEM-VAT',{...sale,taxRate:'0',itemTaxTemplate:'FEED'});
+    await save('5',1);
+    const prepared=await draft('ITEM-VAT','standard');
+    assert.equal(Number(prepared.taxRate),15);
+    assert.equal(prepared.tax,1200);
+    assert.equal(prepared.total,9200);
+  });
 });

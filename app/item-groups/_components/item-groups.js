@@ -2,10 +2,25 @@ import { pushPage } from '../../_client/mobile-back.js';
 import { focusDialogField } from '../../../public/dialog-focus.js';
 import { saveItemGroup, itemGroupValue as value } from '../_api/item-groups.js';
 import { matchesSearch, normalizeSearch } from '../../../public/search-text.js';
+import { workspaceURL } from '../../../public/farm-routes.js';
 
 // Keep the user-defined hierarchy separate from the four accounting categories.
 export const itemGroupCode = (item) => item.itemGroup ?? item.group;
 export const isGroupsPath = () => /^\/item-groups\/?$/.test(location.pathname);
+
+// Open the assignment in a separate tab so the current item draft survives.
+export function itemTaxLinks(state, scope, code, tr, E) {
+  if (!code || !state.professional) return '';
+  const links = state.professional.filter(t => t.kind === 'item-tax-template' && !t.deleted &&
+    t.assignments.some(link => link[scope] === code));
+  if (!links.length) return '';
+  return '<div class="actions field full"><strong>' + E(tr('قوالب ضريبة الأصناف')) + '</strong>' +
+    links.map(t => {
+      const path = '/accounts/tax-templates?section=item-tax-template&stRef=' + encodeURIComponent(t.code);
+      return '<a class="btn small" target="_blank" rel="noopener" href="' + E(workspaceURL(path)) +
+        '"><bdi>' + E(t.name) + '</bdi>' + (t.disabled ? ' · ' + E(tr('معطّل')) : '') + '</a>';
+    }).join('') + '</div>';
+}
 
 export function createItemGroups({ farm, categories, tr, E, I, btn, field, dialog, canLeave, draw, refresh, showItems }) {
   const byId = (id) => document.getElementById(id);
@@ -252,6 +267,7 @@ export function createItemGroups({ farm, categories, tr, E, I, btn, field, dialo
         <div class="form-grid">
           ${optional('purchaseTaxCategory', tr('فئة ضريبة المشتريات'))}
           ${optional('salesTaxCategory', tr('فئة ضريبة المبيعات'))}
+          ${itemTaxLinks(farm(), 'itemGroup', code, tr, E)}
         </div>
       </div></section>
     </form>`;

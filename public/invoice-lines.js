@@ -15,7 +15,10 @@ function templateAmounts(rows,precision) {
     const template=rows[indexes[0]].template;
     const purchase=template.kind==='purchase-tax-template';
     const calculate=purchase ? calculatePurchaseCharges : calculateSalesCharges;
-    const priced=calculate(template.rows,indexes.map(i=>rows[i]),precision);
+    // Item tax templates can override rates and applicability without
+    // creating a new invoice-wide fixed charge for each variant.
+    const items=indexes.map(i=>rows[i]);
+    const priced=calculate(template.rows,items,precision,items.map(item=>item.template.rows));
     if (purchase) purchases.push(indexes);
     indexes.forEach((index,i)=>amounts.set(index,priced.items[i]));
   }

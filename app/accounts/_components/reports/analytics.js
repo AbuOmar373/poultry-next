@@ -152,7 +152,7 @@ function ledgerHealth({ state, tr }) {
       match(ledger('212'), -balance('212'), outstanding('212')),
       match(ledger('AD1'), balance('AD1'), sum(state.collections.advances, r => r.side === 'ap' ? r.balance : 0)),
       match(ledger('AD2'), -balance('AD2'), sum(state.collections.advances, r => r.side === 'ar' ? r.balance : 0)),
-      match(ledger('WH1'), -balance('WH1'), sum(state.collections.withheld, r => r.balance)),
+      match(ledger('WH1'), -balance('WH1'), sum(state.collections.withheld, r => !r.account || r.account==='WH1' ? r.balance : 0)),
       match(ledger('LN1'), -balance('LN1'), sum(state.collections.loans, r => r.balance)),
       match(ledger('BG1'), balance('BG1'), sum(state.collections.guarantees, r => r.released ? 0 : r.cover)),
       match(ledger('FX1'), balance('FX1'), sum(state.fx.accounts, r => r.book)),

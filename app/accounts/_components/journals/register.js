@@ -99,13 +99,13 @@ export function journalRows(ctx) {
     const priced = doc ? null : journalTotals(state,raw.map(l=>
       l.baseDebit!=null && l.baseCredit!=null ? {...l,debit:l.baseDebit,credit:l.baseCredit,rateRef:''} : l),date);
     if (!doc && !w && event.withholding && priced.valid)
-      w = journalWithholding(event,priced.rows,currencyPrecision(state),setup.get(event.withholding.template));
+      w = journalWithholding(event,priced.rows,currencyPrecision(state),setup.get(event.withholding.template),state);
     const lines = (doc?.lines ?? withholdingRows(priced.rows,w,event.type==='reverse_journal')).map((l,i)=>{
       const entered = raw[i] ?? {};
       const rate = rates.get(entered.rateRef);
       const source = netSource(entered,w,i,currencyPrecision(state),entered.precision ?? l.precision,
         entered.fxRate ?? rate?.fxRate);
-      const scope = l.account==='WH1' && w ? raw[w.line-1] : source;
+      const scope = w && i===raw.length ? raw[w.line-1] : source;
       const line = doc ? l : {account:source.account || l.account,...lineScope(event,scope),debit:l.debit,credit:l.credit};
       const movement = doc && movements.get(cashMovementKey(line.account,sourceRef,line.lineNo));
       return {...line,number:i+1,source,currency:source.currency || rate?.currency || base,

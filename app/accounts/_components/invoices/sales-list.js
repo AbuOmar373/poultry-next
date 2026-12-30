@@ -181,6 +181,10 @@ export function salesList(ctx,exporting=false) {
   const company = state.professional?.find(r=>r.kind==='company')?.name || state.name;
   return '<div class="si-desk">'+header(ctx.sales.purchase?tr('فواتير المشتريات'):tr('فواتير المبيعات'),[company,monthName(month),baseCurrency(state)].join(' · '),tools(ctx))+
     '<section class="panel si-filter-panel">'+
+    (ctx.params.has('trRef') ? '<div class="actions">'+ctx.link('tax-templates',tr('القاعدة الضريبية')+' · '+ctx.params.get('trRef'),
+      {section:'tax-rule',trRef:ctx.params.get('trRef')})+ctx.link(ctx.sales.purchase?'purchase-invoices':'sales-invoices',tr('مسح الفلاتر'),{},'btn small')+'</div>' : '')+
+    (ctx.params.has('itRef') ? '<div class="actions">'+ctx.link('tax-templates',tr('قالب ضريبة الصنف')+' · '+ctx.params.get('itRef'),
+      {section:'item-tax-template',stRef:ctx.params.get('itRef')})+ctx.link(ctx.sales.purchase?'purchase-invoices':'sales-invoices',tr('مسح الفلاتر'),{},'btn small')+'</div>' : '')+
     (ctx.params.has('stRef') ? '<div class="actions">'+ctx.link('tax-templates',(ctx.sales.purchase?tr('قالب ضريبة المشتريات'):tr('قالب ضريبة المبيعات'))+' · '+ctx.params.get('stRef'),
       {section:ctx.sales.purchase?'purchase-tax-template':'sales-tax-template',stRef:ctx.params.get('stRef')})+ctx.link(ctx.sales.purchase?'purchase-invoices':'sales-invoices',tr('مسح الفلاتر'),{},'btn small')+'</div>' : '')+
     filters(ctx,data)+'</section><div class="si-results">'+salesResults(ctx,data)+'</div></div>';

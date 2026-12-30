@@ -72,6 +72,7 @@ export function createWorkspace(ui) {
     const dialogScroll = dialog?.scrollTop;
     const editor = dialog?.querySelector('#translation-form');
     const editingAsset = dialog?.querySelector('#event-form[data-type="asset_edit"]');
+    const editingDocument = dialog?.querySelector('#edit-document-form');
     const restoreUnits = stockUnits.capture(dialog?.querySelector('#event-form'));
     const lineEditor = dialog?.querySelector('form[id^="acc-lines-"], #acc-feed-allocate, #acc-feed-statement, #acc-feed-entry, #acc-feed-rule-save, #acc-ba-save');
     const professional = dialog?.querySelector('form:is([id^="acc-p"], #acc-costitem, #acc-banking-template, #acc-banking-publish)[data-version]');
@@ -143,7 +144,7 @@ export function createWorkspace(ui) {
         if (next.form.partyPicker?.input === next) {
           // Direction, plan and template must all be restored before looking up the translated name.
           restoreParties.push(() => next.form.partyPicker.restore(party, field.value));
-        } else if (formId === 'input-text-form' ||
+        } else if (formId === 'input-text-form' || (formId === 'edit-document-form' && field.name === 'note') ||
             (formId === 'item-form' && next.form.dataset.original && ['name','unit'].includes(field.name)) ||
             (field.name === 'name' && (formId === 'settings-form' || formId === 'acc-costitem' && next.form.dataset.original ||
               next.form.dataset.type === 'asset_edit'))) {
@@ -188,6 +189,13 @@ export function createWorkspace(ui) {
       }
       if (confirmed && root.querySelector('#closeConfirm')) root.querySelector('#closeConfirm').checked = true;
       if (dialog) {
+        const documentForm = document.getElementById('edit-document-form');
+        if (editingDocument && documentForm &&
+            (editingDocument.dataset.stale || editingDocument.dataset.version !== documentForm.dataset.version)) {
+          documentForm.dataset.stale = 'yes';
+          documentForm.querySelector('button[type=submit]').disabled = true;
+          documentForm.querySelector('.form-error').textContent = tr('تغيّر المستند. انسخ مسودتك ثم أعد فتح المستند لمراجعة التعديلات.');
+        }
         const form = document.getElementById('event-form');
         if (editingAsset && form && editingAsset.dataset.previousRef !== form.dataset.previousRef) {
           // Never attach a draft to an unseen revision after a live update.
@@ -215,7 +223,7 @@ export function createWorkspace(ui) {
         restoreUnits?.(form);
         restoreLines?.();
         settlementInput(form, ui.accounts.accountingContext());
-        const draft = root.querySelector('dialog[open] form:is(#event-form, [id^="acc-"])');
+        const draft = root.querySelector('dialog[open] form:is(#event-form, #edit-document-form, [id^="acc-"])');
         if (draft && (previousCurrency !== model.state?.baseCurrency || currencyChanged)) {
           draft.dataset.currencyChanged = draft.dataset.stale = 'yes';
           for (const button of draft.querySelectorAll('button[type=submit]')) button.disabled = true;

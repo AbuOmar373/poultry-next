@@ -25,6 +25,17 @@ function context(query='') {
     sales:salesPreferences(),params:new URLSearchParams(query)};
 }
 
+test('لا تغيّر ضريبة صنف جديدة إجمالي فاتورة ملغاة قديمة في سجل المبيعات',()=>{
+  const ctx=context('status=cancelled');
+  const [event]=ctx.state.cancelledSales;
+  event.type='sale';
+  Object.assign(event.lines[0],{item:'CHK',taxRate:'5'});
+  ctx.state.chartOfAccounts=[{code:'213',name:'ضريبة المخرجات',accountType:'Tax'}];
+  ctx.state.professional=[{kind:'item-tax-template',code:'NEW',name:'جديد',version:1,
+    assignments:[{item:'CHK'}],rows:[{account:'213',rate:'15',notApplicable:false}]}];
+  assert.equal(salesRegister(ctx).rows.find(r=>r.ref==='VOID').total,6930);
+});
+
 test('سجل المبيعات يحسب قيود التسوية بتاريخها ويستبعد الملغاة والمسودات والمشتريات',()=>{
   const ctx = context('period=year');
   const year = salesRegister(ctx);

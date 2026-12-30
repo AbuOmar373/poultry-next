@@ -3,6 +3,7 @@ import { discountedRate } from '../../../../public/sales-discount.js';
 import { baseCurrency, currencyPrecision } from '../../../../public/base-currency.js';
 import { minorUnits, priceForeignInvoice, settlementAmounts } from '../../../../public/invoice-currency.js';
 import { priceLines } from '../../../../public/invoice-lines.js';
+import { combineItemTaxes,itemTaxMatch,itemTaxSources,postedTemplates,draftItemTaxState } from '../../../../public/item-tax.js';
 import { invoiceTemplates } from '../../../../public/sales-tax-templates.js';
 import { invoiceTax } from '../../../../public/professional-tax.js';
 import { accountLabel } from '../ledger/account-scope.js';
@@ -58,7 +59,7 @@ export function receiptPreview(total,quote,precision,value,side='ar') {
   if (quote) {
     // Match the ledger's proportional allocation of the outstanding base
     // balance. Converting each partial receipt separately loses minor units.
-    const bill = {side,balance:total.bookNet+total.bookTax,foreign:{balance:total.total,precision}};
+    const bill = {side,balance:total.bookTotal ?? total.bookNet+total.bookTax,foreign:{balance:total.total,precision}};
     const rate = minorUnits(quote.fxRate,6);
     cash = settlementAmounts(bill,paid,rate,rate)?.value;
     if (!cash) return null;
@@ -95,14 +96,21 @@ export function updateInvoicePayment({state,tr,E,M},form,total,quote,amount) {
   return error;
 }
 
-export function editorLine(line,id,state) {
+export function editorLine(line,id,state,type='sale') {
   const item = state.items.find(i=>i.code===line.item);
   const fields = { product:line.product ?? 'item', item:line.item ?? '', location:line.location ?? '',
     qty:line.qty ?? '', price:line.listRate ?? line.price ?? '', discountRate:line.discountRate ?? '', freight:line.freight ?? '0',
     taxRate:line.taxRate ?? '0', taxTemplate:line.taxTemplate ?? '', flock:line.flock ?? '', pack:line.pack ?? '30' };
   // A draft can store the visible code alongside an automatic suggestion.
   // On reopening, let date, customer and item changes resolve it afresh.
-  if (/^(automatic|tax-rule)\//.test(line.taxRevision)) fields.taxTemplate='';
+  if (line.taxRule || /^(automatic|tax-rule)\//.test(line.taxRevision)) {
+    fields.taxTemplate='';
+    // An amended or copied invoice retains the old rule for audit only.
+    // If no rule still applies, start with the company's current rate.
+    if (line.taxRule) fields.taxRate=state.accountingSettings?.[type+'Tax'] || '0';
+  }
+  if (line.itemTaxTemplate || line.itemTaxRevision)
+    fields.itemTaxTemplate=line.itemTaxRevision==='off'?'!none':line.itemTaxRevision?.startsWith('auto/')?'':line.itemTaxTemplate;
   const prefix = rowPrefix(id);
   for (const key of ['book','center']) if (line[key]) fields[prefix+key] = line[key];
   for (const [key,value] of Object.entries(line.dimensions ?? {})) fields[prefix+dimensionKey(key)] = value;
@@ -112,7 +120,7 @@ export function editorLine(line,id,state) {
     factor:formula ? undefined : line.expectedFactor ?? line.factor ?? '1',
     ratio:line.expectedRatio ?? line.ratio,
   };
-  return {id,values:fields,unit,manualTax:line.manualTax || (line.taxRate && !line.taxRevision && !line.taxTemplate ? 'yes' : undefined)};
+  return {id,values:fields,unit,manualTax:line.manualTax || (line.taxRate && !line.taxRevision && !line.taxTemplate && !line.taxRule ? 'yes' : undefined)};
 }
 
 export function salePrice(entered,discountRate) {
@@ -124,7 +132,7 @@ export function salePrice(entered,discountRate) {
 
 // Drafts may lack a quantity, price or valid quote. Never turn that into
 // a misleading zero balance or add an estimate to the posted ledger.
-export function draftTotals(state,event) {
+export function draftTotals(state,event,cancelled=false) {
   // Cancelled legacy documents may have their only row on the header.
   const lines = event.lines ?? (event.qty ? [event] : []);
   if (!lines.length) return null;
@@ -136,7 +144,10 @@ export function draftTotals(state,event) {
   const rate = quote ? minorUnits(quote.fxRate,6) : 1000000;
   if (!rate) return null;
   const rows = [];
-  const frozen=event.postedSalesTax ?? event.postedPurchaseTax;
+  // Older cancelled invoices only stored a percentage. Never look up
+  // today's templates when reconstructing their register amount.
+  const frozen=event.postedSalesTax ?? event.postedPurchaseTax ?? (cancelled || event.postedItemTax ? [] : undefined);
+  const overrides=frozen ? [] : itemTaxSources(draftItemTaxState(state,event),event.type);
   const sources=frozen ?? invoiceTemplates(state).filter(t=>t.appliesTo===event.type && t.date<=event.date);
   const templates=new Map(sources.map(t=>[t.code,t]));
   for (const line of lines) {
@@ -152,8 +163,14 @@ export function draftTotals(state,event) {
     if (!quantity || price===null || vat===null || freight===null) return null;
     const values = priceForeignInvoice({quantity,price,freight,vat:0,precision,rate,basePrecision});
     if (!values) return null;
-    rows.push({net:values.net,vat,qty:line.qty,template:template?.version ? template : undefined});
+    const explicit=!line.itemTaxRevision?.startsWith('auto/') && line.itemTaxTemplate;
+    const itemTax=!frozen && line.itemTaxRevision!=='off' && (explicit || !line.manualTax) &&
+      itemTaxMatch(state,event,line,template,overrides,explicit);
+    if (!frozen && line.itemTaxTemplate && !itemTax) return null;
+    rows.push({net:values.net,vat,qty:line.qty,itemTax,template:template?.version || itemTax ? template : undefined});
   }
+  const effective=frozen?postedTemplates(event):combineItemTaxes(event.type,rows);
+  effective.forEach((template,i)=>{rows[i].template=template;});
   const total = priceLines(rows,precision,rate,basePrecision);
   return total && {...total,currency:quote ? quote.currency : baseCurrency(state),precision};
 }

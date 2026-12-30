@@ -1,5 +1,6 @@
 import type { FarmUser, Mode, Translate } from '../common/context.js';
 import type { FarmStore } from '../database/farm-store.js';
+import type { EditDocumentDto } from './audit/dto/audit.dto.js';
 import type { CancelDeliveryDto, CancelInvoicesDto, OrganizePurchasesDto, OrganizeSalesDto, InvoiceDeliveryDto, InvoicePaymentDto } from './accounting/dto/invoice.dto.js';
 import type { PurchaseHoldDto } from './purchases/dto/purchases.dto.js';
 import type {
@@ -138,6 +139,8 @@ export interface FinanceStore {
   salesDraft(mode: Mode, body: InvoiceDraftDto, actor: string, lang: string): Promise<object | null>;
   cancelledSales(mode: Mode, month: string): Promise<object[]>;
   voidEvent(mode: Mode, ref: string, reason: string, actor: string, lang: string): Promise<{ ref: string }>;
+  documentEdits(mode: Mode, data: object, month: string): Promise<Record<string, {version: string; fields: string[]}>>;
+  editDocument(mode: Mode, body: EditDocumentDto, actor: string, lang: string): Promise<{ref: string} | null>;
   getAudit(mode: Mode): Promise<unknown[]>;
   load(mode: Mode, includeVoided?: boolean): Promise<unknown>;
   inputTexts(mode: Mode): Promise<unknown>;

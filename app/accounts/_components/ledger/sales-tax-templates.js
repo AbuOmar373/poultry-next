@@ -124,7 +124,7 @@ export function render(context,exporting) {
   const {state,tr,E,I,btn,panel,link,view,templates,prefix,purchase,chargeTitle}=ctx;
   const rows=filterTemplates(ctx,templates);
   if (exporting) return exportRows(ctx,rows);
-  const rules=(state.professional || []).filter(r=>r.kind==='tax-rule' && r.appliesTo===(purchase?'purchase':'sale'));
+  const rules=(state.professional || []).filter(r=>r.kind==='tax-rule' && !r.deleted && r.appliesTo===(purchase?'purchase':'sale'));
   const documents=purchase && purchaseDocuments(state);
   const tools=btn(tr('إضافة قالب'),prefix+'new','','primary','plus')+
     btn(tr('استيراد قالب'),prefix+'import','','small')+link(view,tr('القاعدة الضريبية'),{section:'tax-rule'},'btn small');

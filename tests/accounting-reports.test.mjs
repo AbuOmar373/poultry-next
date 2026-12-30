@@ -30,6 +30,13 @@ test('تصدير روابط الضرائب يقتصر على قوالب العم
   assert.deepEqual(rows('sales-tax-template'), ['sale']);
   assert.deepEqual(rows('purchase-tax-template'), ['purchase']);
   assert.deepEqual(rows('tax-withholding-category'), ['pay']);
+  const filtered = () => setupView({ ...context(state, {section:'tax-withholding-category',stRef:'missing'}), view:'tax-templates' }, true);
+  assert.deepEqual(filtered(), []);
+  state.accounts = {WH1:['استقطاع']};
+  state.professional = [{kind:'tax-withholding-category',code:'CAT',name:'محلي',account:'WH1',basis:'net',
+    rates:[{fromDate:'2026-01-01',toDate:'2026-12-31',rate:'5',group:'',singleThreshold:'0',cumulativeThreshold:'0'}]}];
+  assert.deepEqual(rows('tax-withholding-category'), ['CAT']);
+  assert.deepEqual(filtered(), []);
 });
 
 test('تفصل روابط الميزانية أهداف السنة عن حركة مراكز التكلفة الفعلية في الشهر', () => {

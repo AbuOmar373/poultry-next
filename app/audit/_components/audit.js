@@ -1,12 +1,23 @@
 import { moneyScale } from '../../../public/base-currency.js';
 import { matchesSearch } from '../../../public/search-text.js';
 import { formulaText } from '../../../public/conversion-factors.js';
+import { createDocumentEditor } from './edit-document.js';
 
 export function createAudit(ui) {
   const { model } = ui;
   const { table, refText, btn, header, panel, csv, stockUnits } = ui.widgets;
   const { tr } = ui.i18n;
-  const { E, M } = ui.format;
+  const { E, I, M } = ui.format;
+  const editor = createDocumentEditor(ui);
+
+  function recordActions(row, textEditable) {
+    const view = btn(tr('عرض'), 'detail', row.ref, 'small');
+    if (row.date <= model.state.closedThrough)
+      return view + `<span class="pill neutral" data-document-locked>${I('lock')}${E(tr('مقفل'))}</span>`;
+    const edit = editor.canEdit(row) ? btn(tr('تعديل'), 'edit-document', row.ref, 'small', 'edit') : '';
+    const text = textEditable ? ui.recordDialogs.editTextButton('event', row.ref) : '';
+    return view + edit + text + btn(tr('إلغاء'), 'void', row.ref, 'small danger');
+  }
 
   function documentResults() {
     const editable = new Set(
@@ -27,7 +38,7 @@ export function createAudit(ui) {
           E(x.detail || '—'),
           M(x.value),
           E(x.note || '—'),
-          `<div class="actions">${btn(tr('عرض'), 'detail', x.ref, 'small')}${editable.has(x.ref) ? ui.recordDialogs.editTextButton('event', x.ref) : ''}${x.date > model.state.closedThrough ? btn(tr('إلغاء'), 'void', x.ref, 'small danger') : ''}</div>`,
+          `<div class="actions">${recordActions(x, editable.has(x.ref))}</div>`,
         ]),
     );
   }
@@ -35,19 +46,19 @@ export function createAudit(ui) {
     return (
       header(
         tr('سجل العمليات والتدقيق'),
-        tr('كل مستند له مرجع؛ الإلغاء الموثق يعيد الحساب ولا يمحو الأصل من السجل'),
+        tr('يحافظ التعديل على رقم المستند، ويُسجّل السبب والقيم السابقة والجديدة في سجل المراجعة.'),
         btn(tr('تصدير الحركات'), 'export', 'records', '', 'download'),
       ) +
       panel(
         tr('الحركات المعتمدة حتى نهاية الشهر'),
-        tr('ابحث برقم المستند أو وصفه، ثم اعرض تفاصيله أو ألغِ حركة غير مقفلة.'),
+        tr('ابحث برقم المستند أو وصفه. يمكنك تعديل المستندات المتاحة في الفترات المفتوحة.'),
         `<div style="margin-bottom:10px"><input class="searchbox" id="search" type="search" dir="auto"
           aria-label="${tr('بحث في المستندات…')}" placeholder="${tr('بحث في المستندات…')}" value="${E(model.search)}"></div>
           <div id="document-results">${documentResults()}</div>`,
       ) +
       panel(
         tr('سجل المراجعة'),
-        tr('آخر 500 نشاط؛ يشمل الإضافات والإلغاء والإقفال وإعادة الفتح'),
+        tr('آخر 500 نشاط، بما فيها التعديلات والإلغاءات والإقفالات'),
         table(
           [tr('الوقت'), tr('المستخدم'), tr('الإجراء'), tr('التفاصيل')],
           model.audit.map((x) => [
@@ -56,6 +67,7 @@ export function createAudit(ui) {
             E(
               {
                 add: tr('إضافة'),
+                edit: tr('تعديل المستند'),
                 budget: tr('الموازنة'),
                 accountingSettings: tr('إعدادات المحاسبة'),
                 eInvoice: tr('الفوترة الإلكترونية السعودية'),
@@ -103,5 +115,5 @@ export function createAudit(ui) {
     );
   }
 
-  return { render: auditPage, exportRecords, documentResults };
+  return { render: auditPage, exportRecords, documentResults, ...editor };
 }

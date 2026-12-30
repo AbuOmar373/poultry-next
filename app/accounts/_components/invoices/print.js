@@ -2,6 +2,7 @@ import { baseCurrency, currencyPrecision, moneyScale } from '../../../../public/
 import { invoiceCutoff, invoiceLabels, invoiceSide, invoiceStatus } from '../parties/statements.js';
 import { installmentRows } from '../ledger/payment-terms.js';
 import { invoiceDetails } from './sales-editor.js';
+import { postedTemplates } from '../../../../public/item-tax.js';
 
 export function lineItem({ state, TYPE, tr }, event) {
   const item = state.items.find((row) => row.code === event.item);
@@ -50,7 +51,8 @@ function postedLines(ctx, invoice, event, amount) {
   const rows = invoice.lines.map((line, index) => {
     const [name, unit] = lineItem(ctx, { type: event.type, ...line });
     const source = line.foreign ?? line;
-    const description = [name, locations.get(line.location)].filter(Boolean).join(' · ');
+    const itemTax=event.postedItemTax?.find(t=>t.code===line.itemTaxTemplate);
+    const description = [name, locations.get(line.location),itemTax?.name].filter(Boolean).join(' · ');
     return [E(line.lineNo ?? index + 1), E(description), E(line.qty), E(unit || '—'),
       ...(discount ? [E(F(line.listRate ?? line.price,4)),E(F(line.discountRate ?? 0,2))] : []),E(F(line.price,4)),
       ...(freight ? [amount(line.foreign?.freight ?? Math.round(Number(line.freight || 0) * factor))] : []),
@@ -117,6 +119,11 @@ export function invoicePrint(ctx, ref) {
     if (event.amendedFrom) details.push([tr('تعديل الفاتورة الملغاة'),event.amendedFrom]);
     if (event.supplierBill) details.push([tr('رقم فاتورة المورد'),event.supplierBill]);
     if (event.billDate) details.push([tr('تاريخ فاتورة المورد'),event.billDate]);
+    if (event.taxCategory) details.push([tr('الفئة الضريبية'),event.taxCategory]);
+    if (invoice.withholding) details.push([tr('فئة الاستقطاع الضريبي'),
+      [invoice.withholding.name,invoice.withholding.group,invoice.withholding.rate+'%'].filter(Boolean).join(' · ')]);
+    if (event.postedTaxRules?.length)
+      details.push([tr('القاعدة الضريبية'),event.postedTaxRules.map(r=>r.name+' · '+r.code).join('، ')]);
     if (event.discountRate) details.push([tr('السعر قبل الخصم'),F(event.listRate,4)],
       [tr('خصم البند (%)'),F(event.discountRate,2)]);
     for (const [key,label] of invoiceDetails(tr,event.type)) if (key!=='terms' && event[key]) details.push([label,event[key]]);
@@ -184,12 +191,25 @@ export function invoicePrint(ctx, ref) {
         ...(hasCross ? [advanceAmount(adjustment,sign)] : []),
         ...(showDifference ? [M(realized)] : [])];
     });
-  const taxLabel = event.postedPurchaseTax ? tr('صافي الرسوم على الفاتورة') : event.postedSalesTax ? tr('الضرائب والرسوم') :
+  const taxLabel = event.postedPurchaseTax ? tr('صافي الرسوم على الفاتورة') : event.postedSalesTax || event.postedItemTax ? tr('الضرائب والرسوم') :
     event.taxRate == null ? tr('الضريبة') : tr('الضريبة') + ' (' + event.taxRate + '%)';
-  const charges=(event.postedSalesTax ?? event.postedPurchaseTax ?? []).flatMap(t=>{
-    const lines=(invoice.lines ?? [invoice]).filter(l=>(l.taxTemplate || event.taxTemplate)===t.code);
-    return t.rows.map((row,i)=>[E(t.name),E(row.description),
-      ...(!sale?[E(row.category==='Valuation'?tr('تقييم المخزون فقط'):
+  const groups=new Map();
+  postedTemplates(event).forEach((template,index)=>{
+    if (!template) return;
+    const line=invoice.lines?.[index] ?? invoice;
+    const item=event.postedItemTax?.find(t=>t.code===(line.itemTaxTemplate || event.itemTaxTemplate));
+    const key=JSON.stringify([template.code,item?.code]);
+    if (!groups.has(key)) groups.set(key,{template,item,lines:[]});
+    groups.get(key).lines.push(line);
+  });
+  const charges=[...groups.values()].flatMap(({template:t,item,lines})=>{
+    const name=item && t.name!==item.name ? t.name+' · '+item.name : t.name;
+    // An item-only template with every account excluded has no charges
+    // to post. Still explain the exemption on a single-line printout.
+    const rows=t.rows.length ? t.rows : item?.rows ?? [];
+    return rows.map((row,i)=>[E(name),E(row.description)+(item && (row.notApplicable || row.chargeType==='On Net Total')?
+      ' · '+E(row.notApplicable?tr('غير منطبق'):row.rate+'%'):''),
+      ...(!sale?[E(!row.category?'—':row.category==='Valuation'?tr('تقييم المخزون فقط'):
         row.category==='Total'?tr('إجمالي الفاتورة فقط'):tr('التقييم والإجمالي'))]:[]),
       row.includedInPrintRate?E(tr('مشمول في السعر')):'—',
       amount((row.addDeductTax==='Deduct'?-1:1)*lines.reduce((n,l)=>n+((l.foreign ?? l).charges?.[i] ?? 0),0))]);
@@ -204,9 +224,11 @@ export function invoicePrint(ctx, ref) {
     <div class="separator"></div>
     ${invoice.lines?.length ? postedLines(ctx, invoice, event, amount) :
       table([tr('البيان'), tr('الكمية'), tr('الوحدة'), tr('سعر الوحدة'), tr('قبل الضريبة')], rows)}
-    ${charges.length?table([sale?tr('قالب ضريبة المبيعات'):tr('قالب ضريبة المشتريات'),tr('البيان'),
+    ${charges.length?table([event.postedItemTax?tr('قالب ضريبة'):sale?tr('قالب ضريبة المبيعات'):tr('قالب ضريبة المشتريات'),tr('البيان'),
       ...(!sale?[tr('أثر الرسم')]:[]),tr('مشمول في السعر'),tr('المبلغ')],charges):''}
-    ${list([[tr('قبل الضريبة'), amount(net)], [taxLabel, amount(amounts.tax ?? 0)], [tr('الإجمالي'), amount(amounts.total)],
+    ${list([[tr('قبل الضريبة'), amount(net)], [taxLabel, amount(amounts.tax ?? 0)],
+      ...(invoice.withholding ? [[tr('الاستقطاع'),amount((sale?1:-1)*invoice.withholding.originalTax)]] : []),
+      [tr('الإجمالي'), amount(amounts.total)],
       ...(amounts.valuation ? [[tr('أثر الرسوم على المخزون'),amount(amounts.valuation)]] : []),
       ...(amounts.adjusted ? [[tr('صافي الإشعارات'), amount(amounts.adjusted)]] : []),
       ...(amounts.writtenOff ? [[tr('المبلغ المشطوب')+' · '+invoice.writeOffRef, amount(amounts.writtenOff)]] : []),

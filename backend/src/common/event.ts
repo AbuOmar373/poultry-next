@@ -11,15 +11,20 @@ export abstract class EventDto {
   dimensions?: Record<string, string>;
   termRef?: string;
   taxTemplate?: string;
+  itemTaxTemplate?: string;
+  itemTaxRevision?: string;
   paymentMode?: string;
   journalTemplate?: string;
   noticeType?: string;
 }
 
 const financialFields = [
-  'center', 'book', 'termRef', 'taxTemplate', 'paymentMode', 'journalTemplate', 'noticeType',
+  'center', 'book', 'termRef', 'taxTemplate', 'itemTaxTemplate', 'itemTaxRevision', 'paymentMode', 'journalTemplate', 'noticeType',
   'amendedFrom', 'listRate', 'discountRate', 'purchaseOrder', 'supplierBill', 'billDate',
   'billingAddress', 'shippingAddress', 'contactName', 'contactPhone', 'terms',
+  'customerGroup', 'supplierGroup', 'taxCategory', 'useForShoppingCart', 'taxRevision', 'taxRule', 'withholdingCategory', 'withholdingGroup',
+  'billingCity', 'billingCounty', 'billingState', 'billingZipcode', 'billingCountry',
+  'shippingCity', 'shippingCounty', 'shippingState', 'shippingZipcode', 'shippingCountry',
   'invoiceRateRef', 'settlementRateRef', 'paymentRateRef', 'fxAccount', 'lines', 'partyRef',
 ] as const;
 

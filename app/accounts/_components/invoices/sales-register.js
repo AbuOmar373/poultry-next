@@ -80,7 +80,7 @@ export function salesRows(ctx) {
   const cancelled = purchase ? state.cancelledPurchases : state.cancelledSales;
   for (const [kind,entries] of [['draft',drafts],['cancelled',cancelled]]) {
     for (const event of entries ?? []) {
-      const preview = draftTotals(state,event);
+      const preview = draftTotals(state,event,kind==='cancelled');
       const key = event.partyKey || posted.get(event.partyRef)?.key || event.party || 'draft-unassigned';
       const foreign = preview && preview.currency!==baseCurrency(state) ? preview : null;
       rows.push({ref:event.ref,date:event.date,dueDate:event.dueDate,event,key,party:event.party || (purchase?tr('بدون مورد'):tr('بدون عميل')),
@@ -104,7 +104,7 @@ export function salesRows(ctx) {
     row.party = customers.get(row.key);
     if (purchase) {
       row.supplierBill = row.event?.supplierBill;
-      row.supplierGroup = assignments.get(row.original || row.ref)?.supplierGroup;
+      row.supplierGroup = assignments.get(row.original || row.ref)?.supplierGroup ?? row.event?.supplierGroup;
       row.billDate = row.event?.billDate;
       row.hold = row.balance ? activeHolds.get(row.ref) : undefined;
       row.releaseDate = row.hold?.releaseDate;
@@ -124,10 +124,15 @@ export function salesRegister(ctx) {
   const status = params.get('status') || '';
   const party = params.get('party') || '';
   const template=params.get('stRef');
+  const itemTemplate=params.get('itRef');
+  const rule=params.get('trRef');
   const from = period==='month' ? month : period==='year' ? budgetYear(state,month).from : '';
   const scale = moneyScale(state);
   const items = new Map(state.items?.map(i=>[i.code,i]));
   const filtered = rows.filter(r=>{
+    if (rule && !(r.event?.lines ?? [r.event]).some(l=>l?.taxRule===rule ||
+      (r.kind==='draft' && l?.taxRevision?.startsWith('tax-rule/'+rule+'/')))) return false;
+    if (itemTemplate && !(r.event?.lines ?? [r.event]).some(l=>l?.itemTaxTemplate===itemTemplate)) return false;
     if (template && !(r.event?.lines ?? [r.event]).some(l=>l?.taxTemplate===template)) return false;
     if (from && (r.date.slice(0,7)<from || r.date.slice(0,7)>month)) return false;
     if (party && party!==r.key || !applies(r,status)) return false;

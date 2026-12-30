@@ -775,6 +775,35 @@ html[dir=rtl] .translation-search .searchbox:placeholder-shown { direction:rtl; 
 #translation-form .field textarea { min-height:86px; }
 #translation-form .callout { margin-block:16px 0; }
 .dialog:has(#translation-form) .dialog-head { overflow-wrap:anywhere; }
+
+/* Audit changes retain the posted document and invoice line identities. */
+#document-results .actions { gap:6px; }
+#document-results [data-action="edit-document"] { color:var(--green); background:var(--light); }
+#document-results [data-document-locked] .icon { width:13px; height:13px; }
+.document-edits { border:1px solid var(--line); border-radius:10px; margin-block-end:16px; }
+.document-edits summary { cursor:pointer; color:var(--green); padding:12px; font-weight:600; }
+.document-edits section { padding:12px; border-block-start:1px solid var(--line); overflow-wrap:anywhere; }
+.document-edits p { margin:6px 0 10px; }
+.document-edits .table-wrap table { min-width:0; table-layout:fixed; }
+.document-edits .table-wrap :is(th,td) { white-space:normal; overflow-wrap:anywhere; }
+.dialog:has(#edit-document-form) { scroll-padding-block-start:96px; }
+.dialog:has(#edit-document-form) .dialog-head { overflow-wrap:anywhere; }
+#edit-document-form > :is(fieldset, .form-grid + .form-grid, fieldset + .form-grid) { margin-block-start:16px; }
+#edit-document-form fieldset {
+  min-inline-size:0;
+  margin-inline:0;
+  padding:10px 14px 14px;
+  border:1px solid var(--line);
+  border-radius:10px;
+}
+#edit-document-form legend {
+  max-width:100%;
+  padding-inline:6px;
+  overflow-wrap:anywhere;
+  color:var(--green);
+  font-size:13px;
+  font-weight:600;
+}
 @media(max-width: 1050px) {
   .translation-tools { grid-template-columns:repeat(2,minmax(0, 1fr)); }
   .translation-table td, .translation-table th { padding:10px 8px; }

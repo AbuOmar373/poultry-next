@@ -31,7 +31,8 @@ export function mountPartyPicker(container, state, tr) {
   function update() {
     const { direction, flow, planRef, template } = form.elements;
     const employee = type === 'advance' && direction?.value === 'employee';
-    const side = employee ? 'employee' : partySide(type, {
+    const partyType = type === 'tax-rule' && form.elements.appliesTo?.value || type;
+    const side = employee ? 'employee' : partySide(partyType, {
       direction: direction?.value, flow: flow?.value, planRef: planRef?.value, template: template?.value,
     }, state) ?? 'both';
     if (side === currentSide) return;
@@ -56,7 +57,7 @@ export function mountPartyPicker(container, state, tr) {
   }
 
   function changed({ target }) {
-    if (['direction', 'flow', 'planRef', 'template'].includes(target.name)) update();
+    if (['direction', 'flow', 'planRef', 'template', 'appliesTo'].includes(target.name)) update();
     if (target === input && type === 'advance' && !form.elements.direction.value && selected()) {
       const direction = form.elements.direction;
       direction.value = selected().side;
