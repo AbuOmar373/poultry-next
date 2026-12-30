@@ -31,7 +31,7 @@ export function createForms(ui) {
     const active = f.dataset.savingDraft === 'yes'
       ? f.querySelector(draftButtons)
       : e.submitter ?? f.querySelector('button[type=submit]');
-    const saving = !['login-form', 'forgot-password-form', 'renewal-form', 'expired-renewal-form', 'acc-profit-filters','acc-ar-filters','acc-cs-filters','acc-bf-filters','acc-br-filters','acc-ba-filters','acc-ba-day','acc-cheque-filters','acc-cp-filters','acc-bc-filters','acc-stax-filters','acc-ptpl-filters','acc-itpl-filters','acc-trule-filters','acc-wh-filters'].includes(f.id);
+    const saving = !['login-form', 'forgot-password-form', 'renewal-form', 'expired-renewal-form', 'acc-profit-filters','acc-ar-filters','acc-cs-filters','acc-bf-filters','acc-br-filters','acc-ba-filters','acc-ba-day','acc-cheque-filters','acc-cp-filters','acc-bc-filters','acc-stax-filters','acc-ptpl-filters','acc-itpl-filters','acc-trule-filters','acc-wh-filters','acc-bdoc-filters'].includes(f.id);
     const translates = f.matches(
       '#event-form, #master-form, #linked-master-form, #linked-asset-form, #input-text-form, ' +
       '#user-form, #settings-form, [data-kind=item], [id^="acc-lines-"], #acc-journal, #acc-payments-entry',
@@ -42,14 +42,17 @@ export function createForms(ui) {
     const raw = Object.fromEntries(new FormData(f));
     const login = document.getElementById('login-form');
     if (login) login.inert = true;
-    let translationStatus;
+    let translationStatus, budgetWarning;
     const save = async (path, body) => {
       const result = await api(path, { method: 'POST', body });
       translationStatus = result.translationStatus;
+      budgetWarning ||= result.budgetWarning;
       return result;
     };
     function saved(message) {
-      if (translationStatus === 'partial') {
+      if (budgetWarning) {
+        toast([message,budgetWarning,translationStatus==='partial' && tr('تم الحفظ، لكن بعض الترجمات لم تكتمل. يمكنك إدخالها يدويًا.')].filter(Boolean).join(' · '),true);
+      } else if (translationStatus === 'partial') {
         toast(tr('تم الحفظ، لكن بعض الترجمات لم تكتمل. يمكنك إدخالها يدويًا.'), true);
       } else if (translationStatus === 'complete') {
         toast(message + ' · ' + tr('تم تحديث الترجمات الآلية'));
@@ -126,7 +129,8 @@ export function createForms(ui) {
       } else if (f.id === 'edit-document-form') {
         await ui.audit.submitDocument(f, raw, save);
       } else if (f.id === 'void-form') {
-        await ui.records.voidRecord(raw);
+        const result = await ui.records.voidRecord(raw);
+        budgetWarning = result.budgetWarning;
       } else if (f.id === 'settings-form') {
         await ui.preferences.updateFarm(save, raw);
         f.reset();

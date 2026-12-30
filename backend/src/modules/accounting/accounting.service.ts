@@ -38,7 +38,7 @@ export class AccountingService {
   }
 
   async saveProfessional({ store, u, mode, json, error }: FarmContext, body: ProfessionalSettingsDto) {
-    requireRole(finance(u) && (body?.kind !== 'company' || owner(u)));
+    requireRole(finance(u) && (!['company', 'budget-policy'].includes(body?.kind) || owner(u)));
     const result = await store.saveProfessional(mode, body, u.username);
     return result ? json(result) : error('تغيّرت إعدادات المحاسبة. حدّث الصفحة قبل التعديل.', 409);
   }

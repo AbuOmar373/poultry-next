@@ -51,7 +51,7 @@ export function openBankEntry(ctx,source,defaults={}) {
   const types=[...(!fxAccount?[['journal',tr('قيد بنكي')]]:[]),
     ['payment',incoming?tr('سند قبض'):tr('سند صرف')],...(cash.length?[['transfer',tr('تحويل داخلي')]]:[])];
   const kind=types.some(([key])=>key===defaults.kind)?defaults.kind:types[0][0];
-  const setup=setupFields('journal',ctx);
+  const setup=setupFields('journal',ctx).filter(f=>f.name!=='project');
   const centers=setup.find(f=>f.name==='center');
   const method=setupFields(incoming?'receive':'pay',ctx).find(f=>f.name==='paymentMode');
   const referenceNo=(source.reference || source.description || source.id).slice(0,140);

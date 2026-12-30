@@ -36,7 +36,7 @@ export class JournalDto extends EventDto {
   declare note: string;
   transfer?: boolean;
   lines!: { account: string; debit?: string | number; credit?: string | number;
-    center?: string; book?: string; dimensions?: Record<string, string> }[];
+    center?: string; book?: string; project?: string; dimensions?: Record<string, string> }[];
 }
 
 export class ReverseJournalDto extends EventDto {

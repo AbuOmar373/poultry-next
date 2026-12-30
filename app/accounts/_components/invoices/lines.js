@@ -423,7 +423,7 @@ function editInvoice(ctx,type,source,action) {
         c.taxRate.value=state.accountingSettings?.[type+'Tax'] || '0';
         suggestTax(form,state,c,target.value?'taxTemplate':'');
       }
-    } else if (['center','book'].includes(target.name) || target.name.startsWith('dimension-')) {
+    } else if (['center','book','project'].includes(target.name) || target.name.startsWith('dimension-')) {
       updateRowDimensions(form,ctx);
     } else if (target.name === 'invoiceRateRef') {
       const next = currency(ctx,currencyOf(ctx,form));
@@ -531,7 +531,7 @@ export function payload(form, raw) {
     event.type = form.dataset.type;
     event.party = raw.party;
     Object.assign(event, collectDimensions(raw));
-    for (const key of ['partyRef','invoiceRateRef','dueDate','center','book','termRef']) if (raw[key]) event[key] = raw[key];
+    for (const key of ['partyRef','invoiceRateRef','dueDate','center','book','project','termRef']) if (raw[key]) event[key] = raw[key];
     event.lines = rowsOf(form).map(row => ({ ...readLine(row,savingDraft), ...collectRowDimensions(raw,row.dataset.invoiceRow) }));
     for (const [key] of invoiceDetails(key=>key,event.type)) if (raw[key]) event[key] = raw[key];
     for (const key of [...taxRuleFields(event.type),'withholdingCategory','withholdingGroup']) if (raw[key]) event[key]=raw[key];

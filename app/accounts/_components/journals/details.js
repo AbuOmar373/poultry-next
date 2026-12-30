@@ -67,7 +67,7 @@ function voucher(ctx,r,printing) {
     [tr('نسبة الاستقطاع'),w.rate+'%'],[tr('الاستقطاع'),ctx.F(w.tax/moneyScale(state),state.basePrecision)],
     [tr('تجاهل حد الاستقطاع'),w.ignoreThreshold?tr('نعم'):''],[tr('سبب التعديل'),w.reason]);
   const fx = r.lines.some(l=>l.source.rateRef || l.source.invoiceAmount);
-  const scoped = r.lines.some(l=>l.book || l.center || l.dimensions);
+  const scoped = r.lines.some(l=>l.book || l.center || l.project || l.dimensions);
   const related = r.lines.some(l=>l.source.party || l.source.reference || l.source.remark);
   const heads = [tr('رقم البند'),tr('الحساب'),...(scoped?[tr('الأبعاد المحاسبية')]:[]),
     ...(related?[tr('الطرف والمستند والملاحظة')]:[]),...(fx?[tr('المبلغ بالعملة الأجنبية'),tr('سعر الصرف')]:[]),
@@ -174,9 +174,9 @@ export function journalBatchRequest(form,raw) {
   const path = 'accounting/journal-entry';
   const action = form.id.slice('acc-journals-'.length);
   if (action==='quick') {
-    const {ref,date,center,book,amount,debitAccount,creditAccount,note} = raw;
+    const {ref,date,center,book,project,amount,debitAccount,creditAccount,note} = raw;
     return [path,{action:form.dataset.savingDraft==='yes'?'save':'submit',version:0,
-      event:{ref,date,note,type:'journal',voucherType:'journal',center,book,...collectDimensions(raw),
+      event:{ref,date,note,type:'journal',voucherType:'journal',center,book,project,...collectDimensions(raw),
         lines:[{account:debitAccount,debit:amount},{account:creditAccount,credit:amount}]}}];
   }
   const rows = form.journals;

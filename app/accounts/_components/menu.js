@@ -43,6 +43,7 @@ export function accountingMenu(tr) {
       'owner-equity': tr('تمويل المالك ومسحوباته'),
     }],
     [tr('الموازنات والربحية'), 'calculator', {
+      budgets: tr('ميزانية'),
       budget: tr('الموازنة والانحرافات'),
       profitability: tr('تحليل ربحية القطعان'),
       'item-sales': tr('المبيعات حسب الصنف'),

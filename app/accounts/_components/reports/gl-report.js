@@ -331,7 +331,7 @@ export function ledgerPostings(ctx,from) {
     for (const {line,part,meta} of scopedLines(entry,source,allocated)) {
       const {account,lineNo,debit,credit}=line;
       const {center,book,dimensions,flock}=part;
-      const project=dimensions?.[projectRule?.code] || event?.project || projectAsset || '';
+      const project=part.project || dimensions?.[projectRule?.code] || event?.project || projectAsset || '';
       if (project) projectChoices.set(project,projectRule?.options.find(o=>o.code===project)?.name || projects.get(project) || project);
       if (meta.party) {
         partyChoices.set(JSON.stringify([meta.partyType,meta.party]),[meta.partyType,meta.party]);

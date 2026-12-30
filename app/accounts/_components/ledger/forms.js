@@ -430,7 +430,7 @@ export function accountingDialog(context, action, value, previous) {
     template.lines.forEach((line,i) => {
       for (const key of ['account','debit','credit']) form.elements[key+i].value = line[key];
       const prefix = rowPrefix(i);
-      for (const key of ['center','book'])
+      for (const key of ['center','book','project'])
         if (line[key] && form.elements[prefix+key]) form.elements[prefix+key].value = line[key];
       for (const [code, value] of Object.entries(line.dimensions ?? {})) {
         const select = form.elements.namedItem(prefix + dimensionKey(code));

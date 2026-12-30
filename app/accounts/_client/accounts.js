@@ -9,6 +9,7 @@ import {ageingViews} from '../../../public/receivable-filters.js';
 import { createPayments } from './payments.js';
 import { createJournals } from './journals.js';
 import { createChart } from './chart.js';
+import { accountingPageContext } from '../_components/workspace.js';
 import { accountingPage, accountingURL, invoicePrint, extensionFor, openStatement, accountingDialog } from '../_components/index.js';
 import { isProfessional } from '../_components/professional-menu.js';
 import { farmRoute } from '../../../public/farm-routes.js';
@@ -129,11 +130,12 @@ export function createAccounts(ui) {
       const picked=a.startsWith('acc-feed-') || a.startsWith('acc-ba-') || a.startsWith('acc-br-')?bankSelected(ui.root):null;
       d.reopen = () => {
         const ctx=accountingContext();
-        if (picked || a.startsWith('acc-wh-') || a.startsWith('acc-trule-') || a.startsWith('acc-itpl-') || a.startsWith('acc-ptpl-') || a.startsWith('acc-ptax-')) {
+        if (picked || a.startsWith('acc-bdoc-') || a.startsWith('acc-bcommit-') || a.startsWith('acc-wh-') || a.startsWith('acc-trule-') || a.startsWith('acc-itpl-') || a.startsWith('acc-ptpl-') || a.startsWith('acc-ptax-')) {
           const [path,query]=model.accountingPath.split('?');
           Object.assign(ctx,{bankSelection:picked,view:path.split('/')[2],params:new URLSearchParams(query)});
           if (ctx.view==='bank-reconciliation') defaultBank(ctx);
         }
+        if (a.startsWith('acc-bdoc-')) return extension.open(accountingPageContext(ctx,model.accountingPath),a,v);
         return extension.open(ctx,a,v);
       };
       return await d.reopen();
@@ -168,6 +170,8 @@ export function createAccounts(ui) {
         raw[key]?params.set(key,raw[key]):params.delete(key);
       return openAccounting('/accounts/bank-accounts?'+params,false);
     }
+    if (f.id==='acc-bdoc-filters')
+      return openAccounting(accountingURL('budgets',new URLSearchParams(new FormData(f)),true),false);
     if (['acc-stax-filters','acc-ptpl-filters','acc-itpl-filters','acc-trule-filters','acc-wh-filters'].includes(f.id)) {
       const params=new URLSearchParams(new FormData(f));
       params.set('section',f.id==='acc-wh-filters'?'tax-withholding-category':f.id==='acc-trule-filters'?'tax-rule':f.id==='acc-itpl-filters'?'item-tax-template':f.id==='acc-ptpl-filters'?'purchase-tax-template':'sales-tax-template');
@@ -224,12 +228,13 @@ export function createAccounts(ui) {
       if (f.dataset.reconcile) Object.assign(account,{bfFrom:days[0],bfTo:days.at(-1),bfView:'match'});
       model.accountingPath=accountingURL(f.dataset.reconcile?'bank-reconciliation':'bank-feed',account,isProfessional(model.accountingPath));
     }
+    if (f.id.startsWith('acc-bdoc-')) model.accountingPath=accountingURL('budgets',{},true);
     if (path==='accounting/bank-account' && (result.deleted || f.id==='acc-ba-save' || f.id==='acc-ba-import')) {
       const filters=f.id==='acc-ba-save'?{baRef:result.ref}:{};
       model.accountingPath=accountingURL('bank-accounts',filters,isProfessional(model.accountingPath));
     }
     await refresh();
-    if (path==='accounting/bank-account') openAccounting(model.accountingPath);
+    if (path==='accounting/bank-account' || f.id.startsWith('acc-bdoc-')) openAccounting(model.accountingPath);
     if (draft) saved(tr('حُفظت المسودة دون ترحيل.'));
     else if (path==='accounting/purchase-draft' && result.paymentRef)
       saved(tr('تم الحفظ بنجاح')+' · '+tr('دفع')+' '+result.paymentRef);

@@ -47,7 +47,7 @@ export function setupFields(type,{ state, sf, tr }) {
   }
   pick('center','cost_center',['sale','purchase','expense','journal','asset','asset_add','flock','dispose','pay','receive'].includes(type));
   pick('book','finance_book',['journal','sale','purchase'].includes(type));
-  fields.push(...customDimensionFields(type, state, sf));
+  fields.push(...customDimensionFields(type, state, sf, tr));
   pick('paymentMode','payment_mode',['pay','receive'].includes(type));
   pick('taxTemplate','tax_template',['purchase','sale','pay'].includes(type));
   if (['sale','purchase'].includes(type)) {

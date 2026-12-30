@@ -35,6 +35,7 @@ export class JournalTemplateDto extends EventDto {
     account: string;
     center?: string;
     book?: string;
+    project?: string;
     dimensions?: Record<string, string>;
     debit?: string | number;
     credit?: string | number;

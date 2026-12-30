@@ -4,6 +4,7 @@ import type { StockUnitFields } from '../../inventory/dto/inventory.dto.js';
 type SaleLine = {
   center?: string;
   book?: string;
+  project?: string;
   dimensions?: Record<string, string>;
   qty: string | number;
   price: string | number;

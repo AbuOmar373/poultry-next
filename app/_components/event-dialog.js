@@ -133,7 +133,7 @@ export function createEvents(ui) {
     const accounting = extraAccountingFields(t,accountingContext());
     const full = model.page === 'accounts' && model.accountingPath.startsWith('/accounts/');
     const optional = new Set(['invoiceRateRef','paymentRateRef','fxAccount','settlementRateRef',
-      'withholdingRate','withholdingCategory','withholdingGroup','termRef','paymentMode','center','book','taxTemplate','itemTaxTemplate','dueDate']);
+      'withholdingRate','withholdingCategory','withholdingGroup','termRef','paymentMode','center','book','project','taxTemplate','itemTaxTemplate','dueDate']);
     const advanced = full ? [] : accounting.filter(f=>(optional.has(f.name) || f.name.startsWith(dimensionPrefix)) &&
       !f.required && !Object.hasOwn(preset,f.name));
     const fields = [

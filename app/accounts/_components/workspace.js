@@ -205,7 +205,7 @@ export function accountingPage(context, path, exporting = false) {
   if (!view) return `<div class="accounting acc-daily">${overview(ctx)}</div>`;
   if (view === 'professional') return professionalDirectory(ctx);
   const [group, , items] = menu.find(([, , entries]) => Object.hasOwn(entries, view));
-  const focus = params.has('section') ? professionalSelection(path, tr) : null;
+  const focus = (params.has('section') || view==='budgets') ? professionalSelection(path, tr) : null;
   const directory=view==='bank-accounts' && state.bankDirectory;
   const reconciliation=view==='bank-reconciliation' && state.bankFeed;
   if (reconciliation) defaultBank(ctx);
@@ -251,7 +251,7 @@ export function accountingPage(context, path, exporting = false) {
   const statement=['balance-sheet','profit-and-loss','cash-flow'].includes(view);
   const bank=view==='bank-feed' || reconciliation || ctx.clearance && params.get('bcView')==='entries';
   const currency=ctx.clearance && !bank?tr('عملة الحساب'):
-    view==='cheque-register' || view==='cheque-templates'?baseCurrency(state):
+    ['cheque-register','cheque-templates','budget','budgets'].includes(view)?baseCurrency(state):
     directory?(directory.accounts.find(a=>a.ref===params.get('baRef'))?.currency || baseCurrency(state)):
     bank?((state.fx?.accounts || []).find(a=>a.ref===params.get('fxAccount'))?.currency || baseCurrency(state)):
     partyStatement?(params.get('csMode')===statementItems(view==='suppliers') && params.get('csFlags')?.split(',').includes('currency')?

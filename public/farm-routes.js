@@ -65,6 +65,16 @@ export function farmRoute(candidate) {
   const section = page === 'accounts' ? path.split('/')[2] : '';
   const params = new URLSearchParams();
   // The public section link also works when copied without the desk flag.
+  if (section==='budgets') {
+    params.set('desk','professional');
+    for (const [name,allowed] of Object.entries({
+      bdAgainst:['center','project','dimension'],bdStatus:['draft','submitted','cancelled'],
+    })) if (allowed.includes(input.get(name))) params.set(name,input.get(name));
+    const year=input.get('bdYear'), term=input.get('bdTerm')?.trim(), account=input.get('bdAccount');
+    if (/^20\d\d-(0[1-9]|1[0-2])$/.test(year)) params.set('bdYear',year);
+    if (term && term.length<=160 && !/[\p{Cc}\p{Cf}]/u.test(term)) params.set('bdTerm',term);
+    if (account && /^[A-Z0-9]{1,12}$/.test(account)) params.set('bdAccount',account);
+  }
   const rulePage=section==='tax-templates' && input.get('section')==='tax-rule';
   const withholdingPage=section==='tax-templates' && input.get('section')==='tax-withholding-category';
   if (rulePage || withholdingPage || (section==='tax-templates' && ['sales-tax-template','purchase-tax-template','item-tax-template'].includes(input.get('section')))) params.set('desk','professional');

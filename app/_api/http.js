@@ -39,6 +39,7 @@ export function createHttp(ui) {
         expiredSubscription: path === 'login' && r.status === 403 ? j.expiredSubscription : undefined,
       });
     }
+    if (r.headers.has('X-Farm-Budget')) j.budgetWarning=decodeURIComponent(r.headers.get('X-Farm-Budget'));
     if (r.headers.has('X-Farm-Translation')) j.translationStatus = r.headers.get('X-Farm-Translation');
     return j;
   }

@@ -12,6 +12,7 @@ import { isolate } from './fixtures/isolate.mjs';
 import { checkAccounting } from './accounting-browser.mjs';
 import './accounting-connections-browser.mjs';
 import './accounting-professional-browser.mjs';
+import './accounting-budget-documents-browser.mjs';
 import './accounting-dashboard-browser.mjs';
 import './accounting-chart-browser.mjs';
 import './accounting-sales-draft-browser.mjs';

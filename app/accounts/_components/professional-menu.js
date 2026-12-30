@@ -44,7 +44,7 @@ export function professionalMenu(tr) {
       section('tax-templates', 'tax-withholding-category', tr('فئة الاستقطاع الضريبي')),
     ]),
     group('budgeting', tr('الميزانية'), 'calculator', [
-      section('budget', 'budget-plan', tr('ميزانية')),
+      link('budgets', tr('ميزانية')),
       section('budget', 'cost-center-allocation', tr('توزيع مركز التكلفة')),
       section('budget', 'monthly-distribution', tr('التوزيع الشهري')),
       section('budget', 'budget-variance', tr('انحراف الميزانية')),
@@ -67,12 +67,14 @@ export function professionalMenu(tr) {
   return { main, groups };
 }
 
+// Retain old bookmarks for monthly targets and distribution templates.
 export const professionalSections = new Map(professionalMenu(key => key).groups
   .flatMap(group => group.links.filter(link => link.section).map(link => [link.section, link.view])));
+professionalSections.set('budget-plan','budget');
 
 export function isProfessional(path) {
   const [address, query] = path.split('?');
-  return address === '/accounts/professional' || address === '/accounts/dashboard' || address === '/accounts/chart-of-accounts' ||
+  return address === '/accounts/budgets' || address === '/accounts/professional' || address === '/accounts/dashboard' || address === '/accounts/chart-of-accounts' ||
     new URLSearchParams(query).get('desk') === 'professional';
 }
 
@@ -81,7 +83,7 @@ export function professionalSelection(path, tr) {
   const view = address.split('/')[2];
   const section = new URLSearchParams(query).get('section') || undefined;
   const { main, groups } = professionalMenu(tr);
-  const matches = link => link.view === view && link.section === section;
+  const matches = link => view==='budget' && section==='budget-plan' ? link.view==='budgets' : link.view === view && link.section === section;
   const group = groups.find(group => group.links.some(matches));
   const current = (group?.links ?? main).find(matches);
   return { main, groups, group, current };

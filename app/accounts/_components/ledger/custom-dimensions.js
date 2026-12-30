@@ -1,13 +1,38 @@
-import { dimensionDefinitions, dimensionEntries, dimensionKey, dimensionTypes, lineScope, rowPrefix } from '../../../../public/accounting-dimensions.js';
+import { dimensionDefinitions, dimensionEntries, dimensionKey, dimensionTypes, lineScope, projectTypes, rowPrefix } from '../../../../public/accounting-dimensions.js';
 import { focusDialogField } from '../../../../public/dialog-focus.js';
 
 const label = option => option.name + ' · ' + option.code;
 
-export function customDimensionFields(type, state, sf) {
+// Project names originate in budgets. Include historical and draft scopes
+// so reopening a voucher never drops its project after budget cancellation.
+const projectLists = new WeakMap();
+function projectChoices(state) {
+  if (projectLists.has(state)) return projectLists.get(state);
+  const names = new Set();
+  for (const rule of state.professional ?? []) {
+    if (rule.kind==='budget-document' && rule.against==='project' && !rule.deleted && rule.status!=='cancelled')
+      names.add(rule.target);
+  }
+  for (const source of [state.journal,state.events,state.setup,state.journalDrafts,state.salesDrafts,state.purchaseDrafts,
+    state.cancelledJournals,state.cancelledSales,state.cancelledPurchases]) {
+    for (const entry of source ?? []) {
+      if (entry.project) names.add(entry.project);
+      for (const line of entry.lines ?? []) if (line.project) names.add(line.project);
+    }
+  }
+  const choices = [...names].map(name=>[name,name]);
+  projectLists.set(state,choices);
+  return choices;
+}
+
+export function customDimensionFields(type, state, sf, tr) {
   if (!dimensionTypes.has(type)) return [];
   const rules = !state.professional && type === 'purchase' ? state.purchaseDimensions ?? [] : dimensionDefinitions(state);
-  return rules.filter(rule => !rule.disabled).map(rule => sf(dimensionKey(rule.code), rule.name,
+  const fields = rules.filter(rule => !rule.disabled).map(rule => sf(dimensionKey(rule.code), rule.name,
     rule.options.filter(o => !o.disabled).map(o => [o.code, label(o)]), rule.defaultRef || '', rule.required));
+  const projects = projectTypes.has(type) ? projectChoices(state) : [];
+  if (projects.length) fields.unshift(sf('project',tr('المشروع'),projects,'',false));
+  return fields;
 }
 
 // On a multi-line document a required dimension can be supplied once in the
@@ -26,7 +51,7 @@ export function rowDimensionFields({ state, tr, sf, field }, index) {
       .map(row => [row.ref, row.name + ' · ' + row.ref]);
     if (choices.length) fields.push(sf(key, rule?.name || title, choices));
   }
-  fields.push(...customDimensionFields('journal', state, sf));
+  fields.push(...customDimensionFields('journal', state, sf, tr));
   if (!fields.length) return '';
   return `<div class="acc-row-dimensions" data-dimension-row="${index}">${fields.map(f =>
     field({ ...f, name:prefix + f.name, value:'', required:false, emptyLabel:tr('حسب المستند') })).join('')}</div>`;
@@ -52,10 +77,11 @@ export function updateRowDimensions(form, { state, tr }) {
 }
 
 export function scopeLabel(state, header, line) {
-  const { center, book, dimensions } = lineScope(header, line);
+  const { center, book, project, dimensions } = lineScope(header, line);
   const names = [];
   if (center) names.push(state.setup?.find(row => row.ref === center)?.name || center);
   if (book) names.push(state.setup?.find(row => row.ref === book)?.name || book);
+  if (project) names.push(project);
   for (const rule of dimensionDefinitions(state)) {
     const value = dimensions?.[rule.code];
     if (value) names.push(rule.name + ' · ' + (rule.options.find(o => o.code === value)?.name || value));

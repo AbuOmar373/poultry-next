@@ -8,6 +8,7 @@ export abstract class EventDto {
   note?: string;
   center?: string;
   book?: string;
+  project?: string;
   dimensions?: Record<string, string>;
   termRef?: string;
   taxTemplate?: string;
@@ -19,7 +20,7 @@ export abstract class EventDto {
 }
 
 const financialFields = [
-  'center', 'book', 'termRef', 'taxTemplate', 'itemTaxTemplate', 'itemTaxRevision', 'paymentMode', 'journalTemplate', 'noticeType',
+  'center', 'book', 'project', 'termRef', 'taxTemplate', 'itemTaxTemplate', 'itemTaxRevision', 'paymentMode', 'journalTemplate', 'noticeType',
   'amendedFrom', 'listRate', 'discountRate', 'purchaseOrder', 'supplierBill', 'billDate',
   'billingAddress', 'shippingAddress', 'contactName', 'contactPhone', 'terms',
   'customerGroup', 'supplierGroup', 'taxCategory', 'useForShoppingCart', 'taxRevision', 'taxRule', 'withholdingCategory', 'withholdingGroup',

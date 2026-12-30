@@ -47,6 +47,7 @@ export function accountingPayload(form, raw) {
   if (event.type === 'journal') {
     if (raw.center) event.center = raw.center;
     if (raw.book) event.book = raw.book;
+    if (raw.project) event.project = raw.project;
     Object.assign(event, collectDimensions(raw));
   }
   return ['event', { event }];

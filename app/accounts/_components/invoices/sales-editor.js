@@ -112,7 +112,7 @@ export function editorLine(line,id,state,type='sale') {
   if (line.itemTaxTemplate || line.itemTaxRevision)
     fields.itemTaxTemplate=line.itemTaxRevision==='off'?'!none':line.itemTaxRevision?.startsWith('auto/')?'':line.itemTaxTemplate;
   const prefix = rowPrefix(id);
-  for (const key of ['book','center']) if (line[key]) fields[prefix+key] = line[key];
+  for (const key of ['book','center','project']) if (line[key]) fields[prefix+key] = line[key];
   for (const [key,value] of Object.entries(line.dimensions ?? {})) fields[prefix+dimensionKey(key)] = value;
   const formula = line.expectedFormula ?? line.formula;
   const unit = item && {

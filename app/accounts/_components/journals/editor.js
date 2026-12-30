@@ -12,7 +12,7 @@ import {attachPeriodic} from './periodic.js';
 import {attachDisposal} from './disposal.js';
 import {withholdingOptions,updateWithholding,withholdingTotals} from './withholding.js';
 
-const headerFields = ['book','center','journalTemplate','paymentMode','referenceNo','referenceDate','party','billNo','billDate','dueDate'];
+const headerFields = ['book','center','project','journalTemplate','paymentMode','referenceNo','referenceDate','party','billNo','billDate','dueDate'];
 const lineFields = ['account','debit','credit','remark','party','reference','rateRef','invoiceAmount'];
 function readLine(raw,i) {
   const line = collectRowDimensions(raw,i);
@@ -245,7 +245,7 @@ export function journalEditor(context,action,row,value='') {
     withholding = updateWithholding(ctx,form,indices,totals,setup,changed);
     renderPreview();
     const refresh = !changed || ['date','voucherType','paymentMode'].includes(changed) || changed.startsWith('rateRef');
-    if (refresh || ['center','book'].includes(changed) || changed.startsWith('dimension-')) updateRowDimensions(form,ctx);
+    if (refresh || ['center','book','project'].includes(changed) || changed.startsWith('dimension-')) updateRowDimensions(form,ctx);
     container.querySelectorAll('[data-line]').forEach((node,n)=>{
       updateRow(node,indices[n],totals.rows[n],refresh);
       node.querySelector('[data-action="acc-remove"]').disabled = locked || indices.length<=2;

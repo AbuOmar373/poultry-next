@@ -2,6 +2,8 @@ import { currencyPrecision, currencyStep, moneyScale } from '../../../../public/
 import { allocationCells, allocationHeads } from '../banking/allocations.js';
 import { splitEntry } from '../../../../public/center-allocation.js';
 import { budgetYear } from '../../../../public/budget-period.js';
+import * as budgetDocuments from './budget-documents.js';
+import { commitmentPanel, variancePanel } from './budget-commitments.js';
 import { annualPanel, distributionPanel } from './professional-budget.js';
 import { dimensionControls, dimensionReport } from './custom-dimensions.js';
 import { dimensionEntries } from '../../../../public/accounting-dimensions.js';
@@ -238,6 +240,10 @@ function budget(ctx, exporting) {
   const edit = !exporting && month + '-01' > state.closedThrough ? btn(tr('تعديل الموازنة'), 'acc-budget', '', 'primary','edit') : '';
   if (focus === 'cost-center-allocation' || focus === 'monthly-distribution')
     return budgetDistribution(ctx, exporting, focus, edit);
+  if (focus==='budget-variance') {
+    const variance=variancePanel(ctx,exporting);
+    if (variance) return variance;
+  }
   const plan = focus === 'budget-plan';
   const heads = [tr('الحساب'), tr('المستهدف')];
   if (!plan) heads.push(tr('الفعلي'), tr('الانحراف'));
@@ -268,6 +274,12 @@ export function bookView(ctx, exporting = false) {
     case 'owner-equity':
     case 'opening-balances': return documents(ctx, exporting);
     case 'journal-entry': return journals(ctx, exporting);
+    case 'budgets': {
+      const list=budgetDocuments.render(ctx,exporting);
+      if (exporting) return list;
+      const filtered=[...ctx.params.keys()].some(key=>key.startsWith('bd'));
+      return list+commitmentPanel(ctx)+(filtered?'':annualPanel(ctx));
+    }
     case 'budget': return budget(ctx, exporting);
   }
 }

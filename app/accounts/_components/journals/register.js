@@ -178,7 +178,7 @@ export function journalRegister(ctx) {
     if (!matchesSearch(s.tag,r.tags) || !matchesSearch(s.party,r.payee) ||
         !matchesSearch(s.referenceNo,r.referenceNo) || !matchesSearch(s.text,r.sourceRef,r.party,r.description,r.payee,r.tags,
           r.referenceNo,r.billNo,r.related,r.type,included.flatMap(l=>[l.account,state.accounts[l.account]?.[0],
-            l.source.reference,l.source.remark,l.book,l.center]))) continue;
+            l.source.reference,l.source.remark,l.book,l.center,l.project]))) continue;
     const debit = sum(included,'debit'),credit = sum(included,'credit');
     const amount = Math.max(debit,credit)/factor;
     if (s.min && amount<Number(s.min) || s.max && amount>Number(s.max)) continue;

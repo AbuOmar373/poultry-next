@@ -17,7 +17,7 @@ const optionalDetails = (ctx,title,fields,open,css)=>
   '<details class="acc-options '+css+'"'+(open?' open':'')+'><summary>'+ctx.E(title)+'</summary>'+grid(ctx,fields)+'</details>';
 
 function scopeValues(line) {
-  const values = {center:line.center,book:line.book};
+  const values = {center:line.center,book:line.book,project:line.project};
   for (const [code,value] of Object.entries(line.dimensions ?? {})) values[dimensionKey(code)] = value;
   return values;
 }

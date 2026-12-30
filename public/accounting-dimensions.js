@@ -1,5 +1,6 @@
 // Keep user-defined fields separate from both voucher fields and URL filters.
 export const dimensionPrefix = 'dimension-';
+export const projectTypes = new Set(['journal','purchase','sale','expense']);
 export const dimensionTypes = new Set(['journal','purchase','sale','expense','pay','receive','advance']);
 export const dimensionReports = new Set([
   'journal-entry','general-ledger','trial-balance','profit-and-loss','balance-sheet','cash-flow',
@@ -36,7 +37,8 @@ export function collectRowDimensions(raw, index) {
   const prefix = rowPrefix(index);
   const fields = Object.fromEntries(Object.entries(raw)
     .filter(([key]) => key.startsWith(prefix)).map(([key,value]) => [key.slice(prefix.length),value]));
-  return { ...(fields.center && { center:fields.center }), ...(fields.book && { book:fields.book }), ...collectDimensions(fields) };
+  return { ...(fields.center && { center:fields.center }), ...(fields.book && { book:fields.book }),
+    ...(fields.project && { project:fields.project }), ...collectDimensions(fields) };
 }
 
 // Store only the overrides on source lines. A source center's allocation must
@@ -44,11 +46,13 @@ export function collectRowDimensions(raw, index) {
 export function lineScope(header, line) {
   const book = line.book || header?.book;
   const center = line.center || header?.center;
+  const project = line.project || header?.project;
   const allocation = line.center && line.center !== header?.center ? line.centerAllocation : header?.centerAllocation;
   const dimensions = line.dimensions ? { ...header?.dimensions, ...line.dimensions } : header?.dimensions;
   return {
     ...(book && { book }),
     ...(center && { center }),
+    ...(project && { project }),
     ...(allocation && { centerAllocation:allocation }),
     ...(dimensions && { dimensions }),
   };
@@ -57,13 +61,13 @@ export function lineScope(header, line) {
 // A manual journal remains one balanced voucher. Reports can select individual
 // debit/credit lines without retaining the other lines' tags or balances.
 export function dimensionEntries(entry) {
-  if (!entry.lines.some(line => line.book || line.center || line.dimensions)) return [entry];
-  const { lines, book, center, dimensions, centerAllocation, ...header } = entry;
+  if (!entry.lines.some(line => line.book || line.center || line.project || line.dimensions)) return [entry];
+  const { lines, book, center, project, dimensions, centerAllocation, ...header } = entry;
   const groups = [];
   let previous;
   for (const line of lines) {
     const scope = lineScope(entry, line);
-    const key = JSON.stringify([scope.book,scope.center,dimensionPairs(scope.dimensions)]);
+    const key = JSON.stringify([scope.book,scope.center,scope.project,dimensionPairs(scope.dimensions)]);
     if (previous !== key) groups.push({ ...header, ...scope, lines:[] });
     groups.at(-1).lines.push(line);
     previous = key;

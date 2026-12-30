@@ -1,4 +1,4 @@
-import { currencyPrecision, moneyScale } from '../../../../public/base-currency.js';
+import { baseCurrency, currencyPrecision, moneyScale } from '../../../../public/base-currency.js';
 import { budgetMonths, budgetYear, monthAmounts } from '../../../../public/budget-period.js';
 
 const records = (state, kind) => (state.professional ?? []).filter(r => r.kind === kind);
@@ -43,7 +43,10 @@ export function annualPanel(ctx) {
   const months = openMonths(state, month);
   const rows = records(state, 'annual-budget').filter(row => row.from <= year.to && row.to >= year.from);
   const head = [tr('الرمز'), tr('الحساب'), tr('الفترة'), tr('التوزيع الشهري'), tr('المستهدف'), tr('الأهداف الشهرية'), ''];
-  return panel(tr('الميزانية السنوية'), monthName(year.from) + ' – ' + monthName(year.to),
+  const targets=ctx.view==='budgets';
+  const period=monthName(year.from) + ' – ' + monthName(year.to);
+  return panel(targets?tr('الأهداف الشهرية'):tr('الميزانية السنوية'),
+    targets?period+' · '+tr('توزيع سنوي للمقارنة فقط، دون رقابة على الصرف.'):period,
     table(head, rows.map(row => {
       const applied = budgetMonths(row.from, row.to).reduce((total, m) => total +
         (state.budgets.find(p => p.code === m)?.lines.find(l => l.account === row.account)?.amount ?? 0), 0);
@@ -51,7 +54,7 @@ export function annualPanel(ctx) {
         E(monthName(row.from) + ' – ' + monthName(row.to)), E(row.distribution || tr('بالتساوي')),
         M(row.amount), M(applied), months.includes(row.from)
           ? btn(tr('تعديل'), action('annual-budget'), row.code, 'small', 'edit') : E(tr('مقفل'))];
-    })), (months.length ? btn(tr('ميزانية سنوية جديدة'), action('annual-budget'), '', 'primary', 'plus') : '') +
+    })), (months.length ? btn(targets?tr('توزيع هدف سنوي'):tr('ميزانية سنوية جديدة'), action('annual-budget'), '', targets?'small':'primary', 'plus') : '') +
       link('budget', tr('التوزيع الشهري'), {section:'monthly-distribution'}, 'btn small'));
 }
 
@@ -64,7 +67,7 @@ function annualForm(ctx, row, fields) {
     .map(a => [a.account, a.account + ' · ' + a.name]);
   fields.push(
     { ...sf('account', tr('الحساب'), accounts, row?.account), disabled: !!row, full: true },
-    nf('amount', tr('المبلغ (ريال)'), row ? (row.amount / moneyScale(state)).toFixed(currencyPrecision(state)) : ''),
+    nf('amount', tr('المبلغ')+' · '+baseCurrency(state), row ? (row.amount / moneyScale(state)).toFixed(currencyPrecision(state)) : ''),
     { ...sf('distribution', tr('التوزيع الشهري'), templates.map(t => [t.code, t.code + ' · ' + t.name]),
       row?.distribution, false), emptyLabel: tr('بالتساوي') });
   const extra = `<p class="callout">${E(tr('تُوزّع الميزانية على الأشهر المفتوحة أدناه فقط بحسب أوزانها في القالب.'))}</p>

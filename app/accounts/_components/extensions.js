@@ -20,12 +20,14 @@ import * as wh from './ledger/withholding-categories.js';
 import * as trule from './ledger/tax-rules.js';
 import * as itpl from './ledger/item-tax-templates.js';
 import * as stax from './ledger/sales-tax-templates.js';
+import * as bdoc from './ledger/budget-documents.js';
+import * as bcommit from './ledger/budget-commitments.js';
 import * as pbudget from './ledger/professional-budget.js';
 import * as policy from './ledger/policy.js';
 import * as costitem from './ledger/cost-items.js';
 
 const extensions = { lines, tax, feed, fx, collections, credit, audit, setup, performance, accruals, shares, banking, consolidation, import: imports };
-const handlers = { ...extensions, pconfig, ptax, wh, trule, stax, itpl, ptpl:stax, pbudget, policy, costitem, ba, br };
+const handlers = { ...extensions, pconfig, ptax, wh, trule, stax, itpl, ptpl:stax, pbudget, bdoc, bcommit, policy, costitem, ba, br };
 const pages = new Map([['cost-items', costitem]]);
 for (const extension of Object.values(extensions)) {
   for (const view of Object.keys(extension.menu(key => key)[2])) pages.set(view, extension);
