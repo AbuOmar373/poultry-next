@@ -1423,6 +1423,56 @@ html[dir=rtl] .translation-search .searchbox:placeholder-shown { direction:rtl; 
   .item-desk .item-tools :is(input:not([type=checkbox]), select) { font-size: 13px; min-height: 34px; }
 }
 
+/* Item defaults in the accounting tab and the expanded company row. */
+.item-defaults { grid-column: 1 / -1; min-width: 0; }
+.item-defaults .table-wrap { margin-bottom: 10px; }
+.item-defaults table { table-layout: fixed; }
+.item-defaults :is(th, td) { padding: 8px; text-align: start; overflow-wrap: anywhere; }
+.item-defaults :is(th, td):is(:nth-child(1), :nth-child(2)):not([colspan]) { width: 36px; text-align: center; }
+.item-defaults th:last-child { width: 50px; }
+.item-defaults th { font-size: 12px; font-weight: 500; background: var(--control-bg); }
+.item-defaults :is(th, td) + :is(th, td) { border-inline-start: 1px solid var(--item-line); }
+#item-defaults-empty td { padding: 22px; color: var(--muted); font-weight: 400; text-align: center; }
+#item-defaults-empty .icon { display: block; width: 26px; height: 26px; margin: 0 auto 6px; opacity: .6; }
+#item-default-row:has([data-select-default]:checked) { background: var(--light); }
+#item-default-columns { gap: 18px; margin-bottom: 12px; }
+#item-grid-settings { height: 24px; min-height: 24px; color: var(--muted); }
+#item-default-editor { width: min(900px, calc(100vw - 24px)); }
+#item-default-editor .dialog-head { padding-block: 10px; }
+#item-default-editor h2 { margin: 0; font-size: 16px; }
+.item-default-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 30px; margin-top: 15px; }
+.item-default-pair > * { min-width: 0; }
+.item-override-only > * { grid-column: 2; }
+.item-default-company { margin-block: 16px; max-width: 48%; }
+.item-default-company bdi, .item-inherited bdi {
+  display: block; margin-top: 5px; padding: 6px 10px; min-height: 34px; border-radius: 7px;
+  background: var(--control-bg); color: var(--muted); overflow-wrap: anywhere;
+}
+.item-inherited small { color: var(--muted); }
+.item-default-columns, .item-default-group { border-top: 1px solid var(--item-line); margin-top: 22px; padding-top: 18px; }
+.item-default-group h3 { font-size: 14px; }
+.item-default-group:not(:has(.item-default-pair:not([hidden]))) { display: none; }
+@media (min-width: 721px) {
+  .item-defaults:has([data-column=warehouse]:not(:checked)) tr > :nth-child(4),
+  .item-defaults:has([data-column=prices]:not(:checked)) tr > :nth-child(5) { display: none; }
+  #item-default-row label { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+}
+@media (max-width: 720px) {
+  .item-defaults :is(table, tbody) { display: block; }
+  .item-defaults thead, .item-default-columns, #item-default-columns { display: none; }
+  .item-defaults tbody tr { display: grid; grid-template-columns: 32px 24px minmax(0,1fr) auto; align-items: center; padding: 8px; }
+  .item-defaults tbody tr td { border: 0; padding: 5px; }
+  .item-defaults tr td:is([colspan], :nth-child(4), :nth-child(5)) { grid-column: 1 / -1; }
+  #item-default-row td:last-child { grid-area: 1 / 4; }
+  .item-default-pair { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+  .item-override-only > * { grid-column: auto; }
+  .item-default-company { max-width: none; }
+  .item-default-pair:not(.item-override-only) .item-inherited { display: flex; flex-wrap: wrap; gap: 5px; color: var(--muted); }
+  .item-default-pair .item-inherited span,
+  .item-default-pair .item-inherited:has([data-source]:empty) { display: none; }
+  .item-default-pair:not(.item-override-only) .item-inherited bdi { padding: 0 6px; margin: 0; min-height: 0; }
+}
+
 /* Item group tree and the leaf picker shared by both item editors. */
 .item-group-field { display: flex; gap: 6px; align-items: end; min-width: 0; }
 .item-group-field .field { flex: 1; }

@@ -3,6 +3,7 @@ import { salesTaxAccounts, purchaseTaxAccounts } from './sales-tax-accounts.js';
 import { minorUnits } from './invoice-currency.js';
 import { discountedRate } from './sales-discount.js';
 import { calculateInvoiceCharges } from './sales-charges.js';
+import { invoiceItemCode } from './sale-products.js';
 
 // A saved draft may still submit its original selection after a disable.
 // Never alter the shared company state or offer it to another document.
@@ -104,8 +105,9 @@ function unitPrice(state,header,line,base,template) {
 // A specific item wins over its nearest parent. Within each level use
 // the latest applicable date, then a bounded rate before a general rate.
 export function itemTaxMatch(state,header,line,base,sources,selected) {
-  if (!sources?.length || !line.item || (line.product && line.product!=='item')) return;
-  const item=state.items?.find(i=>i.code===line.item);
+  const code = invoiceItemCode(line);
+  if (!sources?.length || !code) return;
+  const item=state.items?.find(i=>i.code===code);
   if (!item) return;
   const manual=selected && sources.find(t=>t.code===selected);
   const date=(header.type==='purchase' && header.billDate) || header.date;

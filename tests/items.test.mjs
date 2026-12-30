@@ -39,7 +39,7 @@ test('إضافة الأصناف وتحريرها وحماية الحركات ا�
   const edit = (value, options) =>
     request('master', { kind: 'item', originalCode: value.code, value }, options);
   const item = { code: 'PACK', name: 'أطباق البيض', group: 'packing', unit: 'صندوق' };
-  const starterCodes = ['F01', 'F02', 'F03', 'L01', 'M01', 'P01'];
+  const starterCodes = ['F01', 'F02', 'F03', 'L01', 'M01', 'P01', 'POULTRY-EGGS', 'POULTRY-MANURE'];
   const pack = (rows) => rows.find((entry) => entry.code === item.code);
   const invalid = { status: 400 };
   const denied = { as: 'warehouse', status: 403 };
@@ -51,8 +51,20 @@ test('إضافة الأصناف وتحريرها وحماية الحركات ا�
   await edit(item, { mode: 'demo', ...invalid });
   await request('master', { kind: 'barn', originalCode: 'H01', value: { code: 'H01', name: 'X' } }, invalid);
   await request('master', { kind: 'item', originalCode: item.code, value: { ...item, code: 'X' } }, invalid);
-  assert.deepEqual((await state()).items.map((x) => x.code), [...starterCodes, item.code]);
+  assert.deepEqual((await state()).items.map((x) => x.code), [...starterCodes, item.code].sort());
   assert.deepEqual((await state({ mode: 'demo' })).items.map((x) => x.code), starterCodes);
+
+  await t.test('يحتفظ صنف إنتاج القطيع بوحداته عند تعديل المعامل بلغة أخرى', async () => {
+    const eggs = async options => (await state(options)).items.find(i => i.code === 'POULTRY-EGGS');
+    const initial = await eggs(en);
+    assert.equal(initial.linkedToFlock, true);
+    assert.equal(initial.salesUom, 'Tray');
+    initial.uoms[0].factor = '24';
+    await edit(initial, en);
+    const arabic = await eggs();
+    assert.equal(arabic.salesUom, 'طبق');
+    assert.deepEqual(arabic.uoms.map(r => [r.unit, r.factor]), [['طبق','24'],['كرتون','360']]);
+  });
 
   await t.test('يبقى تصحيح ترجمة الصنف المبدئي محفوظًا عند تعديل إعداداته', async () => {
     const trays = async (options) => (await state(options)).items.find((row) => row.code === 'P01');

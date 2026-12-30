@@ -1,8 +1,9 @@
 import {invoiceTemplates,taxCategoryKey} from './sales-tax-templates.js';
 import {taxAddressFields as taxRuleAddressFields,taxGroupField} from './tax-rule-details.js';
+import {invoiceItemCode} from './sale-products.js';
 
 export const taxRuleGroupKey = value => taxCategoryKey(value).replace(/\s*\/\s*/gu,'/');
-const invoiceItem = line => !line.product || line.product === 'item' ? String(line.item ?? '').trim() : '';
+const invoiceItem = line => String(invoiceItemCode(line) ?? '').trim();
 const active = (row, type, date, item) => !row.disabled && !row.deleted && row.appliesTo === type &&
   (!row.fromDate || row.fromDate <= date) && (!row.toDate || row.toDate >= date) && (!row.item || row.item === item);
 

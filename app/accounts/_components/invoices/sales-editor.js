@@ -1,5 +1,6 @@
 import { dimensionKey, rowPrefix } from '../../../../public/accounting-dimensions.js';
 import { discountedRate } from '../../../../public/sales-discount.js';
+import { invoiceItemCode } from '../../../../public/sale-products.js';
 import { baseCurrency, currencyPrecision } from '../../../../public/base-currency.js';
 import { minorUnits, priceForeignInvoice, settlementAmounts } from '../../../../public/invoice-currency.js';
 import { priceLines } from '../../../../public/invoice-lines.js';
@@ -97,11 +98,12 @@ export function updateInvoicePayment({state,tr,E,M},form,total,quote,amount) {
 }
 
 export function editorLine(line,id,state,type='sale') {
-  const item = state.items.find(i=>i.code===(line.eggItem ?? line.item));
-  const fields = { product:line.product ?? 'item', item:line.item ?? '', location:line.location ?? '',
+  // Legacy flock rows without an item need an explicit product choice before posting.
+  const code = invoiceItemCode(line);
+  const item = state.items.find(i=>i.code===code);
+  const fields = { item:code ?? '', location:line.location ?? '',
     qty:line.qty ?? '', price:line.listRate ?? line.price ?? '', discountRate:line.discountRate ?? '', freight:line.freight ?? '0',
-    taxRate:line.taxRate ?? '0', taxTemplate:line.taxTemplate ?? '', flock:line.flock ?? '', pack:line.pack ?? '30' };
-  if (line.product==='eggs') fields.eggItem = line.eggItem ?? (line.pack ? '!manual' : '');
+    taxRate:line.taxRate ?? '0', taxTemplate:line.taxTemplate ?? '', flock:line.flock ?? '' };
   // A draft can store the visible code alongside an automatic suggestion.
   // On reopening, let date, customer and item changes resolve it afresh.
   if (line.taxRule || /^(automatic|tax-rule)\//.test(line.taxRevision)) {
@@ -116,14 +118,15 @@ export function editorLine(line,id,state,type='sale') {
   for (const key of ['book','center','project']) if (line[key]) fields[prefix+key] = line[key];
   for (const [key,value] of Object.entries(line.dimensions ?? {})) fields[prefix+dimensionKey(key)] = value;
   const formula = line.expectedFormula ?? line.formula;
-  // Drafts store the expected conversion. A posted flock sale freezes it as
+  // Drafts store the expected conversion. A posted egg sale freezes it as
   // the pack size, independently of the item's current default sale unit.
   const unit = item && {
     code:line.unitCode,unit:line.eggItem ? line.eggUom : line.uom ?? item.unit,formula,
     factor:formula ? undefined : line.expectedFactor ?? (line.eggItem ? line.pack : line.factor) ?? '1',
     ratio:line.expectedRatio ?? line.ratio,
   };
-  return {id,values:fields,unit,manualTax:line.manualTax || (line.taxRate && !line.taxRevision && !line.taxTemplate && !line.taxRule ? 'yes' : undefined)};
+  return {id,product:line.product ?? 'item',values:fields,unit,
+    manualTax:line.manualTax || (line.taxRate && !line.taxRevision && !line.taxTemplate && !line.taxRule ? 'yes' : undefined)};
 }
 
 export function salePrice(entered,discountRate) {

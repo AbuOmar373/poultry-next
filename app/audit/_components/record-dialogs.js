@@ -82,10 +82,10 @@ export function createRecordDialogs(ui) {
       const item = model.state.costItems.find(row => row.id === value);
       return item ? item.code + (item.active ? '' : ' · ' + tr('معطل')) : value;
     }
-    if (key === 'item' || key === 'eggItem') return itemName(value) + ' · ' + value;
-    if (key === 'stockQty') return value + ' ' + (event.eggItem ? tr('بيضة') : stockUnits.stockLabel(event.item));
+    if (['item', 'eggItem', 'manureItem'].includes(key)) return itemName(value) + ' · ' + value;
+    if (key === 'stockQty') return value + ' ' + (event.eggItem ? tr('بيضة') : stockUnits.stockLabel(event.item || event.manureItem));
     if (key === 'formula') return formulaText(value);
-    if (key === 'qty' && event.item) return value + ' ' + (event.uom || stockUnits.stockLabel(event.item));
+    if (key === 'qty' && (event.item || event.manureItem)) return value + ' ' + (event.uom || stockUnits.stockLabel(event.item || event.manureItem));
     if (key === 'qty' && (event.product === 'eggs' || event.eggPack) || key === 'collected' && event.eggPack)
       return value + ' × ' + (event.pack || event.eggPack) + ' = ' + (event.stockQty ?? value * (event.pack || event.eggPack)) + ' ' + tr('بيضة');
     if (['admin', 'wages', 'readyNow', 'producing'].includes(key)) return value === 'yes' ? tr('نعم') : tr('لا');
@@ -172,6 +172,7 @@ export function createRecordDialogs(ui) {
       eggPack: tr('عدد البيض في الوحدة'),
       eggUom: tr('وحدة القياس'),
       eggItem: tr('صنف البيض'),
+      manureItem: tr('المنتج'),
       freight: tr('النقل'),
       item: tr('الصنف'),
       location: tr('الموقع'),
@@ -217,11 +218,12 @@ export function createRecordDialogs(ui) {
       invoiceInstallments({state:model.state, tr, E, F, M, table}, e, bill);
     const itemRows = bill?.lines ? table([tr('رقم البند'),tr('المنتج'),tr('الكمية'),tr('سعر الوحدة'),tr('الإجمالي')],
       bill.lines.map(line => {
-        const code = line.item || line.eggItem;
+        const code = line.item || line.eggItem || line.manureItem;
         const name = code ? itemName(code) : line.product === 'eggs' ? tr('بيض') : tr('سماد');
         const qty = line.eggItem ? stockUnits.amount(line.qty, line.eggUom) +
-          '<br><small>' + stockUnits.amount(line.stockQty, tr('بيضة')) + '</small>' : E(line.qty);
-        return [E(line.lineNo), E(name) + '<br><small>' + E(scopeLabel(model.state,e,line)) + '</small>',
+          '<br><small>' + stockUnits.amount(line.stockQty, tr('بيضة')) + '</small>' :
+          line.manureItem ? stockUnits.amount(line.qty, line.uom || stockUnits.stockLabel(line.manureItem)) : E(line.qty);
+        return [E(line.lineNo), E([name,line.flock].filter(Boolean).join(' · ')) + '<br><small>' + E(scopeLabel(model.state,e,line)) + '</small>',
           qty, E(line.price + ' ' + (bill.foreign?.currency ?? currency)), M(line.total)];
       })) : '';
     const foreign = model.state.fx?.settlements.find(row => row.ref === e.ref) ??

@@ -5,8 +5,10 @@ import { itemGroupCode, itemTaxLinks } from '../../item-groups/_components/item-
 import { syncWorkspaceLinks, workspaceURL } from '../../../public/farm-routes.js';
 import { matchesSearch } from '../../../public/search-text.js';
 import { findUnit, itemUsesUnit, unitURL } from '../../units/_components/units.js';
+import { isEggCountUnit } from '../../../public/egg-units.js';
 import { availableConversions, formulaText, maxConversionFactor, requiresFormula, scaledFactor } from '../../../public/conversion-factors.js';
 import { isExact } from '../../../public/conversion-ratios.js';
+import { itemAccounting, mountItemAccounting } from './item-accounting.js';
 
 // The list and the editor share the farm session, translations and master-data endpoint.
 export const isItemsPath = () => /^\/items\/?$/.test(location.pathname);
@@ -77,12 +79,13 @@ export function createItemDesk({
     limit = size;
   }
 
-  function navigate(url, draft, beforeFeedUnit) {
+  function navigate(url, draft, quick) {
     pushPage(url);
     showItems();
     if (draft) {
       const form = itemForm();
-      form.beforeFeedUnit = beforeFeedUnit;
+      form.beforeFeedUnit = quick?.beforeFeedUnit;
+      form.flockProductChoice = quick?.flockProductChoice;
       for (const [key, value] of Object.entries(draft)) {
         const control = form.elements.namedItem(key);
         if (!control || value === undefined) continue;
@@ -96,6 +99,7 @@ export function createItemDesk({
         draft.name ||
         draft.group ||
         draft.variantOf ||
+        draft.linkedToFlock ||
         !draft.isStockItem ||
         draft.unit !== suggestedUnit()
       )
@@ -326,7 +330,45 @@ export function createItemDesk({
       <span>${label}${help ? `<small>${help}</small>` : ''}</span></label>`;
   }
 
-  function basicFields(item, quick = false, linked = false) {
+  function flockFields(item, input) {
+    return `<div data-flock-link class="item-stack">
+      ${check(item, 'linkedToFlock', tr('المنتج مرتبط بالقطيع'))}
+      <small class="caption" data-flock-requires-stock hidden>${tr('لربط المنتج بالقطيع، فعّل تتبّع المخزون والسماح بالمبيعات.')}</small>
+      ${input({ name: 'flockProduct', label: tr('نوع المنتج المرتبط بالقطيع'), value: item.flockProduct,
+        options: [['eggs', tr('بيض من إنتاج القطيع')], ['manure', tr('سماد')],
+          ['item', tr('صنف من المخزون مع تحديد القطيع')]] })}
+      <small class="bad" data-flock-error role="status" hidden></small>
+    </div>`;
+  }
+
+  function syncFlockLink(form) {
+    const { linkedToFlock, flockProduct, unit, isFixedAsset, hasVariants, isStockItem, isSalesItem } = form.elements;
+    if (!linkedToFlock) return;
+    const container = linkedToFlock.closest('[data-flock-link]');
+    container.hidden = !!(isFixedAsset?.checked || hasVariants?.checked);
+    const unavailable = isStockItem?.checked === false || isSalesItem?.checked === false;
+    container.querySelector('[data-flock-requires-stock]').hidden = !unavailable;
+    linkedToFlock.disabled = container.hidden || unavailable;
+    if (linkedToFlock.disabled) linkedToFlock.checked = false;
+    flockProduct.disabled = flockProduct.closest('.field').hidden = !linkedToFlock.checked;
+    const error = container.querySelector('[data-flock-error]');
+    let message = '';
+    if (linkedToFlock.checked) {
+      const saved = form.dataset.original ? farm().items.find(row => row.code === form.dataset.original) : undefined;
+      const name = unit.value.trim();
+      const base = findUnit(farm(), name, name === saved?.unit ? saved.unitCode : undefined);
+      const count = isEggCountUnit(base ?? { name, enabled: true });
+      // Suggest a type until the user picks one. A saved type is also an explicit choice.
+      flockProduct.value = form.flockProductChoice ?? saved?.flockProduct ?? (count ? 'eggs' : 'item');
+      if (flockProduct.value === 'eggs' && !count)
+        message = tr('لبيع بيض القطيع، اختر وحدة مخزون من فئة العدد مثل حبة.');
+    }
+    error.hidden = !message;
+    error.textContent = message;
+    flockProduct.setCustomValidity(message);
+  }
+
+  function basicFields(item, { quick = false, linked = false, linkedSale = false } = {}) {
     // A linked stock item can be created over the calculator while another
     // item is being edited. Its labels and datalist must stay local.
     const input = (options) => field({ ...options, id: linked ? 'linked-' + options.name : undefined });
@@ -352,6 +394,7 @@ export function createItemDesk({
         ${quick ? '' : `<datalist id="weight-units">${suggestions([...units].sort(massFirst))}</datalist>`}
         ${item.used ? `<p class="caption">${tr('لا يمكن تغيير المجموعة أو الوحدة أو نوع الصنف بعد تسجيل حركة مخزون.')}</p>` : ''}
       </div>
+      ${linkedSale ? flockFields(item, input) : ''}
       ${linked ? '' : `<div class="item-stack">
         ${quick ? '' : check(item, 'disabled', tr('معطل'))}
         ${check(item, 'isStockItem', tr('تتبّع المخزون'), true, tr('تُسجّل حركات هذا الصنف في المخزون. أزل التحديد للخدمات والأصول الثابتة.'))}
@@ -359,6 +402,7 @@ export function createItemDesk({
         <div data-asset-category ${item.isFixedAsset ? '' : 'hidden'}>
           ${field({ name: 'assetCategory', label: tr('نوع الأصل'), options: Object.entries(assetCategories()), value: item.assetCategory })}
         </div>
+        ${flockFields(item, input)}
       </div>`}
     </div>`;
   }
@@ -368,12 +412,13 @@ export function createItemDesk({
     const fixedAsset = control?.name === 'assetItem';
     const expense = control?.name === 'serviceItem';
     const allowService = control?.form?.id.startsWith('acc-ptax-');
+    const linkedSale = linked && !fixedAsset && !expense && !template && control?.form?.dataset.type === 'sale';
     dialog(
       template ? tr('قالب صنف جديد') : fixedAsset ? tr('صنف أصل ثابت جديد') :
         expense ? tr('خدمة جديدة للمصروفات') : tr('صنف جديد'),
       template ? tr('يُحفظ كقالب لا يقبل حركات مخزون مباشرة.') : '',
       `<form id="${linked ? 'linked-master-form' : 'master-form'}" data-kind="item" ${template ? 'data-template="yes"' : ''} class="item-quick">
-      ${basicFields({ name: query }, true, linked)}
+      ${basicFields({ name: query }, { quick: true, linked, linkedSale })}
       ${fixedAsset ? field({ id: 'linked-assetCategory', name: 'assetCategory', label: tr('نوع الأصل'),
         options: Object.entries(assetCategories()) }) : ''}
       ${allowService ? check({}, 'isStockItem', tr('تتبّع المخزون'), true, tr('أزل التحديد إذا كان الصنف خدمة.')) : ''}
@@ -419,6 +464,7 @@ export function createItemDesk({
       inputs.isCustomerProvidedItem.disabled = inputs.isPurchaseItem.checked;
       if (inputs.isPurchaseItem.checked) inputs.isCustomerProvidedItem.checked = false;
     }
+    syncFlockLink(form);
   }
 
   function conversionRow(row = {}) {
@@ -487,7 +533,6 @@ export function createItemDesk({
       // Keep a saved global default until syncUnits builds the live choices.
       options: item[name] ? [[item[name], item[name]]] : [],
     });
-    const locations = farm().locations.map((x) => [x.code, x.name]);
     const parents = templates().filter(
       (x) => x.code !== item.code && (!x.disabled || x.code === item.variantOf),
     );
@@ -531,11 +576,7 @@ export function createItemDesk({
       [
         'accounting',
         tr('المحاسبة'),
-        section(
-          tr('الإعدادات الافتراضية'),
-          input('defaultLocation', tr('المستودع الافتراضي'), { options: locations }),
-          `<p class="caption">${tr('يُقترح المستودع عند تسجيل حركات الصنف. تُحدّد مجموعة الصنف حساب المخزون.')}</p>`,
-        ),
+        itemAccounting(item, farm(), { tr, E, I, field, check, section }),
       ],
       [
         'uom',
@@ -826,6 +867,7 @@ export function createItemDesk({
       : [{ unit: tr('كيس علف 20 كجم'), factor: '20' }, { unit: tr('جرام'), factor: '0.001' }];
     if (!base.readOnly) base.value = stock;
     base.setCustomValidity('');
+    syncFlockLink(form);
     form.elements.wholeUnit.checked = eggs;
     table.innerHTML = uoms.map(conversionRow).join('');
     syncUnits(form, { purchaseUom: eggs ? uoms[1].unit : uoms[0].unit, salesUom: eggs ? uoms[0].unit : '' });
@@ -839,7 +881,19 @@ export function createItemDesk({
     if (form) {
       syncFields(form);
       syncUnits(form, defaults);
+      mountItemAccounting(form, { farm, tr, markDirty, confirmAction });
+      syncAccountingTab(form);
+      if (form.reopenItemDefault) {
+        delete form.reopenItemDefault;
+        byId('item-edit-default').click();
+      }
     } else if (quickForm()) syncFields(quickForm());
+  }
+
+  function syncAccountingTab(form) {
+    const tab = byId('item-tab-accounting');
+    tab.hidden = form.elements.isFixedAsset.checked;
+    if (tab.hidden && tab.getAttribute('aria-selected') === 'true') activate('details', false);
   }
 
   function markDirty(form) {
@@ -869,10 +923,13 @@ export function createItemDesk({
       const quick = quickForm();
       if (quick) {
         quick.beforeFeedUnit = currentLabel(previousQuick?.beforeFeedUnit);
+        quick.flockProductChoice = previousQuick?.flockProductChoice;
         quick.elements.unit.value = currentLabel(quick.elements.unit.value);
       }
       if (edited && next) {
         next.dataset.modified = form.dataset.modified;
+        next.flockProductChoice = form.flockProductChoice;
+        next.elements.itemDefaultCompany.value = form.elements.itemDefaultCompany.value;
         next.beforeFeedUnit = currentLabel(form.beforeFeedUnit);
         // Changing the physical base is part of the conversion draft, even
         // when the new language has a different label for the saved unit.
@@ -921,7 +978,7 @@ export function createItemDesk({
     }
     const tabs = event.target.closest('.item-tabs');
     if (!tabs) return;
-    const list = [...tabs.querySelectorAll('[role=tab]')];
+    const list = [...tabs.querySelectorAll('[role=tab]:not([hidden])')];
     const step = document.dir === 'rtl' ? -1 : 1;
     const index = list.indexOf(event.target);
     const target = { Home: 0, End: list.length - 1, ArrowLeft: index - step, ArrowRight: index + step }[
@@ -951,6 +1008,7 @@ export function createItemDesk({
   }
 
   function validate(form) {
+    syncFlockLink(form);
     syncUnits(form);
     const invalid = form.querySelector(':invalid');
     if (!invalid) return true;
@@ -992,11 +1050,15 @@ export function createItemDesk({
     }
     if (el.form?.dataset.kind !== 'item') return;
     const form = el.form;
+    if (el.name === 'flockProduct') form.flockProductChoice = el.value;
+    if (['linkedToFlock', 'flockProduct', 'unit'].includes(el.name)) syncFlockLink(form);
     if (
-      ['group', 'isStockItem', 'isFixedAsset', 'isPurchaseItem', 'variantOf', 'hasVariants'].includes(el.name)
+      ['group', 'isStockItem', 'isFixedAsset', 'isSalesItem', 'isPurchaseItem', 'variantOf', 'hasVariants'].includes(el.name)
     )
       syncFields(form);
     if (form === itemForm()) {
+      if (el.matches('[data-select-default], #item-default-columns input')) return;
+      if (el.name === 'isFixedAsset') syncAccountingTab(form);
       markDirty(form);
       if (['altUnit', 'factor', 'unit', 'group', ...unitDefaults].includes(el.name)) syncUnits(form, {}, el);
     }
@@ -1034,7 +1096,7 @@ export function createItemDesk({
         return;
       case 'item-full': {
         const quick = quickForm();
-        return navigate(editURL(), quick ? value(quick) : null, quick?.beforeFeedUnit);
+        return navigate(editURL(), quick ? value(quick) : null, quick);
       }
       case 'item-variant': {
         if (!(await canLeave())) return;

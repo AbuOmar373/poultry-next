@@ -1,5 +1,6 @@
 import { currencyPrecision, moneyScale } from '../../../public/base-currency.js';
 import { formulaText } from '../../../public/conversion-factors.js';
+import { invoiceItemCode } from '../../../public/sale-products.js';
 
 export function createSales(ui) {
   const { model } = ui;
@@ -11,9 +12,14 @@ export function createSales(ui) {
   const { F, E, N, M } = ui.format;
 
   function productName(e) {
-    if (e.item || e.eggItem) return itemName(e.item || e.eggItem);
+    const code = invoiceItemCode(e);
+    if (code) return itemName(code);
     if (e.type === 'dispose') return tr('استبعاد قطيع');
     return e.product === 'eggs' ? tr('بيض') : tr('سماد');
+  }
+
+  function saleSource(e) {
+    return [e.flock, e.location && locName(e.location)].filter(Boolean).join(' · ');
   }
 
   function sales() {
@@ -21,7 +27,7 @@ export function createSales(ui) {
     return (
       header(
         tr('المبيعات والعملاء'),
-        tr('اختر مصدر البيع من المخزون أو من إنتاج القطيع. سجّل القبض عند استلام المبلغ.'),
+        tr('اختر المنتج من قائمة الأصناف وسجّل القبض عند استلام المبلغ.'),
         eventBtn('sale', tr('فاتورة بيع'), 'primary') +
           eventBtn('receive', tr('قبض عميل')) +
           eventBtn('open_due', tr('ذمة افتتاحية')) +
@@ -59,13 +65,14 @@ export function createSales(ui) {
                 refText(e.date),
                 refText(e.ref),
                 E(e.party || '—'),
-                inv?.lines ? '—' : e.item ? E(locName(e.location)) : refText(e.flock),
+                inv?.lines ? '—' : E(saleSource(e)),
                 inv?.lines ? btn(tr('بنود الفاتورة') + ' · ' + F(inv.lines.length),'detail',e.ref,'small ghost') :
                   E(productName(e)),
                 e.item ? stockUnits.entered(e) + (e.uom ? `<br><small>${stockUnits.base(e)}</small>` : '')
                   : e.eggItem ? stockUnits.amount(e.qty, e.eggUom) +
                     `<br><small>${stockUnits.amount(e.stockQty, tr('بيضة'))}</small>`
                   : e.product === 'eggs' ? `${N(e.qty)} ${E(e.eggUom)} × ${N(e.pack)} ${tr('بيضة')}`
+                  : e.manureItem ? stockUnits.amount(e.qty, e.uom || stockUnits.stockLabel(e.manureItem))
                   : e.product === 'manure' ? N(e.qty) : '—',
                 e.price == null ? '—' : N(e.price, 4) + (inv?.foreign ? ' ' + E(inv.foreign.currency) : ''),
                 M(inv?.total ?? 0),
@@ -118,10 +125,10 @@ export function createSales(ui) {
         e.lines.map(line => ({...e,...line})) : [e]).map((e) => {
         const invoice = invoices.get(e.ref);
         const eggs = e.product === 'eggs';
-        const stock = e.item && stockUnits.stockLabel(e.item);
+        const stock = stockUnits.stockLabel(e.item || e.manureItem);
         return [
           e.date, e.ref, e.party, productName(e),
-          e.item ? locName(e.location) : e.flock, e.qty,
+          saleSource(e), e.qty,
           eggs ? e.eggUom || stockUnits.packName(e.pack) : e.uom || stock,
           eggs ? e.pack : e.formula ? formulaText(e.formula) : e.factor,
           eggs ? e.stockQty ?? e.qty * e.pack : e.stockQty, eggs ? tr('بيضة') : stock,

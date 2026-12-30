@@ -178,7 +178,7 @@ export function createActions(ui) {
         openDialog(a, v);
         return;
       }
-      if (a === 'sell-stock') return openDialog('event', 'sale', { product: 'item' });
+      if (a === 'sell-stock') return openDialog('event', 'sale');
       if (a === 'settle') {
         const i = model.state.invoices.find((x) => x.ref === v);
         if (i) {

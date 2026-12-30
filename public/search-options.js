@@ -59,8 +59,7 @@ function unitFor(data, select, option) {
 }
 
 const isUnit = ({ id, name }) => unitCodes.has(id) || unitNames.has(name) || name === 'eggUnit';
-const isItem = (control) => control.id === 'item-variantOf' || control.name === 'item' || control.name === 'eggItem' ||
-  (control.form?.id === 'acc-lines-sale' && /^eggItem_[1-9]\d*$/.test(control.name)) ||
+const isItem = (control) => control.id === 'item-variantOf' || control.name === 'item' ||
   control.name === 'variantOf' || linkedMasterKind(control) === 'item';
 const isGroup = ({ id, name }) => id === 'item-group' || id === 'group-parent' || name === 'group' || name === 'parent';
 

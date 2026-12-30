@@ -1,5 +1,65 @@
 import assert from 'node:assert/strict';
+import { addMonths } from '../lib/engine.mjs';
 import { itemBrowserTest } from './fixtures/item-browser.mjs';
+
+itemBrowserTest('منتج بند البيع يحدّد المستودع والقطيع عند التبديل والنسخ واستعادة المسودة',
+  'si-products-browser', async ({ page, origin, post }) => {
+    const state = async () => (await page.request.get(origin + '/api/state?mode=live')).json();
+    const { start: date, barns } = await state();
+    await post('event', { event: { type: 'open_flock', ref: 'FLOCK', code: 'F1', date, barn: barns[0].code,
+      count: '100', amount: '0', producing: 'yes', lastDay: addMonths(date, 1) } });
+    const manure = { code: 'MANURE', name: 'سماد عضوي', group: 'other', unit: 'كجم', linkedToFlock: true,
+      flockProduct: 'manure', standardRate: '0.5', salesUom: 'كيس', uoms: [{ unit: 'كيس', factor: '20' }] };
+    await post('master', { kind: 'item', value: manure });
+    await post('master', { kind: 'item', value: { code: 'FEED', name: 'علف القطيع', group: 'feed',
+      unit: 'كجم', linkedToFlock: true, flockProduct: 'item' } });
+
+    await page.goto(origin + '/accounts/sales-invoices?desk=professional', { waitUntil: 'domcontentloaded' });
+    await page.locator('.si-desk [data-action=acc-lines-sale]').first().click();
+    const form = page.locator('#acc-lines-sale');
+    const field = name => form.locator('[name=' + name + ']');
+    const reopen = page.locator('[data-sales-ref="MIXED"] [data-action=acc-lines-draft]').first();
+    assert.equal(await form.locator('[name=product_1], [name=eggItem_1], [name=pack_1]').count(), 0);
+    await field('ref').fill('MIXED');
+    await field('item_1').selectOption('FEED');
+    assert(await field('location_1').isVisible());
+    assert(await field('flock_1').evaluate(f => f.validity.valueMissing));
+    await field('flock_1').selectOption('F1');
+    await field('item_1').selectOption(manure.code);
+    assert(await field('flock_1').evaluate(f => f.validity.valueMissing));
+    assert(await field('location_1').isHidden());
+    assert.equal(await field('uom_1').inputValue(), 'كيس');
+    assert.equal(await field('price_1').inputValue(), '10');
+    await field('qty_1').fill('2');
+    assert.match(await form.locator('[data-stock]').innerText(), /40(?:\.0+)?\s*كجم/);
+    await field('flock_1').selectOption('F1');
+    await form.locator('[data-copy-line]').click();
+    assert.equal(await field('item_2').inputValue(), manure.code);
+    assert.equal(await field('flock_2').inputValue(), 'F1');
+    await field('item_2').selectOption('F01');
+    assert(await field('flock_2').isHidden());
+    assert.equal(await field('location_2').inputValue(), 'MAIN');
+    await field('item_2').selectOption('FEED');
+    assert.equal(await field('flock_2').inputValue(), '');
+    await field('flock_2').selectOption('F1');
+    await form.locator('[data-save-draft]').click();
+    await reopen.waitFor();
+    const [a, b] = (await state()).salesDrafts.find(row => row.ref === 'MIXED').lines;
+    assert.deepEqual([a.product, a.manureItem, a.flock, a.uom, a.expectedFactor, a.location, a.item],
+      ['manure', manure.code, 'F1', 'كيس', '20', undefined, undefined]);
+    assert.deepEqual([b.product, b.item, b.flock, b.location, b.manureItem], ['item', 'FEED', 'F1', 'MAIN', undefined]);
+    await reopen.click();
+    assert.equal(await field('item_1').inputValue(), manure.code);
+    assert.equal(await field('uom_1').inputValue(), 'كيس');
+    assert.equal(await field('flock_2').inputValue(), 'F1');
+
+    // A changed source cannot silently turn the saved flock product into a warehouse sale.
+    await post('master', { kind: 'item', originalCode: manure.code, value: { ...manure, flockProduct: 'item' } });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await reopen.click();
+    assert(await field('item_1').evaluate(f => f.validity.valueMissing));
+    assert.equal(await field('item_2').inputValue(), 'FEED');
+  });
 
 itemBrowserTest('مسودة بيع ناقصة ثم خصم واعتماد وتكرار وإلغاء وتعديل الفاتورة', 'si-draft-browser',
   async ({page,origin,post,submit})=>{

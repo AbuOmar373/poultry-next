@@ -53,6 +53,8 @@ import './accounting-clearance-summary-browser.mjs';
 import './monthly-report-browser.mjs';
 import './audit-document-edit-browser.mjs';
 import './default-item-unit-browser.mjs';
+import './item-accounting-browser.mjs';
+import './item-flock-browser.mjs';
 import './number-input-browser.mjs';
 import './button-progress-browser.mjs';
 import './user-menu-browser.mjs';
@@ -616,6 +618,8 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
       ['M01', 'مستلزم بيطري', 'أدوية', 'عبوة'],
       ['P01', 'أطباق بيض فارغة', 'تعبئة', 'طبق'],
       ['L01', 'فرشة', 'مواد أخرى', 'كجم'],
+      ['POULTRY-EGGS', 'بيض من إنتاج القطيع', 'مواد أخرى', 'حبة'],
+      ['POULTRY-MANURE', 'سماد', 'مواد أخرى', 'كجم'],
     ];
     await visibleRows.first().waitFor();
     assert.equal(await visibleRows.count(), starterItems.length);
@@ -623,7 +627,7 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
       const row = visibleRows.filter({ has: owner.locator('[data-action=item-edit][data-value="' + code + '"]') });
       assert.deepEqual(await row.locator('a').allTextContents(), [name, group, unit], code);
     }
-    t.diagnostic('ظهرت الأصناف الستة في المزرعة الجديدة بأسمائها ومجموعاتها ووحدات قياسها.');
+    t.diagnostic('ظهرت الأصناف الثمانية في المزرعة الجديدة بأسمائها ومجموعاتها ووحدات قياسها.');
     const choicePopup = owner.locator('#choice-popup');
     const choiceSearch = owner.locator('#choice-search');
     const choices = owner.locator('#choice-results [role=option]');
@@ -1333,8 +1337,8 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     await customerField.press('Alt+Enter');
     await advancedQuery.fill('العميل');
     await advancedResults.filter({ hasText: 'العميل' }).click();
-    for (const product of ['manure', 'eggs', 'item']) {
-      await stockForm.locator('[name=product]').selectOption(product);
+    for (const product of ['POULTRY-MANURE', 'POULTRY-EGGS', eggs]) {
+      await stockForm.locator('[name=item]').selectOption(product);
       assert.equal(await customerField.inputValue(), 'العميل');
     }
     const sale = await submit(owner, '#event-form', { ref: 'LINKED-SALE', item: eggs, qty: '1' }, 'event');

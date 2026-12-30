@@ -1,3 +1,5 @@
+import { itemAccountFields, itemCenterFields } from '../../../public/item-accounting.js';
+
 export const unitDefaults = ['purchaseUom', 'salesUom'];
 
 export function importItemRow(api, value) {
@@ -17,8 +19,19 @@ export function itemValue(form) {
   // Disabled controls are still part of the item, including immutable groups.
   data.group = form.elements.group.value;
   if (form.dataset.template === 'yes') data.hasVariants = true;
-  for (const checkbox of form.querySelectorAll('[type=checkbox]')) data[checkbox.name] = checkbox.checked;
+  for (const checkbox of form.querySelectorAll('[type=checkbox][name]')) data[checkbox.name] = checkbox.checked;
+  if (!data.linkedToFlock) delete data.flockProduct;
   if (form.id === 'item-form') {
+    const row = { company:data.itemDefaultCompany };
+    delete data.itemDefaultCompany;
+    for (const key of ['priceList', ...itemAccountFields, ...itemCenterFields]) {
+      if (data[key]) row[key] = data[key];
+      delete data[key];
+    }
+    if (data.isFixedAsset) {
+      for (const key of ['enableDeferredExpense', 'deferredExpenseMonths', 'enableDeferredRevenue', 'deferredRevenueMonths'])
+        delete data[key];
+    } else data.itemDefaults = row.company ? [row] : [];
     for (const name of unitDefaults) data[name] = form.elements[name].value;
     delete data.altUnit;
     delete data.factor;

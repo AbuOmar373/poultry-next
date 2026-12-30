@@ -1,5 +1,6 @@
 import { readTaxDocument, taxRequest } from '../../_api/tax.js';
 import { baseCurrency } from '../../../../public/base-currency.js';
+import { invoiceItemCode } from '../../../../public/sale-products.js';
 
 // The server derives quantities, totals, taxes, exchange rates and references
 // from the posted document. This screen collects only missing fiscal data.
@@ -109,7 +110,8 @@ function partyFields(ctx,prefix,data) {
 
 function supplyFields(ctx,line,index) {
   const {tr,E,state,sf,tf,field} = ctx;
-  const item = state.items.find(i=>i.code===(line.item || line.eggItem));
+  const code = invoiceItemCode(line);
+  const item = state.items.find(i=>i.code===code);
   const description = item?.name || (line.product==='eggs' ? tr('بيض') : tr('سماد'));
   const entered = line.uom || line.eggUom || item?.unit;
   const unit = state.units?.find(u=>(!line.uom && !line.eggUom && item?.unitCode && u.code===item.unitCode) ||

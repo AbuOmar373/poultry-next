@@ -24,7 +24,7 @@ export function createMasters(ui) {
   const itemDialogBusy = () => root.querySelector('dialog[open] :is(#item-import, #unit-import), #group-overlay[open], #group-parent-overlay[open], #unit-overlay[open], #category-overlay[open], #linked-master-overlay[open], .record-overlay[open]');
   // Defer background redraws until an in-progress search or add menu closes.
   // Advanced search is mounted on the body, outside the workspace and its forms.
-  const editingChoice = () => itemDialogBusy() || root.querySelector('#action-confirm, .item-add details[open]') ||
+  const editingChoice = () => itemDialogBusy() || root.querySelector('#action-confirm, #item-default-editor[open], .item-add details[open]') ||
     document.querySelector('#choice-advanced[open], #choice-popup');
   async function importItem() {
     const account = model.user, dataset = model.mode;

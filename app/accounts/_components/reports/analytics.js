@@ -41,7 +41,7 @@ function itemRegister({ state, tr, view }, from, invoices) {
   const groups = new Map();
   for (const { event, ref, returned, sale, net, tax, note, lineNo } of invoices) {
     if (sale !== sales) continue;
-    const item = items.get(event.item);
+    const item = items.get(event.item || event.manureItem);
     const eggs = event.product === 'eggs';
     const key = item ? 'item:' + item.code : event.product;
     if (!groups.has(key)) groups.set(key, {
@@ -54,7 +54,10 @@ function itemRegister({ state, tr, view }, from, invoices) {
     row.net += net;
     row.tax += tax;
     if (note) continue;
-    if (item) {
+    if (item && event.manureItem) {
+      // Flock manure has a frozen base quantity but no warehouse movement.
+      row.qty += Math.round(Number(event.stockQty ?? event.qty) * 1000);
+    } else if (item) {
       const move = moves.get(moveKey(ref,lineNo));
       row.qty += sales ? -move.qty : move.qty;
       if (sales) row.cost -= move.value;

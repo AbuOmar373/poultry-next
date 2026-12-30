@@ -104,7 +104,8 @@ export function createAudit(ui) {
         tr('النسبة الدقيقة')],
       model.state.records.map((x) => {
         const e = events.get(x.ref);
-        const stock = e?.item && stockUnits.stockLabel(e.item);
+        const code = e?.item || e?.manureItem;
+        const stock = code && stockUnits.stockLabel(code);
         const eggs = e?.product === 'eggs' || ['daily','egg_waste','open_egg'].includes(x.type);
         const qty = e?.qty ?? e?.collected;
         const factor = eggs ? e.pack ?? e.eggPack ?? '1' : e?.formula ? formulaText(e.formula) : e?.factor ?? (stock && '1');

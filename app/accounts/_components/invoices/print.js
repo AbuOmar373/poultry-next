@@ -3,10 +3,13 @@ import { invoiceCutoff, invoiceLabels, invoiceSide, invoiceStatus } from '../par
 import { installmentRows } from '../ledger/payment-terms.js';
 import { invoiceDetails } from './sales-editor.js';
 import { postedTemplates } from '../../../../public/item-tax.js';
+import { invoiceItemCode } from '../../../../public/sale-products.js';
 
 export function lineItem({ state, TYPE, tr }, event) {
-  const item = state.items.find((row) => row.code === (event.item || event.eggItem));
-  if (event.item && item) return [item.code + ' · ' + item.name, event.uom || item.unit];
+  const code = invoiceItemCode(event);
+  const item = state.items.find((row) => row.code === code);
+  if (item && (event.item || event.manureItem))
+    return [[item.code, item.name, event.flock].filter(Boolean).join(' · '), event.uom || item.unit];
   if (event.product === 'eggs') {
     const pack = event.pack + ' ' + tr('بيضة');
     const name = item ? item.code + ' · ' + item.name : tr('بيض');

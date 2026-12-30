@@ -297,7 +297,7 @@ export async function checkAccounting(owner, origin) {
   assert.equal(await field('settlementRateRef').inputValue(), 'FX-R');
   await submit({ ref: 'ACCT-FX-PAY', amount: '1.20', cashAccount: '111' });
   await jump('sales-invoices');
-  await enter('event', { ref: 'ACCT-FX-SALE', product: 'item', item: 'F01', location: 'MAIN', qty: '1',
+  await enter('event', { ref: 'ACCT-FX-SALE', item: 'F01', location: 'MAIN', qty: '1',
     invoiceRateRef: 'FX-R', price: '10', taxRate: '15', party: 'عميل العملات' }, 'sale');
   await jump('foreign-invoices');
   await action('settle', 'ACCT-FX-SALE').click();
@@ -307,7 +307,7 @@ export async function checkAccounting(owner, origin) {
   assert.match(await row('ACCT-FX-RECEIPT').innerText(), /4\.50/);
 
   await jump('sales-invoices');
-  await enter('event', { ref: 'ACCT-ZSALE', product: 'item', item: 'F01', location: 'MAIN', qty: '1',
+  await enter('event', { ref: 'ACCT-ZSALE', item: 'F01', location: 'MAIN', qty: '1',
     price: '20', taxRate: '15', party: 'عميل الفوترة' }, 'sale');
   await action('acc-invoice', 'ACCT-ZSALE').waitFor();
 

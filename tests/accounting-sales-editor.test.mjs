@@ -68,33 +68,53 @@ test('Restoring a sales line preserves its original rate, unit snapshot and row 
   assert.equal(row.values['row-3-dimension-P'],'North');
 });
 
-test('Copied flock sales preserve the chosen egg unit without becoming warehouse movements',()=>{
-  const data = {items:[{code:'E',unit:'Each',salesUom:'Carton'}]};
-  const posted = {product:'eggs',flock:'A',eggItem:'E',eggUom:'Tray',pack:'24',qty:'1.5',price:'10',taxRate:'0'};
-  const {values,unit} = editorLine(posted,1,data);
-  assert.equal(values.eggItem,'E');
-  assert.equal(unit.unit,'Tray');
-  assert.equal(unit.factor,'24');
-  const controls = ['product','flock','eggItem','item','location','pack','qty','price','taxRate']
-    .map(key=>({name:key+'_1',value:values[key],dataset:{}}));
-  controls.push({name:'uom_1',value:'Tray',selectedIndex:1,selectedOptions:[{conversion:{...unit,code:'tray'}}]});
-  const row = {dataset:{invoiceRow:'1'},querySelectorAll:()=>controls};
+function invoiceRow({values,unit,product},code,linked,draft=false) {
+  const controls = ['flock','item','location','qty','price','taxRate']
+    .map(key=>({name:key+'_1',value:values[key],disabled:key==='flock' && !linked,dataset:{}}));
+  controls.push({name:'uom_1',value:unit.unit,selectedIndex:1,selectedOptions:[{conversion:{...unit,code}}]});
+  const row = {dataset:{invoiceRow:'1',product},querySelectorAll:()=>controls};
   const form = {id:'acc-lines-sale',dataset:{type:'sale'},elements:{dueDate:{dataset:{}}},querySelectorAll:()=>[row]};
-  const saved = () => payload(form,sale)[1].event.lines[0];
+  if (draft) form.dataset.savingDraft='yes';
+  return payload(form,sale)[1].event.lines[0];
+}
+
+test('Copied flock sales preserve the chosen egg unit without becoming warehouse movements',()=>{
+  const data = {items:[{code:'E',unit:'Each',salesUom:'Carton',linkedToFlock:true,flockProduct:'eggs'}]};
+  const posted = {product:'eggs',flock:'A',eggItem:'E',eggUom:'Tray',pack:'24',qty:'1.5',price:'10',taxRate:'0'};
+  const row = editorLine(posted,1,data);
+  assert.equal(row.values.item,'E');
+  assert.equal(row.unit.unit,'Tray');
+  assert.equal(row.unit.factor,'24');
   const expected = {product:'eggs',flock:'A',eggItem:'E',eggUom:'Tray',expectedFactor:'24',qty:'1.5',price:'10',taxRate:'0'};
-  assert.deepEqual(saved(),expected);
-  form.dataset.savingDraft='yes';
-  const draft = saved();
+  assert.deepEqual(invoiceRow(row,'tray',true),expected);
+  const draft = invoiceRow(row,'tray',true,true);
   assert.deepEqual(draft,{...expected,unitCode:'tray'});
   const reopened = editorLine(draft,1,data);
-  assert.equal(reopened.values.eggItem,'E');
-  assert.deepEqual(reopened.unit,{...unit,code:'tray'});
-  const manual = editorLine({product:'eggs',flock:'A',pack:'12'},1,data);
-  assert.equal(manual.values.eggItem,'!manual');
-  assert.equal(manual.values.pack,'12');
-  assert.equal(manual.unit,undefined);
-  const incomplete = editorLine({product:'eggs',flock:'A'},1,data);
-  assert.equal(incomplete.values.eggItem,'');
+  assert.equal(reopened.values.item,'E');
+  assert.deepEqual(reopened.unit,{...row.unit,code:'tray'});
+});
+
+test('Manure uses the chosen conversion and only linked warehouse products carry a flock',()=>{
+  const data = {items:[{code:'M',unit:'kg',linkedToFlock:true,flockProduct:'manure'},{code:'F',unit:'kg'}]};
+  const base = {flock:'A',qty:'2',price:'18',taxRate:'0',uom:'Bag'};
+  const manure = {...base,product:'manure',manureItem:'M'};
+  const row = editorLine({...manure,factor:'25'},1,data);
+  assert.equal(row.values.item,'M');
+  const draft = invoiceRow(row,'bag',true,true);
+  assert.deepEqual(draft,{...manure,expectedFactor:'25',unitCode:'bag'});
+  assert.deepEqual(invoiceRow(editorLine(draft,1,data),'bag',true),{...manure,expectedFactor:'25'});
+  const warehouse = {...base,item:'F',product:'item',location:'MAIN',expectedFactor:'20'};
+  const stockRow = editorLine(warehouse,1,data);
+  assert.deepEqual(invoiceRow(stockRow,'bag',true),warehouse);
+  assert.equal(invoiceRow(stockRow,'bag',false).flock,undefined);
+});
+
+test('Copying a legacy flock line without an item requires a fresh product choice',()=>{
+  for (const product of ['eggs','manure']) {
+    const row = editorLine({product,flock:'A',pack:'12'},1,{items:[{code:'F',unit:'kg'}]});
+    assert.equal(row.values.item,'');
+    assert.equal(row.unit,undefined);
+  }
 });
 
 test('Payment preview checks precision, caps collection and preserves the ledger allocation for FX',()=>{

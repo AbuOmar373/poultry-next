@@ -214,7 +214,7 @@ test('Stock submits the current formula and never falls back to a stale fixed mu
   assert.deepEqual(stockConversions(data, item)[1], { unit: 'celsius', code: 'celsius', formula });
   const raw = { qty: '20' };
   stock.prepare(form, raw);
-  assert.deepEqual(raw, { qty: '20', uom: 'celsius', expectedFormula: formula });
+  assert.deepEqual(raw, { product: 'item', qty: '20', uom: 'celsius', expectedFormula: formula });
   assert.match(stock.equivalents({ code: 'A', qty: 68000 }), /20.*celsius/);
   assert.equal(stock.equivalents({ code: 'A', qty: 0 }), '—');
   alt.dataset.formula = 'kelvin:fahrenheit';

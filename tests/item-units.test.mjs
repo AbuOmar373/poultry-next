@@ -261,6 +261,8 @@ test('تحويل وحدات الأصناف ومطابقة القيود مع ال
     assert.equal(sold.report.eggQty, 88);
     assert.equal(sold.report.itemSales, 0);
     assert.equal(sold.materialMoves.length, 0);
+    assert.equal(byCode(sold.items, item.code).used, true);
+    await api('master', { kind: 'item', originalCode: item.code, value: { ...item, unit: 'كجم' } }, 400);
 
     await edit({ ...item, uoms: [{ unit: 'طبق', factor: '30' }] });
     assert.equal((await save(sale)).alreadySaved, true);
@@ -277,6 +279,132 @@ test('تحويل وحدات الأصناف ومطابقة القيود مع ال
     assert.equal(byRef(revised.invoices, sale.ref).total, 2400);
     await edit({ ...item, isSalesItem: false });
     await save({ ...sale, ref: 'DISABLED' }, 400);
+  });
+
+  await t.test('ربط الصنف بالقطيع يفرض مصدر البيع، وتبقى المبيعات السابقة عند تغيير الربط', async () => {
+    const { api, produceEggs, create, edit, save, state } = await farm('sale-by-flock');
+    const { saleProduct } = await import('../public/sale-products.js');
+    for (const bad of [
+      { linkedToFlock: 'yes' }, { flockProduct: 'other' }, { isStockItem: false },
+      { isSalesItem: false }, { hasVariants: true }, { unit: 'كجم', flockProduct: 'eggs' },
+    ]) await api('master', { kind: 'item', value: { ...eggs, linkedToFlock: true, ...bad } }, 400);
+    await create({ ...eggs, linkedToFlock: true });
+    await create(feed);
+    await produceEggs();
+    const warehouse = { location: 'MAIN', item: feed.code };
+    await save({ type: 'open_stock', ref: 'Q', ...warehouse, qty: '50', amount: '10' });
+    await save({ type: 'open_stock', ref: 'E', ...warehouse, item: eggs.code, qty: '5', amount: '1' });
+    const header = { type: 'sale', party: 'عميل', ref: 'FIRST' };
+    const stock = { product: 'item', ...warehouse, qty: '1', price: '10' };
+    await save({ ...header, ...stock });
+    await edit({ ...feed, linkedToFlock: true });
+    await edit({ ...feed, name: 'علف مخصص' });
+    const linked = await state();
+    assert.equal(saleProduct(byCode(linked.items, eggs.code)), 'eggs');
+    assert.equal(byCode(linked.items, feed.code).linkedToFlock, true);
+    assert.equal(byCode(linked.items, feed.code).flockProduct, 'item');
+    assert.equal((await save({ ...header, ...stock })).alreadySaved, true);
+    const tray = { product: 'eggs', eggItem: eggs.code, eggUom: 'طبق', qty: '1', price: '12', flock: 'A' };
+    for (const line of [
+      stock, { ...stock, flock: 'UNKNOWN' }, { ...stock, item: eggs.code, flock: 'A' },
+      { ...tray, eggItem: feed.code }, { ...tray, flock: undefined }, { ...tray, flock: 'UNKNOWN' },
+      { ...tray, item: feed.code }, { ...tray, manureItem: feed.code }, { ...tray, location: 'MAIN' },
+    ]) await save({ ...header, ref: 'INVALID', ...line }, 400);
+    await save({ ...header, ref: 'INVALID', lines: [tray, stock] }, 400);
+    const sale = { ...header, ref: 'LINKED', ...stock, flock: 'A' };
+    await save(sale);
+    const lines = [tray, { ...stock, flock: 'A' }];
+    await save({ ...header, ref: 'MIXED', lines });
+    const sold = await state();
+    assert.equal(byRef(sold.events, sale.ref).flock, 'A');
+    assert.equal(byRef(sold.materialMoves, sale.ref).flock, 'A');
+    assert.deepEqual(byRef(sold.invoices, 'MIXED').lines.map(l => l.flock), ['A', 'A']);
+    assert.equal(sold.report.eggQty, 20);
+    assert.equal(byCode(sold.inventory, feed.code).qty, 47000);
+    assert.equal(byCode(sold.inventory, eggs.code).qty, 5000);
+    await edit({ ...eggs, linkedToFlock: false });
+    await edit({ ...feed, linkedToFlock: false });
+    const unlinked = await state();
+    assert.equal(byCode(unlinked.items, eggs.code).linkedToFlock, false);
+    assert.equal(byCode(unlinked.items, eggs.code).flockProduct, undefined);
+    assert.deepEqual(unlinked.journal, sold.journal);
+    await save({ ...sale, ref: 'UNLINKED' }, 400);
+    await save({ ...header, ...tray, ref: 'UNLINKED' }, 400);
+    await save({ ...header, ...stock, ref: 'UNLINKED', item: eggs.code });
+    assert.equal((await state()).report.eggQty, 20);
+  });
+
+  await t.test('تُباع مخلفات القطيع بوحدة الصنف دون خصم مستودع مع تثبيت معامل التحويل في التعديل', async () => {
+    const { api, openFlock, create, edit, save, state } = await farm('sale-manure');
+    const manure = { code: 'M', name: 'سماد', group: 'other', unit: 'كجم',
+      linkedToFlock: true, flockProduct: 'manure', uoms: [{ unit: 'كيس', factor: '25' }] };
+    await create(manure);
+    await openFlock();
+    const header = { type: 'sale', party: 'عميل', ref: 'MANURE' };
+    const line = { product: 'manure', manureItem: manure.code, flock: 'A', qty: '1.5', price: '8',
+      uom: 'كيس', expectedFactor: '25' };
+    for (const bad of [
+      { item: manure.code }, { location: 'MAIN' }, { eggItem: manure.code }, { pack: '1' },
+      { manureItem: 'F01' }, { uom: 'طبق' }, { expectedFactor: '30' }, { flock: '' }, { flock: 'X' },
+    ]) await save({ ...header, ...line, ...bad }, 400);
+    await save({ ...header, product: 'item', item: manure.code, location: 'MAIN', flock: 'A', qty: '1', price: '8' }, 400);
+    await save({ ...header, ...line, stockQty: '1', factor: '1' });
+    const draft = (ref, values) => api('accounting/sales-draft', { action: 'save', version: 0,
+      event: { ...header, ref, date, lines: [values] } }, 201);
+    const submit = ({ ref, version }, status = 200) => api('accounting/sales-draft',
+      { action: 'submit', drafts: [{ originalRef: ref, version }] }, status);
+    await submit(await draft('NO-FLOCK', { ...line, flock: undefined }), 400);
+    await submit(await draft('BAGS', line));
+    await submit(await draft('BASE', { ...line, uom: undefined, expectedFactor: '1' }));
+    await submit(await draft('OLD', { product: 'manure', flock: 'A', qty: '1', price: '2' }));
+    const sold = await state();
+    const posted = byRef(sold.events, header.ref);
+    assert.deepEqual([posted.manureItem, posted.qty, posted.factor, posted.stockQty], ['M', '1.5', '25', '37.5']);
+    assert.equal(posted.item, undefined);
+    assert.equal(byRef(sold.invoices, 'BAGS').lines[0].stockQty, '37.5');
+    assert.equal(byRef(sold.invoices, 'BASE').lines[0].stockQty, '1.5');
+    assert.equal(sold.materialMoves.length, 0);
+    assert.equal(sold.report.flocks[0].manure, 3800);
+    assert.equal(sold.balances['402'], -3800);
+    assert.equal(byCode(sold.items, manure.code).used, true);
+    for (const fields of [{ unit: 'جرام' }, { linkedToFlock: false, isStockItem: false }])
+      await api('master', { kind: 'item', originalCode: manure.code, value: { ...manure, ...fields } }, 400);
+    await edit({ ...manure, uoms: [{ unit: 'كيس', factor: '50' }] });
+    assert.equal((await save({ ...header, ...line })).alreadySaved, true);
+    await save({ ...header, ...line, ref: 'STALE' }, 400);
+    await api('audit/edit', { ref: header.ref, version: sold.documentEdits[header.ref].version,
+      reason: 'تعديل عدد الأكياس', changes: { qty: '2' } });
+    const revised = await state();
+    assert.equal(byRef(revised.events, header.ref).stockQty, '50');
+    assert.equal(revised.report.flocks[0].manure, 4200);
+    await edit({ ...manure, disabled: true });
+    await save({ ...header, ...line, ref: 'DISABLED' }, 400);
+    assert.deepEqual((await state()).journal, revised.journal);
+  });
+
+  await t.test('تُحفظ أصناف القطيع وضريبة كل بند في مسودة مختلطة وعند اعتمادها', async () => {
+    const { api, produceEggs, state } = await farm('sale-flock-tax');
+    await produceEggs();
+    const eggItem = 'POULTRY-EGGS', manureItem = 'POULTRY-MANURE';
+    const code = 'FLOCK-VAT';
+    await api('accounting/professional', { kind: 'item-tax-template', code, version: 0, values: {
+      name: 'ضريبة منتجات القطيع', rows: [{ account: '213', rate: '5' }], assignments: [{ item: eggItem }],
+    } });
+    const event = { type: 'sale', date, ref: 'MIX', party: 'عميل', lines: [
+      { product: 'eggs', eggItem, flock: 'A', eggUom: 'طبق', qty: '1', price: '12' },
+      { product: 'manure', manureItem, flock: 'A', qty: '1.5', price: '8', itemTaxTemplate: code },
+    ] };
+    const path = 'accounting/sales-draft';
+    const draft = await api(path, { action: 'save', version: 0, event }, 201);
+    assert.equal(draft.lines[1].manureItem, manureItem);
+    await api(path, { action: 'submit', originalRef: draft.ref, version: draft.version }, 201);
+    const posted = await state();
+    const lines = byRef(posted.invoices, event.ref).lines;
+    assert.deepEqual(lines.map(l => l.itemTaxTemplate), [code, code]);
+    assert.deepEqual(lines.map(l => l.stockQty), ['30', '1.5']);
+    assert.equal(posted.report.eggQty, 20);
+    for (const id of [eggItem, manureItem]) assert.equal(byCode(posted.items, id).used, true);
+    assert.equal(posted.materialMoves.length, 0);
   });
 
   await t.test('لا تُعتمد مسودة البيض دون اختيار صنف أو حجم عبوة يدوي', async () => {
@@ -315,10 +443,10 @@ test('تحويل وحدات الأصناف ومطابقة القيود مع ال
     await save({ type: 'sale', ref: 'FLOCK', product: 'eggs', flock: 'A', eggItem: variant.code,
       eggUom: 'طبق', qty: '1', price: '12', party: sale.party });
     const after = await state();
-    const { eggItemField, stockConversions } = await import('../public/stock-units.js');
-    const select = code => eggItemField(after, [[code, code]], text => text);
-    assert.equal(select(variant.code).value, '');
-    assert.equal(select('BY-BOX').value, '!manual');
+    const { stockConversions } = await import('../public/stock-units.js');
+    const { saleProduct } = await import('../public/sale-products.js');
+    assert.equal(saleProduct(byCode(after.items, variant.code)), 'item');
+    assert.equal(saleProduct(byCode(after.items, 'BY-BOX')), 'item');
     const factors = code => stockConversions(after, byCode(after.items, code), 'sale').map(r => r.factor);
     assert.deepEqual(factors(variant.code), ['1', '180', '30']);
     assert.deepEqual(factors('BY-BOX'), ['1']);

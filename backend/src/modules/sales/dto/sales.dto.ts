@@ -16,10 +16,10 @@ type SaleLine = {
   listRate?: string;
   discountRate?: string;
 } & (
-  | ({ product?: 'item'; item: string; location: string } & StockUnitFields)
+  | ({ product?: 'item'; item: string; location: string; flock?: string } & StockUnitFields)
   | { product: 'eggs'; flock: string; eggItem?: string; pack?: string | number; eggUom?: string;
       expectedFactor?: string | number; expectedRatio?: string }
-  | { product: 'manure'; flock: string; pack?: string | number }
+  | ({ product: 'manure'; flock: string; manureItem?: string; pack?: string | number } & StockUnitFields)
 );
 
 export class SaleDto extends InvoiceEventDto {
@@ -47,6 +47,7 @@ export class SaleDto extends InvoiceEventDto {
   taxRevision?: string;
   pack?: string | number;
   eggItem?: string;
+  manureItem?: string;
   eggUom?: string;
   lines?: SaleLine[];
 }

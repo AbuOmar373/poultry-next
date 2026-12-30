@@ -16,7 +16,8 @@ import { itemTaxSources, combineItemTaxes, syncItemTax, collectItemTax, postedTe
 import { purchaseAdjustment } from '../../../../public/purchase-adjustment.js';
 import { invoiceTemplates,templateLabel } from '../../../../public/sales-tax-templates.js';
 import { priceForeignInvoice } from '../../../../public/invoice-currency.js';
-import { eggItemField, stockConversions, stockThousandths, suggestedRate } from '../../../../public/stock-units.js';
+import { stockConversions, stockThousandths, suggestedRate } from '../../../../public/stock-units.js';
+import { saleProduct } from '../../../../public/sale-products.js';
 import { eggPackSize } from '../../../../public/egg-units.js';
 import { stockFormulaQuantity, formulaNeedsRounding } from '../../../../public/conversion-formulas.js';
 import { stockByRatio } from '../../../../public/conversion-ratios.js';
@@ -56,13 +57,9 @@ function newLine(ctx, type, id, previousTemplate, previousItemTax) {
     overrides.push([previousItemTax,previousItemTax+' · '+tr('غير متاح')]);
   const flocks = state.flocks.map(f => [f.code, f.code + ' · ' + (state.barns.find(b => b.code === f.barn)?.name || f.barn)]);
   const fields = [
-    ...(sale ? [sf('product', tr('نوع البيع'), [['item',tr('صنف مخزني')],['eggs',tr('بيض')],['manure',tr('سماد')]],
-      items.length ? 'item' : 'eggs')] : []),
-    sf('item', tr('الصنف'), items, first(items)),
+    sf('item', sale ? tr('المنتج') : tr('الصنف'), items, first(items)),
     sf('location', tr('المستودع / الصومعة'), locations, locations.some(([code]) => code === 'MAIN') ? 'MAIN' : first(locations)),
-    ...(sale ? [sf('flock', tr('القطيع'), flocks, first(flocks)),
-      eggItemField(state,items,tr),
-      nf('pack', tr('عدد البيض في الوحدة'), '30', '1', 1)] : []),
+    ...(sale ? [sf('flock', tr('القطيع'), flocks)] : []),
     sf('uom', tr('وحدة القياس'), []),
     nf('qty', tr('الكمية'), '', '0.001', 0.001),
     nf('price', tr('سعر الوحدة'), '', '0.0001'),
@@ -96,43 +93,56 @@ function controls(row) {
 
 function configureLine({ state, tr }, row, changed, previous) {
   const c = controls(row);
-  const stock = !c.product || c.product.value === 'item';
-  const eggs = c.product?.value === 'eggs';
-  const linked = eggs && c.eggItem.value !== '!manual';
-  for (const [field,visible] of [[c.item,stock], [c.location,stock], [c.uom,stock || linked], [c.flock,!stock],
-    [c.eggItem,eggs], [c.pack,eggs && !linked]]) {
-    if (!field) continue;
-    field.disabled = field.closest('.field').hidden = !visible;
+  const type = row.form.dataset.type;
+  const sale = type === 'sale';
+  let item = state.items.find(i => i.code === c.item.value);
+  // A copied or restored invoice must never switch between warehouse and
+  // flock stock because the item definition changed while it was closed.
+  if (sale && previous && item && (previous.product !== saleProduct(item) ||
+      (previous.values.flock && !item.linkedToFlock))) {
+    c.item.value = '';
+    item = undefined;
   }
-  const item = !c.uom.disabled && state.items.find(i => i.code === (linked ? c.eggItem.value : c.item.value));
-  if (['item','eggItem','product','init'].includes(changed)) {
-    const conversions = stockConversions(state, item, c.product ? 'sale' : 'purchase');
-    const rules = linked ? conversions.filter(eggPackSize) : conversions;
-    if (stock && item?.defaultLocation && !previous) c.location.value = item.defaultLocation;
+  const product = sale && item ? saleProduct(item) : 'item';
+  const eggs = product === 'eggs';
+  row.dataset.product = product;
+  if (sale) {
+    c.flock.disabled = c.flock.closest('.field').hidden = !item?.linkedToFlock;
+    if (c.flock.disabled || changed === 'item') c.flock.value = '';
+    c.location.disabled = c.location.closest('.field').hidden = product !== 'item';
+    if (c.location.disabled) c.location.value = '';
+    else if (changed === 'item') c.location.value = [...c.location.options].find(o => o.defaultSelected)?.value ?? '';
+  }
+  if (changed === 'item' || changed === 'init') {
+    const conversions = stockConversions(state, item, type);
+    const rules = eggs ? conversions.filter(eggPackSize) : conversions;
+    if (!c.location.disabled && item?.defaultLocation && !previous) c.location.value = item.defaultLocation;
     c.uom.replaceChildren(...rules.map(rule => {
-      const option = new Option(rule.unit, linked ? findUnit(state,rule.unit,rule.code).name : rule.unit);
+      const option = new Option(rule.unit, eggs ? findUnit(state,rule.unit,rule.code)?.name ?? rule.unit : rule.unit);
       option.conversion = rule;
       return option;
     }));
     if (!rules.length) c.uom.add(new Option(tr('اختر الصنف أولًا'), ''));
-    const preferred = c.product ? item?.salesUom : item?.purchaseUom;
-    if (previous) {
-      const {unit,factor,formula,ratio} = previous;
-      const code = previous.code ?? findUnit(state,unit)?.code;
+    const preferred = sale ? item?.salesUom : item?.purchaseUom;
+    if (previous && item) {
+      const {unit,factor,formula,ratio} = previous.unit ?? {};
+      const code = previous.unit?.code ?? findUnit(state,unit)?.code;
       c.uom.selectedIndex = rules.findIndex(r => (code ? r.code === code : r.unit === unit) &&
         r.factor === factor && r.formula === formula && r.ratio === ratio);
+      if (previous.unit && !c.uom.value)
+        c.uom.setCustomValidity(tr('تغيّرت وحدات الصنف. اختر الوحدة من جديد.'));
     } else if (preferred) {
       const code = findUnit(state,preferred)?.code;
       const index = rules.findIndex(r => code ? r.code === code : r.unit === preferred);
-      if (index >= 0 || c.product) c.uom.selectedIndex = index;
+      if (index >= 0 || sale) c.uom.selectedIndex = index;
     }
   }
   const rule = c.uom.selectedOptions[0]?.conversion;
-  const whole = c.uom.disabled || (c.uom.selectedIndex === 0 && (linked || item?.wholeUnit)) ||
+  const whole = (c.uom.selectedIndex === 0 && (eggs || item?.wholeUnit)) ||
     (rule && findUnit(state, rule.unit, rule.code)?.wholeUnit);
   c.qty.min = c.qty.step = whole ? '1' : '0.001';
-  if (['init','item','eggItem','product','uom','pack','currency'].includes(changed) && !previous) {
-    const rate = c.product && !row.form.elements.invoiceRateRef?.value && item?.standardRate;
+  if (!previous) {
+    const rate = sale && !row.form.elements.invoiceRateRef?.value && item?.standardRate;
     c.price.value = rate && rule?.factor ? suggestedRate(rate,rule.factor) : '';
   }
 }
@@ -142,13 +152,8 @@ function showStock({ state, tr, F }, row, c) {
   stock.textContent = '';
   c.qty.setCustomValidity('');
   if (!c.qty.value || !c.qty.validity.valid) return;
-  if (c.uom.disabled) {
-    if (c.product.value === 'eggs' && c.pack.value)
-      stock.textContent = tr('عدد البيض') + ' ' + F(c.qty.value * c.pack.value,0);
-    return;
-  }
-  const eggs = c.product?.value === 'eggs';
-  const item = state.items.find(i => i.code === (eggs ? c.eggItem.value : c.item.value));
+  const eggs = row.dataset.product === 'eggs';
+  const item = state.items.find(i => i.code === c.item.value);
   const rule = c.uom.selectedOptions[0]?.conversion;
   if (!item || !rule) return;
   const qty = c.qty.value;
@@ -165,6 +170,8 @@ function showStock({ state, tr, F }, row, c) {
   else if (eggs)
     stock.textContent = tr('عدد البيض') + ' ' + F(converted / 1000) + ' ' + tr('بيضة') +
       ' · ' + c.uom.value + ' × ' + F(rule.factor);
+  else if (row.dataset.product === 'manure')
+    stock.textContent = tr('الكمية') + ' ' + (rounded ? '≈ ' : '') + F(converted / 1000,3) + ' ' + item.unit;
   else {
     const balance = state.inventory.find(i => i.code === item.code)?.locations[c.location.value];
     const units = value => F(value / 1000,3) + ' ' + item.unit;
@@ -263,14 +270,17 @@ function priceForm(ctx,form) {
 // dialog and translate unit labels while retaining the same conversion codes.
 const editors = new WeakMap();
 
+function captureLine(row, id = Number(row.dataset.invoiceRow)) {
+  const c = controls(row);
+  const old = rowPrefix(row.dataset.invoiceRow);
+  return { id, product:row.dataset.product, unit:c.uom.selectedOptions[0]?.conversion, manualTax:c.taxRate.dataset.manualTax,
+    values:Object.fromEntries(Object.entries(c).map(([key, el]) =>
+      [key.replace(old,rowPrefix(id)),(key==='taxTemplate' && c.taxRate.dataset.salesTemplate) ||
+        (key==='itemTaxTemplate' && el.dataset.suggested) ? '' : el.value])) };
+}
+
 export function capture(form) {
-  const previous = rowsOf(form).map(row => {
-    const c = controls(row);
-    return { id:Number(row.dataset.invoiceRow), unit:c.uom.selectedOptions[0]?.conversion, manualTax:c.taxRate.dataset.manualTax,
-      values:Object.fromEntries(Object.entries(c).map(([key, el]) =>
-        [key,(key==='taxTemplate' && c.taxRate.dataset.salesTemplate) ||
-          (key==='itemTaxTemplate' && el.dataset.suggested) ? '' : el.value])) };
-  });
+  const previous = rowsOf(form).map(row => captureLine(row));
   const dueEdited = form.elements.dueDate?.dataset.edited;
   return () => {
     const next = document.getElementById(form.id);
@@ -361,18 +371,14 @@ function editInvoice(ctx,type,source,action) {
     if (previous) {
       if (previous.manualTax) c.taxRate.dataset.manualTax = previous.manualTax;
       for (const [k,v] of Object.entries(previous.values)) if (k !== 'uom' && c[k]) c[k].value = v;
-      configureLine(ctx,row,'restore');
-      if (!c.uom.disabled) {
-        configureLine(ctx,row,'init',previous.unit ?? {});
-        if (previous.unit && !c.uom.value) c.uom.setCustomValidity(tr('تغيّرت وحدات الصنف. اختر الوحدة من جديد.'));
-      }
+      configureLine(ctx,row,'init',previous);
     } else {
       configureLine(ctx,row,'init');
       if (f[allTaxes]?.value && c.taxTemplate) c.taxTemplate.value=f[allTaxes].value;
     }
     suggestTax(form, state, c);
     updateRowDimensions(form,ctx);
-    return c.product ?? c.item;
+    return c.item;
   }
   function restore(previous,dueEdited) {
     if (dueEdited) f.dueDate.dataset.edited = 'yes';
@@ -397,13 +403,7 @@ function editInvoice(ctx,type,source,action) {
     } else if (event.target.closest('[data-down-line]') && row.nextElementSibling) {
       container.insertBefore(row.nextElementSibling,row);
     } else if (event.target.closest('[data-copy-line]') && container.childElementCount<50) {
-      const c = controls(row);
-      const id = ++counter;
-      const old = rowPrefix(row.dataset.invoiceRow);
-      const values = Object.fromEntries(Object.entries(c).map(([k,el])=>[k.replace(old,rowPrefix(id)),el.value]));
-      if (c.taxRate.dataset.salesTemplate) values.taxTemplate='';
-      if (c.itemTaxTemplate?.dataset.suggested) values.itemTaxTemplate='';
-      const focus = append({id,values,unit:c.uom.selectedOptions[0]?.conversion,manualTax:c.taxRate.dataset.manualTax});
+      const focus = append(captureLine(row,++counter));
       row.after(focus.closest('[data-invoice-row]'));
       focus.focus();
     } else if (remove && container.childElementCount > 1) {
@@ -425,11 +425,11 @@ function editInvoice(ctx,type,source,action) {
       }
       if ((key==='taxTemplate' || key==='taxRate') && f[allTaxes]) f[allTaxes].value='';
       if (key==='taxRate' && c.taxTemplate) c.taxTemplate.value = '';
-      if (['item','product','taxRate','taxTemplate'].includes(key)) suggestTax(form, state, c, key);
-      if (['item','eggItem','uom','product','pack'].includes(key)) {
+      if (key === 'item' || key === 'uom') {
         c.uom.setCustomValidity('');
         configureLine(ctx,row,key);
       }
+      if (['item','taxRate','taxTemplate'].includes(key)) suggestTax(form, state, c, key);
     } else if (target.name===allTaxes) {
       for (const item of rowsOf(form)) {
         const c=controls(item);
@@ -474,7 +474,7 @@ function editInvoice(ctx,type,source,action) {
       const first = controls(container.firstElementChild);
       const matches = state.items.filter(i=>code && (i.code===code || i.barcode===code) &&
         [...first.item.options].some(o=>o.value===i.code));
-      const empty = (!sale || first.product.value==='item') && !first.qty.value &&
+      const empty = !first.qty.value &&
         (!first.item.value || first.item.value===matches[0]?.code);
       if (matches.length!==1 || (!empty && container.childElementCount>=50)) {
         scanner.setCustomValidity(matches.length===1 ? tr('الحد الأقصى 50 بندًا للفاتورة.') :
@@ -484,7 +484,6 @@ function editInvoice(ctx,type,source,action) {
       }
       if (!empty) append();
       const c = empty ? first : controls(container.lastElementChild);
-      if (sale) c.product.value = 'item';
       c.item.value = matches[0].code;
       c.qty.value = '1';
       c.item.dispatchEvent(new Event('input',{bubbles:true}));
@@ -512,7 +511,7 @@ function editInvoice(ctx,type,source,action) {
 
 function readLine(row,savingDraft) {
   const c = controls(row);
-  const line = { product:c.product?.value ?? 'item', qty:normalized(c.qty.value),
+  const line = { product:row.dataset.product, qty:normalized(c.qty.value),
     ...salePrice(c.price.value,c.discountRate?.value),
     taxRate:normalized(c.taxRate.value || (c.taxRate.dataset.manualTax ? '0' : '')) };
   if (savingDraft && c.taxRate.dataset.manualTax) line.manualTax = 'yes';
@@ -520,17 +519,14 @@ function readLine(row,savingDraft) {
   if (c.taxRate.dataset.taxRevision) line.taxRevision = c.taxRate.dataset.taxRevision;
   collectItemTax(c.itemTaxTemplate,line);
   if (c.freight) line.freight = normalized(c.freight.value || '0');
-  if (line.product === 'item') {
+  if (c.flock && !c.flock.disabled) line.flock = c.flock.value;
+  if (line.product === 'eggs') line.eggItem = c.item.value;
+  else if (line.product === 'manure') line.manureItem = c.item.value;
+  else {
     line.item = c.item.value;
     line.location = c.location.value;
-  } else {
-    line.flock = c.flock.value;
-    if (line.product === 'eggs') {
-      if (c.eggItem.value === '!manual') line.pack = c.pack.value;
-      else line.eggItem = c.eggItem.value;
-    }
   }
-  if (line.item || line.eggItem) {
+  if (c.item.value) {
     const rule = c.uom.selectedOptions[0]?.conversion;
     if (savingDraft && !rule) return line;
     if (savingDraft && rule.code) line.unitCode = rule.code;

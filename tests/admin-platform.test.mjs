@@ -166,7 +166,7 @@ test('إدارة المزارع والاشتراكات من حساب مدير ا
     const labels = ({ code, name, group, unit }) => [code, name, group, unit];
     const selfRegistered = await request('state', otherOwner);
     const registered = selfRegistered.items.map(labels);
-    assert.deepEqual(registered.map(([code]) => code), ['F01', 'F02', 'F03', 'L01', 'M01', 'P01']);
+    assert.deepEqual(registered.map(([code]) => code), ['F01', 'F02', 'F03', 'L01', 'M01', 'P01', 'POULTRY-EGGS', 'POULTRY-MANURE']);
     for (const initial of [state, await request('state?mode=demo', owner.cookie)]) {
       assert.deepEqual(initial.items.map(labels), registered);
       assert.deepEqual(initial.inventory.map(labels), registered);

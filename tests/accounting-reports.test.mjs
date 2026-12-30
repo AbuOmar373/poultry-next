@@ -163,6 +163,17 @@ test('Flock profitability and item analysis use the actual egg count and allocat
     [[-0.25, 'فرق']]);
 });
 
+test('يعرض تقرير مبيعات الأصناف السماد بوحدة الصنف بعد التحويل دون حركة مستودع', () => {
+  const data = structuredClone(demo);
+  data.items.push({ code: 'MNR', name: 'سماد عضوي', unit: 'كجم', group: 'other',
+    linkedToFlock: true, flockProduct: 'manure' });
+  const sale = data.events.find(e => e.product === 'manure');
+  delete sale.pack;
+  Object.assign(sale, { manureItem: 'MNR', qty: '2', uom: 'كيس', factor: '20', stockQty: '40', price: '100' });
+  const report = analysis('item-sales', stateOf(data));
+  assert.deepEqual(report.find(([name]) => name === 'MNR · سماد عضوي').slice(1), [1, 40, 'كجم', 200, 0, 200, 0, 200]);
+});
+
 test('VAT, return dates and stock values stay consistent across tax, sales and purchase reports', () => {
   const stock = { item: 'M', location: 'L', taxRate: '15' };
   const state = stateOf({

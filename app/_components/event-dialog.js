@@ -115,7 +115,7 @@ export function createEvents(ui) {
       const size = options.some(([v]) => v === initial) ? initial : options.some(([v]) => v === '1') ? '1' : '';
       return [
         sf('eggUnit', tr('وحدة القياس'), options, size || 'custom'),
-        nf(t === 'sale' ? 'pack' : 'eggPack', tr('عدد البيض في الوحدة'), size, '1', 1),
+        nf('eggPack', tr('عدد البيض في الوحدة'), size, '1', 1),
       ];
     };
     const price = (label = tr('سعر الوحدة (ريال)'), value = '') => nf('price', label, value, '0.0001');

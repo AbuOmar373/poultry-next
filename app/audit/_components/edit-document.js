@@ -1,6 +1,7 @@
 import { baseCurrency, currencyStep } from '../../../public/base-currency.js';
 import { restrictedAccounts } from '../../../public/account-types.js';
 import { accountLabel } from '../../accounts/_components/ledger/account-scope.js';
+import { invoiceItemCode } from '../../../public/sale-products.js';
 
 // Reuse the recorded unit and line identities. Rebuilding a new-event form here
 // could replace historical rates or accounts with today's defaults.
@@ -18,7 +19,7 @@ export function createDocumentEditor(ui) {
   }
 
   function productName(row) {
-    const code = row.item || row.eggItem;
+    const code = invoiceItemCode(row);
     if (code) return code + ' · ' + itemName(code);
     if (row.product === 'eggs') return tr('بيض');
     if (row.product === 'manure') return tr('سماد');
@@ -26,7 +27,7 @@ export function createDocumentEditor(ui) {
   }
 
   function unit(row) {
-    if (row.item) return row.uom || stockUnits.stockLabel(row.item);
+    if (row.item || row.manureItem) return row.uom || stockUnits.stockLabel(row.item || row.manureItem);
     if (row.eggPack || row.product === 'eggs') return row.eggUom || stockUnits.packName(row.eggPack || row.pack || '1');
     return '';
   }
@@ -63,7 +64,7 @@ export function createDocumentEditor(ui) {
           return sf(name, label, cash.map(a => [a.code, accountLabel(a)]), selected);
         }
         case 'qty':
-          return nf(name, [tr('الكمية'), unit(row)].filter(Boolean).join(' · '), value, row.item || row.eggItem ? '0.001' : '1');
+          return nf(name, [tr('الكمية'), unit(row)].filter(Boolean).join(' · '), value, invoiceItemCode(row) ? '0.001' : '1');
         case 'price': return nf(name, tr('سعر الوحدة') + ' · ' + currency, value, '0.0001');
         case 'amount': case 'freight': case 'residual':
           return nf(name, labels[key] + ' · ' + currency, value, currencyStep(currency));
