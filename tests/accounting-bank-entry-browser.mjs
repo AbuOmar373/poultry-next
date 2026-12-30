@@ -59,6 +59,8 @@ itemBrowserTest('يُنشئ كشف البنك قيدًا موزعًا وسندً
     assert.equal(journal.postingDate,'2025-01-05');
     assert.equal(journal.referenceDate,'2025-01-08');
     assert.equal(journal.lines.length,2);
+    // The dialog closes before the refreshed feed contains the receipt.
+    await page.locator('.toast').filter({hasText:'تم الحفظ'}).waitFor();
     await page.locator('.bf-nav a[href*="bfView=history"]').click();
     const [download]=await Promise.all([page.waitForEvent('download'),page.locator('[data-action=acc-feed-receipt]').click()]);
     assert.equal(download.suggestedFilename(),'bank.pdf');

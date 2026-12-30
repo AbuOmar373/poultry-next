@@ -105,6 +105,8 @@ itemBrowserTest('فئات الاستقطاع حسب المجموعة والفت�
     await field('basis').selectOption('gross');
     const edited=await submit(form,setup);
     assert.equal(edited.version,1);
+    // The preview must open from the updated card, not the old net basis.
+    await card.getByText('إجمالي المبلغ',{exact:false}).waitFor();
     await action(card,'test').click();
     assert.equal(await result.innerText(),'43.00');
   });

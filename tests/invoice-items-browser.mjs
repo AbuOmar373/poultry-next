@@ -45,7 +45,13 @@ itemBrowserTest('اختيار الأصناف في بنود البيع والشر
       assert.equal(await quick.locator('[name=name]').inputValue(), 'علف تجريبي');
       await quick.locator('[name=code]').fill('FEED2');
       await quick.locator('[name=group]').selectOption('feed');
-      await submit(quick, 'master');
+      // Saving the linked item refreshes the catalog and may rebuild the
+      // open editor. Wait for the state containing this item before typing.
+      await Promise.all([
+        page.waitForResponse(async response => new URL(response.url()).pathname === '/api/state' &&
+          response.ok() && (await response.json()).items.some(item => item.code === 'FEED2')),
+        submit(quick, 'master'),
+      ]);
       assert.equal(await first.locator('option[value=FEED2]').count(), 1);
     } else {
       await page.locator('#choice-popup [data-choice-advanced]').click();
@@ -58,6 +64,7 @@ itemBrowserTest('اختيار الأصناف في بنود البيع والشر
     assert.equal(await form.locator('[name=uom_2]').inputValue(), 'كجم');
     await form.locator('[name=qty_2]').fill('3');
     await form.locator('[name=price_2]').fill('7');
+    await form.locator('[data-invoice-totals]').getByText(/57\.00/).first().waitFor();
     const { event } = await submit(form, 'event');
     assert.equal(event.type, type);
     assert.deepEqual(event.lines.map(line => line.item), [part.code, 'FEED2']);
