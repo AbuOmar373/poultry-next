@@ -10,10 +10,10 @@ test('Offline accounting setup check detects conflicts and unavailable tools wit
   const dir = await mkdtemp(join(tmpdir(),'bayyad-check-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
   const sdk = await fakeSdk(dir);
-  const scope = {tenant:'private-tenant',mode:'demo'};
+  const scope = {tenant:'private-tenant',mode:'live'};
   const bank = {...scope,provider:'plaid',cashAccount:'111',clientId:'client',clientSecret:'private-secret',
     accountId:'private-bank',accessToken:'private-token'};
-  const unit = {...scope,environment:'simulation',sdk,deviceId:'private-device',initialCounter:0,
+  const unit = {...scope,environment:'core',sdk,deviceId:'private-device',initialCounter:0,
     binarySecurityToken:'private-certificate',secret:'private-secret',
     issuer:{name:'private-name',vat:'310000000000003',crn:'1234567890',street:'test',building:'1234',
       district:'test',city:'test',postalCode:'13200'}};
@@ -34,6 +34,8 @@ test('Offline accounting setup check detects conflicts and unavailable tools wit
   check([wallet,{...second,currency:'SAR'}],[],1);
   check([wallet,{...second,accountId:wallet.accountId}],[],1);
   check([],[{...unit,sdk:{...sdk,command:join(dir,'missing')}}],1);
-  check([],[{...unit,environment:'core'}],1);
+  check([],[{...unit,environment:'simulation'}],1);
+  check([{...bank,mode:'demo'}],[],1);
+  check([],[{...unit,mode:'demo'}],1);
   check('private-setting',[],1);
 });

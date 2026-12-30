@@ -9,12 +9,12 @@ itemBrowserTest('استيراد كشف البنك يقرأ CSV وExcel وPDF م�
       '<td>Date</td><td>Reference</td><td>Amount</td></tr>'+
       '<tr><td>2025-01-16</td><td>PDF-8</td><td>-1.25</td></tr></table>');
     const pdf=await page.pdf({format:'A4'});
-    await post('settings?mode=demo',{start:'2025-01-01',name:'مزرعة بيّاض'});
-    await post('accounting/bank-account?mode=demo',{action:'save',account:{
+    await post('settings',{start:'2025-01-01',name:'مزرعة بيّاض'});
+    await post('accounting/bank-account',{action:'save',account:{
       ref:'PRIMARY',date:'2025-01-01',accountName:'Alpha',bank:'Bank',isCompanyAccount:true,
       cashAccount:'111',statementPassword:'Secret!',version:0,
     }});
-    const url=origin+'/accounts/bank-feed?desk=professional&mode=demo&month=2025-02';
+    const url=origin+'/accounts/bank-feed?desk=professional&month=2025-02';
     await page.goto(url,{waitUntil:'domcontentloaded'});
     const form=page.locator('#acc-feed-statement');
     const open=async()=>{

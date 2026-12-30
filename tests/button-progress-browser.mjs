@@ -18,7 +18,7 @@ itemBrowserTest('يبقى مؤشر الحفظ في نموذج الشراء وا�
         else await field.fill(value);
       }
       const gate = Promise.withResolvers();
-      const route = '**/api/event?*';
+      const route = url => url.pathname === '/api/event';
       await page.route(route, async request => { await gate.promise; await request.continue(); }, { times: 1 });
       const button = form.locator('button[type=submit]');
       try {
@@ -47,7 +47,7 @@ itemBrowserTest('حركة الحفظ والتحديث تستمر حتى الرد
     const size = button => button.evaluate(el => [el.offsetWidth, el.offsetHeight]);
     const gate = Promise.withResolvers();
     let attempts = 0;
-    await page.route('**/api/settings?*', async route => {
+    await page.route(url => url.pathname === '/api/settings', async route => {
       if (++attempts > 1) return route.continue();
       await gate.promise;
       await route.fulfill({ status: 400, json: { error: 'خطأ تجريبي' } });
@@ -90,7 +90,7 @@ itemBrowserTest('حركة الحفظ والتحديث تستمر حتى الرد
     const refresh = page.locator('[data-action=acc-sales-refresh]');
     await refresh.waitFor();
     const reload = Promise.withResolvers();
-    await page.route('**/api/state?*', async route => {
+    await page.route(url => url.pathname === '/api/state', async route => {
       await reload.promise;
       await route.continue();
     });
@@ -110,7 +110,7 @@ itemBrowserTest('حركة الحفظ والتحديث تستمر حتى الرد
     const draft = invoice.locator('[data-save-draft]');
     const post = invoice.locator('button[type=submit]');
     const hold = Promise.withResolvers();
-    await page.route('**/api/accounting/sales-draft?*', async route => {
+    await page.route(url => url.pathname === '/api/accounting/sales-draft', async route => {
       await hold.promise;
       await route.continue();
     });

@@ -62,7 +62,7 @@ function ledgerFilters({state,params,tr,ledgerDetails,today:ctxToday},from) {
   const projects=selected('project');
   const start=state.start || state.history[0].month+'-01';
   const limit=endOfMonth(state.month);
-  const today=state.mode==='live' && ctxToday?.();
+  const today=ctxToday?.();
   const last=params.get('glTo') || (today && today<limit ? today : limit);
   // A period cell in a financial statement uses the rate of the report end.
   const asOf=params.get('glRateDate');

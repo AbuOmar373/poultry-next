@@ -5,9 +5,9 @@ import {itemBrowserTest} from './fixtures/item-browser.mjs';
 itemBrowserTest('حفظ قالب بالسنتيمتر ونشره وتحديثه لسندات القبض والصرف مع فصل صورة المحاذاة عن الطباعة',
   'cheque-desk',async({page,origin,post,submit})=>{
     const date='2025-01-01';
-    await post('settings?mode=demo',{name:'مزرعة النخيل',start:date});
-    const add=event=>post('event?mode=demo',{event:{date,...event}});
-    const goto=name=>page.goto(origin+'/accounts/'+name+'?mode=demo&month=2025-01&desk=professional',
+    await post('settings',{name:'مزرعة النخيل',start:date});
+    const add=event=>post('event',{event:{date,...event}});
+    const goto=name=>page.goto(origin+'/accounts/'+name+'?month=2025-01&desk=professional',
       {waitUntil:'domcontentloaded'});
     const action=(name,ref)=>page.locator('[data-action="acc-banking-'+name+'"][data-value="'+ref+'"]');
     const dialog=page.locator('#dialog[open]');
@@ -24,7 +24,7 @@ itemBrowserTest('حفظ قالب بالسنتيمتر ونشره وتحديثه 
       await page.locator('[data-cp-row=GULF] .cp-state.published').waitFor();
     };
     await add({type:'open_cash',ref:'OPEN',amount:'10000'});
-    await add({type:'bank_profile',ref:'BANK',name:'بنك التدريب',cashAccount:'111',accountType:'جاري',accountTail:'0709'});
+    await add({type:'bank_profile',ref:'BANK',name:'بنك الاختبار',cashAccount:'111',accountType:'جاري',accountTail:'0709'});
     await add({type:'cheque_template',ref:'BRANCH',name:'حساب الفرع',width:175,height:80,dateLeft:10,dateTop:10,
       payeeLeft:65,payeeTop:26,amountLeft:10,amountTop:27});
     await goto('cheque-templates');
@@ -108,7 +108,7 @@ itemBrowserTest('حفظ قالب بالسنتيمتر ونشره وتحديثه 
     assert.match(csv,/GULF/);
     assert.doesNotMatch(csv,/BRANCH|0709/);
     for (const type of ['receive','pay'])
-      await post('accounting/payment-entry?mode=demo',{action:'submit',version:0,event:{type,ref:type.toUpperCase(),
+      await post('accounting/payment-entry',{action:'submit',version:0,event:{type,ref:type.toUpperCase(),
         date,cashAccount:'111',party:'متاجر النور',amount:type==='pay'?'123.14':'517.65',referenceDate:'2025-01-10',
         referenceNo:type==='pay'?'021':'022'}});
     await goto('payments');

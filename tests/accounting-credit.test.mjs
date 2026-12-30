@@ -5,7 +5,7 @@ import { render } from '../public/accounting-credit.js';
 const E = s => String(s).replaceAll('<', '&lt;');
 const invoice = { date: '2024-05-01', dueDate: '2024-06-10', party: '<A>', partyKey: 'a', side: 'ar', balance: 10000 };
 const state = {
-  mode: 'demo', name: '<Farm>',
+  mode: 'live', name: '<Farm>',
   invoices: [
     { ...invoice, ref: 'AR' }, { ...invoice, ref: 'AR2', partyKey: 'b', balance: 1200 },
     { ...invoice, ref: 'AP', side: 'ap', balance: 900 },

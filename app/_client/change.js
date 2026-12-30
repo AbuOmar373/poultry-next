@@ -11,7 +11,6 @@ export function createChanges(ui) {
   const { loadRenewalLog } = ui.history;
   const { updateTranslationResults } = ui.translations;
   const { changeUserLanguage } = ui.settings;
-  const { canLeave, initialMonth, farmPreference } = ui.routing;
   const { refresh } = ui.workspace;
   const { draw } = ui.shell;
   const { today } = ui.format;
@@ -62,32 +61,6 @@ export function createChanges(ui) {
         return;
       }
       if (el.dataset.userLanguage) return await changeUserLanguage(el);
-      if (el.id === 'mode') {
-        if (model.loading || !(await canLeave())) {
-          el.value = model.mode;
-          return;
-        }
-        for (const desk of Object.values(masterDesks)) desk.reset();
-        model.translationView = null;
-        const oldMode = model.mode,
-          oldMonth = model.month;
-        model.mode = el.value;
-        model.month = initialMonth();
-        model.flockFilter = '';
-        model.ledgerAccount = '';
-        model.reportTab = 'cost';
-        model.page = 'dashboard';
-        try {
-          await refresh();
-          farmPreference('farmMode', model.mode);
-        } catch (err) {
-          model.mode = oldMode;
-          model.month = oldMonth;
-          draw();
-          throw err;
-        }
-        return;
-      }
       if (el.id === 'month' || el.id === 'year') {
         if (model.loading && model.page === 'items') {
           el.value = el.id === 'month' ? model.month : model.month.slice(0, 4);
@@ -131,7 +104,7 @@ export function createChanges(ui) {
         }
         model.month = el.id === 'year' ? el.value + model.month.slice(4) : el.value;
         if (model.month < model.state.start.slice(0, 7)) model.month = model.state.start.slice(0, 7);
-        if (model.mode === 'live' && model.month > today().slice(0, 7)) model.month = today().slice(0, 7);
+        if (model.month > today().slice(0, 7)) model.month = today().slice(0, 7);
         try {
           await refresh();
         } catch (err) {

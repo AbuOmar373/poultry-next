@@ -209,7 +209,7 @@ test('دليل المزرعة وقيودها معزولة وتخضع للصلا�
   assert.equal(june.chartOfAccounts.find(row => row.code === group.code).manual, false);
   assert.equal(june.invoices[0].partyKey, (await state('hi')).invoices[1].partyKey);
   assert.ok(june.invoices[0].partyKey);
-  assert.equal((await api(owner, 'state?mode=demo')).accounts['520'], undefined);
+  await api(owner, 'state?mode=demo', undefined, 400);
   assert.equal((await api(other, 'state')).accounts['520'], undefined);
   const staff = { username: 'worker', password: 'Temporary-worker-123' };
   await api(owner, 'users', { ...staff, role: 'worker', name: 'عامل' }, 201);
@@ -230,7 +230,7 @@ test('دليل المزرعة وقيودها معزولة وتخضع للصلا�
   await api(owner, 'accounting/settings', defaults, 409);
   assert.deepEqual((await state()).accountingSettings,
     { ...defaults, version: 1, saleDays: 10, saleTax: '5.00' });
-  assert.equal((await api(owner, 'state?mode=demo')).accountingSettings.version, 0);
+  assert.equal((await api(owner, 'state?mode=live')).accountingSettings.version, 1);
   assert.equal((await api(other, 'state')).accountingSettings.version, 0);
 
   await t.test('تظهر لأمين المستودع قيم الشراء المقترحة فقط دون صلاحية تعديلها', async () => {
@@ -245,7 +245,9 @@ test('دليل المزرعة وقيودها معزولة وتخضع للصلا�
     assert.deepEqual(stock.accountingSettings, { purchaseDays: 15, purchaseTax: '15.00' });
     assert.equal(stock.accounts, undefined);
     assert.equal(stock.events.find(row => row.ref === 'P').taxRate, undefined);
-    assert.deepEqual((await api(warehouse, 'state?mode=demo')).accountingSettings,
+    await api(other, 'users', { ...credentials, role: 'warehouse', name: 'أمين المستودع' }, 201);
+    const otherWarehouse = await api('', 'login', { tenant: 'ledger-b', ...credentials });
+    assert.deepEqual((await api(otherWarehouse, 'state')).accountingSettings,
       { purchaseDays: 0, purchaseTax: '' });
     assert.equal((await api(worker, 'state?month=2024-06')).accountingSettings, undefined);
   });
@@ -271,27 +273,30 @@ test('دليل المزرعة وقيودها معزولة وتخضع للصلا�
     ['111', '1001', group.code, bank.code, rent.code].sort());
 
   await t.test('استيراد الحسابات والذمم دفعة واحدة ومطابقة الطرف بعد ترجمة الاسم', async () => {
-    const endpoint = 'accounting/import?mode=demo';
-    const demo = async (language = 'ar') => api(owner, 'state?mode=demo', undefined, 200, language);
-    // The payment request on the 28th must follow registration even late in the month.
-    await api(owner, 'settings?mode=demo', { name: 'التدريب', start });
-    const date = (await demo()).start;
+    const tenant = 'ledger-imports';
+    const importer = await register(tenant);
+    await api(importer, 'settings', { name: 'مزرعة الاستيراد', start });
+    await api(importer, 'users', { ...staff, role: 'worker', name: 'عامل' }, 201);
+    const importWorker = await api('', 'login', { tenant, ...staff });
+    const endpoint = 'accounting/import';
+    const importedState = (language = 'ar') => api(importer, 'state?month=2024-06', undefined, 200, language);
+    const date = (await importedState()).start;
     const submit = (type, ref, values, status = 201, language) =>
-      api(owner, 'event?mode=demo', { event:{ type, ref, date, ...values } }, status, language);
+      api(importer, 'event', { event:{ type, ref, date, ...values } }, status, language);
     const batch = { kind:'account', rows:[group, bank] };
     const row = { ref:'OLD-AR', party:'عميل سابق', direction:'ar', amount:'100', dueDate:'2020-03-10' };
     const opening = { kind:'opening', rows:[row] };
-    await api(worker, endpoint, batch, 403);
-    await api(worker, 'event?mode=demo', { event:{type:'advance'} }, 403);
-    await api(owner, endpoint, { kind:'account', rows:[group,group] }, 400);
-    assert.equal((await demo()).chartOfAccounts.some(a => a.code === group.code), false);
-    assert.deepEqual(await api(owner, endpoint, batch, 201), {count:2});
-    await api(owner, endpoint, { ...opening, rows:[row,row] }, 400);
-    await api(owner, endpoint, { ...opening, rows:Array(101).fill(row) }, 400);
-    await api(owner, 'accounting/import', opening, 400); // June is closed in the live dataset.
-    assert.deepEqual(await api(owner, endpoint, opening, 201), {count:1});
-    await api(owner, endpoint, opening, 400);
-    await api(owner, 'input-text?mode=demo', {
+    await api(importWorker, endpoint, batch, 403);
+    await api(importWorker, 'event', { event:{type:'advance'} }, 403);
+    await api(importer, endpoint, { kind:'account', rows:[group,group] }, 400);
+    assert.equal((await importedState()).chartOfAccounts.some(a => a.code === group.code), false);
+    assert.deepEqual(await api(importer, endpoint, batch, 201), {count:2});
+    await api(importer, endpoint, { ...opening, rows:[row,row] }, 400);
+    await api(importer, endpoint, { ...opening, rows:Array(101).fill(row) }, 400);
+    await api(owner, endpoint, opening, 400); // June is closed in ledger-a.
+    assert.deepEqual(await api(importer, endpoint, opening, 201), {count:1});
+    await api(importer, endpoint, opening, 400);
+    await api(importer, 'input-text', {
       kind:'event', key:row.ref, fields:{party:'Old client'},
     }, 200, 'en');
     const advance = { partyRef:row.ref, party:'forged', direction:'ar', cashAccount:bank.code, amount:'10' };
@@ -302,7 +307,7 @@ test('دليل المزرعة وقيودها معزولة وتخضع للصلا�
     await submit('payment_request', 'REQUEST', notice);
     await submit('allocate_advance', 'MATCH', {invoice:row.ref,transactionRef:'ADV',amount:'10'});
     assert.equal((await submit('payment_request', 'REQUEST', notice)).alreadySaved, true);
-    const result = await demo('en');
+    const result = await importedState('en');
     const bill = result.invoices.find(i => i.ref === row.ref);
     assert.equal(bill.balance, 9000);
     assert.equal(bill.dueDate, row.dueDate);
@@ -311,27 +316,27 @@ test('دليل المزرعة وقيودها معزولة وتخضع للصلا�
     assert.equal(result.collections.advances[0].key, bill.partyKey);
     assert.equal(result.collections.advances[0].balance, 0);
     assert.equal(result.balances[bank.code], 1000);
-    assert.equal((await demo()).collections.advances[0].party, row.party);
-    const match = 'accounting/reconcile?mode=demo';
+    assert.equal((await importedState()).collections.advances[0].party, row.party);
+    const match = 'accounting/reconcile';
     const second = { ...row, ref:'OLD-AR2', dueDate:'2020-01-01', amount:'15' };
-    await api(owner, endpoint, {kind:'opening', rows:[second]}, 201);
+    await api(importer, endpoint, {kind:'opening', rows:[second]}, 201);
     await submit('advance', 'ADV2', {...advance, amount:'50'});
     const first = {ref:'FIRST',transactionRef:'ADV2',invoice:second.ref,amount:1500};
     const next = {ref:'NEXT',transactionRef:'ADV2',invoice:row.ref,amount:3500};
     const batchRequest = {date, entries:[first,next]};
-    await api(worker, match, batchRequest, 403);
+    await api(importWorker, match, batchRequest, 403);
     for (const entries of [[], [first,first], [first,{...next, amount:3499}], [{...next,invoice:'AR'}]])
-      await api(owner, match, {date, entries}, 400);
-    assert.equal((await demo()).collections.advances[1].balance, 5000);
-    assert.deepEqual(await api(owner, match, batchRequest, 201, 'hi'), {count:2});
-    await api(owner, match, batchRequest, 400);
-    const matched = await demo();
+      await api(importer, match, {date, entries}, 400);
+    assert.equal((await importedState()).collections.advances[1].balance, 5000);
+    assert.deepEqual(await api(importer, match, batchRequest, 201, 'hi'), {count:2});
+    await api(importer, match, batchRequest, 400);
+    const matched = await importedState();
     assert.equal(matched.collections.advances[1].balance, 0);
     assert.equal(matched.invoices.find(r => r.ref === second.ref).balance, 0);
     assert.equal(matched.invoices.find(r => r.ref === row.ref).balance, 5500);
     assert.equal(matched.balances[bank.code], 6000);
     assert.equal((await state()).collections.advances.length, 0);
-    assert.equal((await api(other, 'state?mode=demo')).accounts[bank.code], undefined);
+    assert.equal((await api(other, 'state')).accounts[bank.code], undefined);
   });
 
   await t.test('مطابقة كشف البنك تتحقق من المبالغ والتواريخ وتقبل كل الحركات أو تتراجع عنها معًا', async () => {

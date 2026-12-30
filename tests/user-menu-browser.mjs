@@ -3,7 +3,7 @@ import { itemBrowserTest } from './fixtures/item-browser.mjs';
 
 itemBrowserTest('قائمة المستخدم تفتح إعدادات الحساب وتسجيل الخروج على الكمبيوتر والجوال',
   'profile-menu-long-mobile-tenant', async ({ page, origin }) => {
-    await page.goto(origin + '/?mode=demo', { waitUntil: 'domcontentloaded' });
+    await page.goto(origin + '/', { waitUntil: 'domcontentloaded' });
     const trigger = page.locator('.userbox > summary');
     const menu = page.locator('.user-menu');
     await trigger.waitFor();
@@ -49,7 +49,7 @@ itemBrowserTest('قائمة المستخدم تفتح إعدادات الحسا�
     await menu.locator('[data-action=user-settings]').click();
     await page.locator('#account-email [data-action=email]:focus').waitFor();
     assert.equal(new URL(page.url()).pathname, '/settings');
-    assert.equal(await page.locator('#mode').inputValue(), 'demo');
+    assert.equal(await page.locator('#mode').count(), 0);
     await page.locator('#language').selectOption('en');
     await page.locator('html[dir=ltr] .userbox').waitFor();
     await trigger.click();

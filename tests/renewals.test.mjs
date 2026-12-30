@@ -174,7 +174,7 @@ test('اشتراك مالك المزرعة وطلبات التجديد', { timeo
       assert.equal(warning.today, '2028-02-22');
       assert.equal(warning.daysRemaining, 7);
       assert.equal(warning.expiring, true);
-      assert.deepEqual(await api('subscription?mode=demo', west), warning);
+      assert.deepEqual(await api('subscription?mode=live', west), warning);
       assert.deepEqual((await api('state', west)).subscription, warning);
     },
   );
@@ -244,7 +244,7 @@ test('اشتراك مالك المزرعة وطلبات التجديد', { timeo
   await t.test('يرى المالك طلبات مزرعته فقط ويعرض المدير الطلبات المعلّقة من المزرعتين', async () => {
     const westRow = { tenant: a, ...(await read(west)).renewal };
     const eastRow = { tenant: b, ...(await read(east)).renewal };
-    assert.deepEqual((await history(west, '?mode=demo')).rows, [westRow]);
+    assert.deepEqual((await history(west, '?mode=live')).rows, [westRow]);
     assert.deepEqual((await history(east, '?status=pending')).rows, [eastRow]);
     const all = await adminHistory('?status=pending');
     assert.equal(all.total, 2);

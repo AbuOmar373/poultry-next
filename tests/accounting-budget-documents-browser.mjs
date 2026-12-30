@@ -4,14 +4,14 @@ import {itemBrowserTest} from './fixtures/item-browser.mjs';
 
 itemBrowserTest('توزيع الميزانية بالنسب والمبالغ واعتمادها ومراجعتها وتصدير السجل المصفّى',
   'budget-documents-browser',async({page,origin,post,submit})=>{
-    const path=origin+'/accounts/budgets?mode=demo&month=2025-02';
+    const path=origin+'/accounts/budgets?month=2025-02';
     const setup='accounting/professional';
-    await post('settings?mode=demo',{start:'2025-01-01',name:'مزرعة النخيل'});
-    await post('event?mode=demo',{event:{type:'cost_center',ref:'CC1',name:'الإنتاج',date:'2025-01-01'}});
-    await post(setup+'?mode=demo',{kind:'custom-dimension',code:'TEAM',version:0,
+    await post('settings',{start:'2025-01-01',name:'مزرعة النخيل'});
+    await post('event',{event:{type:'cost_center',ref:'CC1',name:'الإنتاج',date:'2025-01-01'}});
+    await post(setup,{kind:'custom-dimension',code:'TEAM',version:0,
       values:{name:'الفريق',options:[{code:'E',name:'الشرقي'}]}});
-    await post('event?mode=demo',{event:{type:'fx_account',ref:'WALLET',currency:'USD',precision:2,fxName:'دولار',date:'2025-01-01'}});
-    await post('event?mode=demo',{event:{type:'fx_rate',ref:'QUOTE',currency:'USD',purpose:'market',fxRate:'3.75',date:'2025-01-01'}});
+    await post('event',{event:{type:'fx_account',ref:'WALLET',currency:'USD',precision:2,fxName:'دولار',date:'2025-01-01'}});
+    await post('event',{event:{type:'fx_rate',ref:'QUOTE',currency:'USD',purpose:'market',fxRate:'3.75',date:'2025-01-01'}});
     await page.setViewportSize({width:1380,height:960});
     await page.goto(path,{waitUntil:'domcontentloaded'});
     const desk=page.locator('.bd-desk'),form=page.locator('#acc-bdoc-save');

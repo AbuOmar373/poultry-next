@@ -13,7 +13,7 @@ const credit=(account,credit,scope)=>({account,credit,debit:0,...scope});
 const posting=(ref,date,lines,extra)=>({ref,date,lines,...extra});
 const day='2025-02-10';
 function data(journal,extra={}) {
-  return {month:'2025-02',mode:'demo',start:'2024-02-15',trial,
+  return {month:'2025-02',mode:'live',start:'2024-02-15',trial,
     chartOfAccounts:trial.map(a=>({...a,code:a.account})),journal,
     events:journal.map(({date,ref})=>({date,ref,type:'journal'})),...extra};
 }
@@ -39,7 +39,7 @@ test('فترات السنة المالية القصيرة والسنوات ال�
   const path='/accounts/trial-balance';
   const selection=JSON.stringify({center:['','A'],'dimension-P':['A','B']});
   const url=workspaceURL(path+'?'+new URLSearchParams({tbFrom:'2024-02-29',tbYear:'2024-01',tbTo:'2024-09-30',
-    tbFlags:'flat,unclosed,flat,x',tbCurrency:'KWD',tbMulti:selection}),new URLSearchParams('mode=demo&month=2025-02'));
+    tbFlags:'flat,unclosed,flat,x',tbCurrency:'KWD',tbMulti:selection}),new URLSearchParams('mode=live&month=2025-02'));
   const {params}=farmRoute(url);
   assert.equal(params.get('tbMulti'),selection);
   assert.equal(params.get('tbFlags'),'unclosed,flat');

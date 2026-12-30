@@ -16,10 +16,10 @@ async function reveal(control) {
 }
 
 async function receivables({page,post,origin},events) {
-  await post('settings?mode=demo',{start,name:'مزرعة بيّاض'});
-  for (const event of events) await post('event?mode=demo',{event});
+  await post('settings',{start,name:'مزرعة بيّاض'});
+  for (const event of events) await post('event',{event});
   await page.setViewportSize({width:1440,height:900});
-  await page.goto(origin+'/accounts/receivables?desk=professional&mode=demo&month=2025-02',
+  await page.goto(origin+'/accounts/receivables?desk=professional&month=2025-02',
     {waitUntil:'domcontentloaded'});
   const report=page.locator('.ar-report');
   const form=report.locator('#acc-ar-filters');
@@ -131,7 +131,7 @@ itemBrowserTest('تعرض الذمم رصيد التاريخ السابق ومق
     await page.waitForURL(url=>!url.searchParams.has('arDate'));
     assert.equal(await flag('future').isChecked(),false);
 
-    await page.goto(fixture.origin+'/accounts/receivables?desk=professional&mode=demo&month=2025-01');
+    await page.goto(fixture.origin+'/accounts/receivables?desk=professional&month=2025-01');
     await row('AR-A').waitFor();
     await reveal(field('arType'));
     await field('arType').selectOption('supplier');

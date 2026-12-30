@@ -26,7 +26,7 @@ const unlink = (invoice,transactionRef) => event('unlink_payment','UNLINK',{invo
 const refund = event('refund_advance','REFUND',{amount:'10',transactionRef:'ADV',fxAccount:'W',paymentRateRef:'R3'},3);
 const stateOf = events => {
   const data = {start:date(1),events,items:[{code:'F',name:'Feed',group:'feed',unit:'kg'}],
-    locations:[{code:'MAIN',name:'Main'}],barns:[],mode:'demo',name:'<Farm>'};
+    locations:[{code:'MAIN',name:'Main'}],barns:[],mode:'live',name:'<Farm>'};
   return {...data,...compute(data,'2026-03')};
 };
 const E = s => String(s).replaceAll('<','&lt;');

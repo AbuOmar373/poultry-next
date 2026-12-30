@@ -4,9 +4,9 @@ import {itemBrowserTest} from './fixtures/item-browser.mjs';
 itemBrowserTest('حساب مصرفي للشركة وآخر للمورد وتعديل الأرقام بأمان وإدارة الرصيد والاستيراد من المتصفح',
   'bank-directory',async ({page,origin,post,submit})=>{
     const path='accounting/bank-account',start='2025-01-01';
-    await post('settings?mode=demo',{name:'مزرعة الاختبار',start});
-    await post('event?mode=demo',{event:{type:'open_due',date:start,ref:'AP',party:'المورد الأول',amount:'65',direction:'ap'}});
-    const url=origin+'/accounts/bank-accounts?mode=demo&month=2025-01&desk=professional';
+    await post('settings',{name:'مزرعة الاختبار',start});
+    await post('event',{event:{type:'open_due',date:start,ref:'AP',party:'المورد الأول',amount:'65',direction:'ap'}});
+    const url=origin+'/accounts/bank-accounts?month=2025-01&desk=professional';
     await page.goto(url,{waitUntil:'domcontentloaded'});
     const action=key=>page.locator('[data-action="acc-ba-'+key+'"]');
     const form=page.locator('#acc-ba-save'),f=name=>form.locator('[name="'+name+'"]');

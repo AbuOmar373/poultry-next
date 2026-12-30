@@ -17,7 +17,7 @@ const purchase = {type:'purchase',ref:'PO',party,item:'F01',location:'MAIN',qty:
 const buy = {type:'fx_buy',ref:'BUY',cashAccount,fxAccount:wallet.ref,units:'10.01',rateRef:'R'};
 function books(...events) {
   const data = {
-    mode:'demo', start:date, events:[capital,wallet,rate,...events].map(e => ({date,...e})),
+    mode:'live', start:date, events:[capital,wallet,rate,...events].map(e => ({date,...e})),
     professional:[{kind:'company',currency:'KWD'}], barns:[], locations:[{code:'MAIN'}],
     items:[{code:'F01',group:'feed',name:'Feed',unit:'kg'}], closedThrough:'',
   };
@@ -43,7 +43,7 @@ test('Three-decimal carrying values, invoice tax, withholding and a cheque agree
   const rows = renderBank({state,view:'cheques',tr:String,csv:(_,__,rows)=>rows,link:String,btn:String},true);
   assert.deepEqual(rows[0].slice(6,8),[2.857,2.857]);
   const csv = 'date,transactionRef,amount\n'+date+',REM,-0.317';
-  const read = text => previewStatement(text,{state,tr:String},cashAccount)[0];
+  const read = text => previewStatement(text,{state,tr:String,today:()=>date},cashAccount)[0];
   assert.equal(read(csv).error,'');
   assert(read(csv+'1').error);
 });
@@ -93,11 +93,11 @@ test('Base-currency bank feed and batch reconciliation keep the last thousandth 
     else process.env.FARM_BANK_CONNECTIONS = prior;
   });
   process.env.FARM_BANK_CONNECTIONS = JSON.stringify([{
-    tenant,mode:'demo',provider:'plaid',clientId:'test-app',clientSecret:'test-secret',
+    tenant,mode:'live',provider:'plaid',clientId:'test-app',clientSecret:'test-secret',
     accessToken:'test-token',accountId:'cash',cashAccount,
   }]);
   t.mock.method(globalThis,'fetch',async url => {
-    assert.equal(new URL(url).hostname,'sandbox.plaid.com');
+    assert.equal(new URL(url).hostname,'production.plaid.com');
     return Response.json({total_transactions:1,transactions:[{
       transaction_id:'deposit',account_id:'cash',pending:false,amount:incoming,date,iso_currency_code:'KWD',
     }]});
@@ -112,27 +112,27 @@ test('Base-currency bank feed and batch reconciliation keep the last thousandth 
     if (!cookie) cookie = response.headers.get('set-cookie').split(';')[0];
     return result;
   };
-  const state = () => api('state?mode=demo&month='+month);
-  const submit = event => api('event?mode=demo',{event:{date,...event}},201);
+  const state = () => api('state?mode=live&month='+month);
+  const submit = event => api('event?mode=live',{event:{date,...event}},201);
   await api('register',{tenant,username:'owner',password:'Temporary-owner-123',name:'مالك',farmName:'Farm',
     email:'kwd@example.test'},201);
-  await api('settings?mode=demo',{name:'Farm',start:date});
-  await api('accounting/professional?mode=demo',{
+  await api('settings?mode=live',{name:'Farm',start:date});
+  await api('accounting/professional?mode=live',{
     kind:'company',code:'company',values:{name:'Farm',abbr:'F',currency:'KWD'},version:0,
   });
   await submit(capital);
-  const sync = status => api('accounting/bank-sync?mode=demo',{cashAccount,from:date,to:date},status);
+  const sync = status => api('accounting/bank-sync?mode=live',{cashAccount,from:date,to:date},status);
   await sync(201);
   const [deposit] = (await state()).bankFeed.rows;
   assert.equal(deposit.amount,50005);
   incoming = -50.0051;
   await sync(400);
-  await api('accounting/bank-match?mode=demo',{cashAccount,id:deposit.id,ref:'CLEAR',transactionRef:capital.ref},201);
+  await api('accounting/bank-match?mode=live',{cashAccount,id:deposit.id,ref:'CLEAR',transactionRef:capital.ref},201);
   await submit({...purchase,price:'3.013'});
   await submit({type:'advance',ref:'ADV',cashAccount,party,direction:'ap',amount:'3.013'});
   const [entry] = proposedMatches(await state());
   assert.equal(entry.amount,3013);
-  await api('accounting/reconcile?mode=demo',{date,entries:[{...entry,ref:'MATCH'}]},201);
+  await api('accounting/reconcile?mode=live',{date,entries:[{...entry,ref:'MATCH'}]},201);
   const result = await state();
   assert.equal(result.invoices[0].balance,0);
   assert.equal(result.events.find(e=>e.ref==='MATCH').amount,'3.013');

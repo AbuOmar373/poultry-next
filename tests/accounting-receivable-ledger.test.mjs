@@ -10,7 +10,7 @@ const goods={item:'F',location:'MAIN',qty:'5',price:'10',party:'Store'};
 const purchase=e('purchase','P',goods);
 const sale=e('sale','S',{...goods,product:'item',party:'Client',dueDate:'2025-01-31'});
 function farm(events,extra={}) {
-  const data={start,events,mode:'demo',barns:[],items:[{code:'F',group:'feed'}],locations:[{code:'MAIN'}],...extra};
+  const data={start,events,mode:'live',barns:[],items:[{code:'F',group:'feed'}],locations:[{code:'MAIN'}],...extra};
   return {...data,...compute(data,end.slice(0,7))};
 }
 

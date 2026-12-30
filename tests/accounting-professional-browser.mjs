@@ -35,13 +35,13 @@ test('حفظ إعدادات القائمة الاحترافية من المتص�
     await post('register',{tenant:'pro-browser',username:'owner',password:'Temporary-owner-123',
       email:'owner@example.test',name:'المالك',farmName:'بيّاض'});
     const date = '2025-01-01';
-    await post('settings?mode=demo',{start:date,name:'بيّاض'});
-    for (const ref of ['C0','C1','C2']) await post('event?mode=demo',{event:{type:'cost_center',ref,name:ref,date}});
-    for (const ref of ['BK1','BK2']) await post('event?mode=demo',{event:{type:'finance_book',ref,name:ref,date}});
-    await post('event?mode=demo',{event:{type:'payment_term',ref:'NET7',name:'أسبوع',days:7,date}});
-    await post('event?mode=demo',{event:{type:'tax_template',ref:'TAX',name:'بيع',appliesTo:'sale',percent:'5',date}});
+    await post('settings',{start:date,name:'بيّاض'});
+    for (const ref of ['C0','C1','C2']) await post('event',{event:{type:'cost_center',ref,name:ref,date}});
+    for (const ref of ['BK1','BK2']) await post('event',{event:{type:'finance_book',ref,name:ref,date}});
+    await post('event',{event:{type:'payment_term',ref:'NET7',name:'أسبوع',days:7,date}});
+    await post('event',{event:{type:'tax_template',ref:'TAX',name:'بيع',appliesTo:'sale',percent:'5',date}});
 
-    await page.goto(origin+'/accounts/professional?mode=demo&month=2025-01',{waitUntil:'domcontentloaded'});
+    await page.goto(origin+'/accounts/professional?month=2025-01',{waitUntil:'domcontentloaded'});
     await page.locator('.acc-professional').waitFor();
     async function save(label, action, values, key) {
       const link = page.locator('.sidebar .professional-nav a').filter({hasText:new RegExp('^'+label+'$')});
@@ -112,7 +112,7 @@ test('حفظ إعدادات القائمة الاحترافية من المتص�
     const [purchase] = await Promise.all([page.waitForResponse(r=>r.request().method()==='POST'),
       invoice.locator('button[type=submit]').click()]);
     assert(purchase.ok(),await purchase.text());
-    const state = await (await page.request.get(origin+'/api/state?mode=demo&month=2025-01')).json();
+    const state = await (await page.request.get(origin+'/api/state?month=2025-01')).json();
     assert.equal(state.professional.length,12);
     assert.equal(state.baseCurrency,'KWD');
     assert.equal(state.currencyLocked,true);
@@ -120,13 +120,13 @@ test('حفظ إعدادات القائمة الاحترافية من المتص�
     assert.equal(state.journal.find(row=>row.ref==='PO-KWD').dimensions.PROJECT,'P2');
     assert.equal(state.budgets.length,12);
     assert.deepEqual(state.setup.find(row=>row.ref==='TWO').installments.map(r=>r.days),[0,30]);
-    await page.goto(origin+'/accounts/general-ledger?desk=professional&mode=demo&month=2025-01',{waitUntil:'domcontentloaded'});
+    await page.goto(origin+'/accounts/general-ledger?desk=professional&month=2025-01',{waitUntil:'domcontentloaded'});
     const filter = page.locator('[data-acc-filter=dimension-PROJECT]');
     await filter.selectOption('P1');
     assert.equal(await page.locator('.acc-detail table').getByText('PO-KWD',{exact:true}).count(),0);
     await filter.selectOption('P2');
     await page.locator('.acc-detail table').getByText('PO-KWD',{exact:true}).first().waitFor();
-    const visit = view => page.goto(origin+'/accounts/'+view+'?desk=professional&mode=demo&month=2025-01',
+    const visit = view => page.goto(origin+'/accounts/'+view+'?desk=professional&month=2025-01',
       {waitUntil:'domcontentloaded'});
     async function enter(form,values) {
       for (const [name,value] of Object.entries(values)) {
@@ -164,7 +164,7 @@ test('حفظ إعدادات القائمة الاحترافية من المتص�
       'row-1-dimension-PROJECT':'P2','row-1-center':'C2',account2:'213',credit2:'3.005'});
     assert.match(await journal.locator('.acc-line-totals .good').innerText(),/0\.000/);
     await submit(journal);
-    const saved = await (await page.request.get(origin+'/api/state?mode=demo&month=2025-01')).json();
+    const saved = await (await page.request.get(origin+'/api/state?month=2025-01')).json();
     const entries = saved.journal.filter(row=>row.ref==='PO-SPLIT');
     assert.deepEqual(entries.map(e=>e.book),['BK1','BK2']);
     const split = saved.journal.find(e=>e.ref==='J-SPLIT');
@@ -216,10 +216,10 @@ test('حفظ إعدادات القائمة الاحترافية من المتص�
     await statement.locator('input[data-line="0"]').check();
     assert.equal(await statement.locator('input[data-line="1"]').count(),0);
     await submit(statement);
-    const bank = await (await page.request.get(origin+'/api/state?mode=demo&month=2025-01')).json();
+    const bank = await (await page.request.get(origin+'/api/state?month=2025-01')).json();
     assert.deepEqual(bank.clearances.filter(c=>c.transactionRef==='J-BANK').map(c=>c.lineNo).sort(),[1,3]);
     assert.equal(bank.clearances.find(c=>c.ref==='BANK3').lineNo,3);
-    await post('void?mode=demo',{ref:'BANK3',reason:'مطابقة على دفعتين'});
+    await post('void',{ref:'BANK3',reason:'مطابقة على دفعتين'});
     await visit('bank-reconciliation');
     await lineButton(3).click();
     assert.equal(await clear.locator('[name=allocatedAmount]').inputValue(),'1.001');
@@ -230,13 +230,13 @@ test('حفظ إعدادات القائمة الاحترافية من المتص�
     assert.equal(await clear.locator('[name=allocatedAmount]').inputValue(),'0.300');
     await enter(clear,{ref:'PART-2',date});
     await submit(clear);
-    const partialState = await (await page.request.get(origin+'/api/state?mode=demo&month=2025-01')).json();
+    const partialState = await (await page.request.get(origin+'/api/state?month=2025-01')).json();
     assert.deepEqual(partialState.clearances.filter(c=>c.transactionRef==='J-BANK' && c.lineNo===3)
       .map(c=>c.allocatedAmount),[701,300]);
     assert.deepEqual(partialState.balances,bank.balances);
     // No provider is configured in this browser. Distribute two statement
     // rows against two journal lines, including a one-fils residual.
-    await post('event?mode=demo',{event:{type:'journal',date,ref:'LOCAL-JV',note:'تحصيل',book:'BK1',lines:[
+    await post('event',{event:{type:'journal',date,ref:'LOCAL-JV',note:'تحصيل',book:'BK1',lines:[
       {account:'111',debit:'1.001'},{account:'213',credit:'3.001'},{account:'111',debit:'2.000'},
     ]}});
     await visit('bank-reconciliation');
@@ -249,7 +249,7 @@ test('حفظ إعدادات القائمة الاحترافية من المتص�
     await submit(local);
     await page.waitForURL(url=>url.pathname==='/accounts/bank-feed' && url.searchParams.get('account')==='111' &&
       url.searchParams.get('desk')==='professional');
-    const read = async () => (await page.request.get(origin+'/api/state?mode=demo&month=2025-01')).json();
+    const read = async () => (await page.request.get(origin+'/api/state?month=2025-01')).json();
     const imported = await read();
     const rowId = ref=>imported.bankFeed.rows.find(r=>r.manual && r.description===ref).id;
     const bankA = rowId('KWD-A'), bankB = rowId('KWD-B');
@@ -274,8 +274,8 @@ test('حفظ إعدادات القائمة الاحترافية من المتص�
     // A smaller deposit leaves a voucher open. A larger one leaves the
     // bank row open. The automatic option must be explicit on mobile.
     for (const [ref,amount] of [['CAP-A','2.000'],['CAP-B','1.000'],['CAP-C','1.150']])
-      await post('event?mode=demo',{event:{type:'capital',date,ref,amount,cashAccount:'111'}});
-    const addRows = rows => post('accounting/bank-statement?mode=demo',{cashAccount:'111',currency:'KWD',precision:3,rows});
+      await post('event',{event:{type:'capital',date,ref,amount,cashAccount:'111'}});
+    const addRows = rows => post('accounting/bank-statement',{cashAccount:'111',currency:'KWD',precision:3,rows});
     await addRows([{date,reference:'DEPOSIT CAP-A',amount:1004},{date,reference:'DEPOSIT CAP-C',amount:1152}]);
     await visit('bank-feed');
     await page.locator('[data-action=acc-feed-auto][data-value="local:111"]').click();
@@ -330,7 +330,7 @@ test('حفظ إعدادات القائمة الاحترافية من المتص�
     assert.deepEqual(reviewed.balances,autoState.balances);
     assert.equal(byRef(reviewed,'DEPOSIT CAP-C').remainingAmount,2);
     await page.setViewportSize({width:1366,height:900});
-    await page.goto(origin+'/accounts/settings?desk=professional&section=company&mode=demo&month=2025-01',{waitUntil:'domcontentloaded'});
+    await page.goto(origin+'/accounts/settings?desk=professional&section=company&month=2025-01',{waitUntil:'domcontentloaded'});
     await page.locator('[data-action=acc-pconfig-company]').click();
     const unit = page.locator('#dialog[open] [name=currency]');
     assert.equal(await unit.inputValue(),'KWD');

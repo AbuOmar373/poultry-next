@@ -20,11 +20,11 @@ async function fixture(tenant) {
   const owner = await api('','register',{tenant,farmName:tenant,username:'owner',name:'مالك',
     email:tenant+'@example.test',password:'Temporary-owner-123'},201);
   const day = today(), start = fromDay(dayNo(day)-10);
-  await api(owner,'settings?mode=demo',{name:'اختبار',start});
-  const state = () => api(owner,'state?mode=demo&month='+day.slice(0,7));
-  const add = (type,ref,values) => api(owner,'event?mode=demo',{event:{type,ref,date:start,...values}},201);
+  await api(owner,'settings',{name:'اختبار',start});
+  const state = () => api(owner,'state?month='+day.slice(0,7));
+  const add = (type,ref,values) => api(owner,'event',{event:{type,ref,date:start,...values}},201);
   const wallet = (code,ref=code) => add('fx_account',ref,{currency:code,fxName:'Secret wallet name',precision:2});
-  const sync = 'accounting/rate-sync?mode=demo', settings = 'accounting/rate-settings?mode=demo';
+  const sync = 'accounting/rate-sync', settings = 'accounting/rate-settings';
   const schedule = enabled => api(owner,settings,{enabled},201);
   const run = async hour => runRateSchedules(await getDataSource(),new Date(day+'T'+hour+':00:00Z'));
   return {api,day,start,owner,state,add,wallet,sync,settings,schedule,run};
@@ -36,6 +36,7 @@ const table = date => Response.json([
 
 test('Exchange rate synchronization',async suite=>{
   await isolate(suite);
+  const other = await fixture('rate-isolated');
   await suite.test('Server fetch respects authorization, manual quotes, missing rates and backdated publication dates',async t=>{
     const {api,day,start,owner,state,add,wallet,sync,settings} = await fixture('rate-test');
     let requests=0;
@@ -50,7 +51,7 @@ test('Exchange rate synchronization',async suite=>{
     const user = {username:'worker',password:'Temporary-worker-123'};
     await api(owner,'users',{...user,role:'worker',name:'عامل'},201);
     const worker = await api('','login',{tenant:'rate-test',...user});
-    assert.equal((await api(worker,'state?mode=demo')).exchangeRates,undefined);
+    assert.equal((await api(worker,'state')).exchangeRates,undefined);
     await api(worker,sync,{date:day},403);
     await api(worker,settings,{enabled:true},403);
     await api(owner,sync,{date:day},400);
@@ -75,11 +76,11 @@ test('Exchange rate synchronization',async suite=>{
     assert.equal(result.journal.length,0);
     assert.equal(result.exchangeRates.enabled,false);
     assert.deepEqual(result.exchangeRates.missing,['ZZZ']);
-    assert.equal((await api(owner,'state')).fx.rates.length,0);
+    assert.equal((await other.state()).fx.rates.length,0);
   });
 
   await suite.test('Daily jobs wait for Riyadh evening, coalesce concurrent workers, and never overwrite an existing quote',async t=>{
-    const {day,state,wallet,run,schedule,api,owner} = await fixture('rate-job');
+    const {day,state,wallet,run,schedule} = await fixture('rate-job');
     await wallet('EUR');
     let requests=0;
     t.mock.method(globalThis,'fetch',async ()=>{requests++;return table(day);});
@@ -96,7 +97,7 @@ test('Exchange rate synchronization',async suite=>{
     assert.equal(result.fx.rates[0].date,day);
     assert.equal(result.exchangeRates.scheduledDay,day);
     assert.equal(result.exchangeRates.failed,false);
-    assert.equal((await api(owner,'state')).exchangeRates.enabled,false);
+    assert.equal((await other.state()).exchangeRates.enabled,false);
     assert.equal(result.events.find(e=>e.type==='fx_rate').author,'@exchange-rates');
     await schedule(false);
     assert.equal((await state()).exchangeRates.enabled,false);

@@ -5,15 +5,15 @@ import { itemBrowserTest } from './fixtures/item-browser.mjs';
 const start = '2025-01-01';
 
 async function trialBalance({ page, origin, post }, month, setup) {
-  await post('settings?mode=demo', { start, name: 'مزرعة بيّاض' });
-  const event = event => post('event?mode=demo', { event: { date: start, ...event } });
+  await post('settings', { start, name: 'مزرعة بيّاض' });
+  const event = event => post('event', { event: { date: start, ...event } });
   const journal = (ref, date, debit, credit, amount) => event({
     type: 'journal', ref, date, note: 'تمويل',
     lines: [{ account: debit, debit: amount }, { account: credit, credit: amount }],
   });
   await setup({ event, journal });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(origin + '/accounts/trial-balance?desk=professional&mode=demo&month=' + month,
+  await page.goto(origin + '/accounts/trial-balance?desk=professional&month=' + month,
     { waitUntil: 'domcontentloaded' });
   const report = page.locator('.tb-report');
   await report.waitFor();
@@ -52,7 +52,7 @@ itemBrowserTest('ميزان المراجعة يجمع الفروع مرة واح
           { code: '1601', name: 'ودائع قصيرة الأجل', parent: '160', isGroup: true },
           { code: '16011', name: 'وديعة الفرع', parent: '1601' },
           { code: '16012', name: 'وديعة احتياطية', parent: '1601' },
-        ]) await post('master?mode=demo', { kind: 'account', value: { group: 'asset', ...value } });
+        ]) await post('master', { kind: 'account', value: { group: 'asset', ...value } });
         await journal('FUND', '2025-01-05', '16011', '301', '60');
         await journal('RETURN', '2025-01-12', '301', '16011', '10');
       });
@@ -114,7 +114,7 @@ itemBrowserTest('ينقل ميزان المراجعة الفترة اليومي�
     const { report, row, field, action, params, amounts, options, download, layout } =
       await trialBalance(fixture, '2025-02', async ({ event, journal }) => {
         for (const [code, month] of [['FY1', '2025-01'], ['FY2', '2025-02']])
-          await post('accounting/professional?mode=demo', {
+          await post('accounting/professional', {
             kind: 'fiscal-year', code, version: 0, values: { name: code, from: month, to: month },
           });
         await event({ type: 'fx_account', ref: 'KWD', currency: 'KWD', precision: '3', fxName: 'دينار' });
@@ -163,7 +163,7 @@ itemBrowserTest('ينقل ميزان المراجعة الفترة اليومي�
     const ledger = page.locator('.gl-report');
     await ledger.waitFor();
     for (const [key, value] of Object.entries({
-      desk: 'professional', mode: 'demo', account: '111', glFrom: '2025-02-10', glTo: '2025-02-20', glCurrency: 'KWD',
+      desk: 'professional', mode: null, account: '111', glFrom: '2025-02-10', glTo: '2025-02-20', glCurrency: 'KWD',
     })) assert.equal(params().get(key), value, key);
     const movement = ref => ledger.locator('tbody [data-action=detail][data-value="' + ref + '"]');
     await movement('IN').waitFor();

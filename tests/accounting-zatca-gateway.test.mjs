@@ -4,10 +4,10 @@ import { requireTaxUnit, submitTaxDocument, taxParty, taxUnit } from '../lib/zat
 
 const issuer = {name:'مزرعة التجربة',vat:'310000000000003',crn:'1234567890',
   street:'الحديقة',building:'1000',district:'الشمال',city:'الرياض',postalCode:'12000'};
-const unit = (mode='demo') => ({
-  tenant:'farm1',mode,environment:mode === 'demo' ? 'simulation' : 'core',
-  issuer,initialCounter:0,deviceId:'EGS-'+mode,binarySecurityToken:'FAKE-BST-'+mode,secret:'FAKE-SECRET-'+mode,
-  sdk:{command:'/test/fatoora',config:'/test/'+mode+'.json'},
+const unit = (tenant='farm1') => ({
+  tenant,mode:'live',environment:'core',
+  issuer,initialCounter:0,deviceId:'EGS-'+tenant,binarySecurityToken:'FAKE-BST-'+tenant,secret:'FAKE-SECRET-'+tenant,
+  sdk:{command:'/test/fatoora',config:'/test/'+tenant+'.json'},
 });
 const sample = {kind:'simplified',uuid:'52a3fb13-24b3-4e36-99cb-dc9b48ebfb84',
   xml:'<TEST>فاتورة غير صالحة</TEST>',invoice_hash:Buffer.alloc(32,17).toString('base64')};
@@ -17,42 +17,53 @@ const accepted = {reportingStatus:'REPORTED',validationResults:pass};
 const submit = (status,body,row=sample) =>
   submitTaxDocument(unit(),row,async()=>Response.json(body,{status}));
 
-test('Bind each issuer, EGS, certificate and SDK profile to a single tenant and dataset',t=>{
+test('Bind each issuer, EGS, certificate and SDK profile to a single live farm',t=>{
   const previous = process.env.FARM_ZATCA_UNITS;
   t.after(()=>{
     if (previous === undefined) delete process.env.FARM_ZATCA_UNITS;
     else process.env.FARM_ZATCA_UNITS = previous;
   });
   const configure = (...units)=>{process.env.FARM_ZATCA_UNITS = JSON.stringify(units);};
-  const demo = unit(), live = unit('live');
-  configure(demo,live);
-  assert.deepEqual(requireTaxUnit('farm1','demo'),demo);
+  const live = unit(), second = unit('farm2');
+  configure(live,second);
   assert.deepEqual(requireTaxUnit('farm1','live'),live);
-  assert.equal(taxUnit('farm2','demo'),null);
-  assert.throws(()=>requireTaxUnit('farm2','live'));
+  assert.deepEqual(requireTaxUnit('farm2','live'),second);
+  assert.throws(()=>requireTaxUnit('farm3','live'));
+  configure({...live,mode:'demo',environment:'simulation'});
+  assert.equal(taxUnit('farm1','demo'),null);
+  assert.equal(taxUnit('farm1','live'),null);
   assert.deepEqual(taxParty({...issuer,name:'  '+issuer.name+' ',secret:'discard'}),issuer);
   for (const bad of [
-    {environment:'core'}, {issuer:{...issuer,crn:''}}, {deviceId:''}, {binarySecurityToken:'line\nbreak'},
-    {secret:' '}, {sdk:{...demo.sdk,command:'./fatoora'}}, {sdk:{...demo.sdk,config:'relative'}},
-    {sdk:{...demo.sdk,home:'relative'}}, {initialCounter:-1}, {initialCounter:0.5}, {initialCounter:2147483647},
+    {environment:'simulation'}, {mode:'demo'}, {issuer:{...issuer,crn:''}}, {deviceId:''}, {binarySecurityToken:'line\nbreak'},
+    {secret:' '}, {sdk:{...live.sdk,command:'./fatoora'}}, {sdk:{...live.sdk,config:'relative'}},
+    {sdk:{...live.sdk,home:'relative'}}, {initialCounter:-1}, {initialCounter:0.5}, {initialCounter:2147483647},
     {initialCounter:3,previousHash:'not-a-sha256-digest'},
   ]) {
-    configure({...demo,...bad});
-    assert.equal(taxUnit('farm1','demo'),null);
+    configure({...live,...bad});
+    assert.equal(taxUnit('farm1','live'),null);
   }
-  for (const other of [demo,{...live,deviceId:demo.deviceId},{...live,sdk:demo.sdk},
-    {...live,binarySecurityToken:demo.binarySecurityToken}]) {
-    configure(demo,other);
-    assert.equal(taxUnit('farm1','demo'),null);
+  for (const other of [live,{...second,deviceId:live.deviceId},{...second,sdk:live.sdk},
+    {...second,binarySecurityToken:live.binarySecurityToken}]) {
+    configure(live,other);
+    assert.equal(taxUnit('farm1','live'),null);
   }
-  configure({...demo,initialCounter:33,previousHash:sample.invoice_hash});
-  assert.equal(requireTaxUnit('farm1','demo').previousHash,sample.invoice_hash);
+  configure({...live,initialCounter:33,previousHash:sample.invoice_hash});
+  assert.equal(requireTaxUnit('farm1','live').previousHash,sample.invoice_hash);
   process.env.FARM_ZATCA_UNITS = '{not-json';
-  assert.equal(taxUnit('farm1','demo'),null);
+  assert.equal(taxUnit('farm1','live'),null);
 });
 
-test('Gateway uses the configured environment, fixed endpoints, UTF-8 XML and no redirects',async ()=>{
-  for (const u of [unit('demo'),unit('live')]) {
+test('Obsolete signing profiles cannot send any request',async t=>{
+  const fetch = t.mock.fn();
+  for (const fields of [{mode:'demo'}, {environment:'simulation'}]) {
+    const result = await submitTaxDocument({...unit(),...fields},sample,fetch);
+    assert.deepEqual(result,{status:'unknown',messages:[]});
+  }
+  assert.equal(fetch.mock.callCount(),0);
+});
+
+test('Gateway uses fixed core endpoints, UTF-8 XML and no redirects',async ()=>{
+  for (const u of [unit(),unit('farm2')]) {
     for (const kind of ['standard','simplified']) {
       const standard = kind === 'standard';
       let call;
@@ -60,8 +71,8 @@ test('Gateway uses the configured environment, fixed endpoints, UTF-8 XML and no
         async (url,init)=>{ call={url,init}; return Response.json(accepted); });
       // A successful reporting receipt must never clear a standard document.
       assert.equal(result.status,standard?'unknown':'reported');
-      assert.equal(call.url,'https://gw-fatoora.zatca.gov.sa/e-invoicing/'+u.environment+
-        '/invoices/'+(standard?'clearance':'reporting')+'/single');
+      assert.equal(call.url,'https://gw-fatoora.zatca.gov.sa/e-invoicing/core/invoices/'+
+        (standard?'clearance':'reporting')+'/single');
       assert.equal(call.init.method,'POST');
       assert.equal(call.init.redirect,'error');
       assert.ok(call.init.signal instanceof AbortSignal);

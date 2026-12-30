@@ -6,19 +6,16 @@ export function createHttp(ui) {
     // If another tab has signed in to a different farm, the shared session
     // cookie may have changed. The server checks this against its session.
     const account = model.user;
-    const u = path.includes('?')
-      ? path + '&mode=' + encodeURIComponent(model.mode)
-      : path + '?mode=' + encodeURIComponent(model.mode);
     let r, j;
     try {
-      r = await fetch('/api/' + u, {
+      r = await fetch('/api/' + path, {
         method,
         signal: signal ? AbortSignal.any([signal, ui.signal]) : ui.signal,
         credentials: 'same-origin',
         headers: {
           'X-Farm-Language': lang,
           ...(account ? { 'X-Farm-Tenant': account.tenant } : {}),
-          ...(account && method === 'POST' && model.state?.mode === model.mode && model.state.baseCurrency
+          ...(account && method === 'POST' && model.state?.baseCurrency
             ? { 'X-Farm-Currency': model.state.baseCurrency } : {}),
           ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}),
         },

@@ -11,11 +11,11 @@ test('المقاصة العكسية عبر الكشف المحلي والمزو�
     if (previous===undefined) delete process.env.FARM_BANK_CONNECTIONS;
     else process.env.FARM_BANK_CONNECTIONS=previous;
   });
-  const connection={tenant,mode:'demo',provider:'plaid',cashAccount:'111',clientId:'private-client',
+  const connection={tenant,mode:'live',provider:'plaid',cashAccount:'111',clientId:'private-client',
     clientSecret:'private-secret',accountId:'private-bank-id',accessToken:'private-access'};
   process.env.FARM_BANK_CONNECTIONS=JSON.stringify([connection]);
   t.mock.method(globalThis,'fetch',async url=>{
-    assert.equal(url,'https://sandbox.plaid.com/transactions/get');
+    assert.equal(url,'https://production.plaid.com/transactions/get');
     return Response.json({total_transactions:1,transactions:[{account_id:connection.accountId,
       transaction_id:'abc',date:later,pending:false,iso_currency_code:'SAR',amount:-7.5,name:'External'}]});
   });
@@ -30,15 +30,15 @@ test('المقاصة العكسية عبر الكشف المحلي والمزو�
   const create=name=>api('','register',{tenant:name,username:'owner',name:'Owner',farmName:'Farm',
     email:name+'@example.test',password});
   const owner=await create(tenant),other=await create(tenant+'-other');
-  for (const cookie of [owner,other]) await api(cookie,'settings?mode=demo',{name:'Farm',start},200);
+  for (const cookie of [owner,other]) await api(cookie,'settings?mode=live',{name:'Farm',start},200);
   await api(owner,'users',{username:'worker',name:'Worker',role:'worker',password});
   const worker=await api('','login',{tenant,username:'worker',password},200);
-  const post=(path,body,status)=>api(owner,'accounting/'+path+'?mode=demo',body,status);
-  const state=()=>api(owner,'state?mode=demo&month=2025-01');
+  const post=(path,body,status)=>api(owner,'accounting/'+path+'?mode=live',body,status);
+  const state=()=>api(owner,'state?mode=live&month=2025-01');
   const cash={cashAccount:'111',currency:'SAR',precision:2};
   const window={cashAccount:'111',from:start,to:later};
-  await api(owner,'event?mode=demo',{event:{type:'capital',date:later,ref:'CAP',amount:'7.5',cashAccount:'111'}});
-  await api(owner,'master?mode=demo',{kind:'account',value:{code:'119',group:'asset',cash:true,name:'Other'}});
+  await api(owner,'event?mode=live',{event:{type:'capital',date:later,ref:'CAP',amount:'7.5',cashAccount:'111'}});
+  await api(owner,'master?mode=live',{kind:'account',value:{code:'119',group:'asset',cash:true,name:'Other'}});
   await post('bank-statement',{...cash,rows:[{date:day,amount:-400,reference:'REV-1'},
     {date:later,amount:-500,reference:'REV-2'},{date:day,amount:150,reference:'CREDIT'}]});
   await post('bank-statement',{...cash,cashAccount:'119',rows:[{date:day,amount:-750,reference:'OTHER'}]});
@@ -50,9 +50,9 @@ test('المقاصة العكسية عبر الكشف المحلي والمزو�
   const offset=(data,status=201)=>post('bank-offset',{...cash,...data},status);
   const undo=(ref,status)=>offset({ref,reason:'Reversal'},status);
   const link={rows:[credit,a],allocatedAmount:400};
-  await api(worker,'accounting/bank-offset?mode=demo',{...cash,...link},403);
-  await api(other,'accounting/bank-offset?mode=demo',{...cash,...link},400);
-  await api(owner,'accounting/bank-offset?mode=live',{...cash,...link},400);
+  await api(worker,'accounting/bank-offset?mode=live',{...cash,...link},403);
+  await api(other,'accounting/bank-offset?mode=live',{...cash,...link},400);
+  await api(owner,'accounting/bank-offset?mode=demo',{...cash,...link},400);
   for (const patch of [{allocatedAmount:401},{allocatedAmount:0},{allocatedAmount:0.5},{precision:3},{currency:'USD'},
     {rows:[credit,row('OTHER')]},{rows:[credit,credit]},{rows:[a,b]},{rows:[credit,{...a,manual:undefined}]},
     {rows:[{...credit,manual:true},a]},{rows:[credit,{...a,date:later}]},{rows:[credit,{...a,remainingAmount:300}]}])
@@ -86,7 +86,7 @@ test('المقاصة العكسية عبر الكشف المحلي والمزو�
   assert.deepEqual(restored.journal,initial.journal);
   // The wallet reference intentionally equals the cash code. All amounts
   // stay in the wallet's own three-decimal precision throughout the undo.
-  await api(owner,'event?mode=demo',{event:{type:'fx_account',ref:'111',currency:'KWD',precision:3,
+  await api(owner,'event?mode=live',{event:{type:'fx_account',ref:'111',currency:'KWD',precision:3,
     date:start,fxName:'Kuwait'}});
   const wallet={fxAccount:'111',currency:'KWD',precision:3};
   await post('bank-statement',{...wallet,rows:[{date:day,amount:750,reference:'FX-IN'},
@@ -106,6 +106,6 @@ test('المقاصة العكسية عبر الكشف المحلي والمزو�
   await post('bank-account',{action:'disable',ref:'BANK',version:1});
   await undo(local.ref,400);
   await post('bank-account',{action:'enable',ref:'BANK',version:2});
-  await api(owner,'close?mode=demo',{month:'2025-01',confirmed:true},200);
+  await api(owner,'close?mode=live',{month:'2025-01',confirmed:true},200);
   await undo(local.ref,400);
 });

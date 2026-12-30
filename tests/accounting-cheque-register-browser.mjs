@@ -5,15 +5,15 @@ import {itemBrowserTest} from './fixtures/item-browser.mjs';
 itemBrowserTest('تمييز وارد الشيكات وصادرها وتجميع بنود السند وتحديث مطابقتها دون مضاعفة القيد',
   'cheque-register',async ({page,origin,post,submit})=>{
     const start='2025-01-01',date='2025-01-07',due='2025-01-23';
-    await post('settings?mode=demo',{name:'مزرعة النخيل',start});
-    const add=event=>post('event?mode=demo',{event:{date:start,...event}});
-    const entry=event=>post('accounting/payment-entry?mode=demo',{action:'submit',version:0,event:{
+    await post('settings',{name:'مزرعة النخيل',start});
+    const add=event=>post('event',{event:{date:start,...event}});
+    const entry=event=>post('accounting/payment-entry',{action:'submit',version:0,event:{
       date,cashAccount:'111',paymentMode:'BOOK',referenceDate:due,...event}});
-    const state=async()=>await (await page.request.get(origin+'/api/state?mode=demo&month=2025-01')).json();
-    const url=origin+'/accounts/cheque-register?mode=demo&month=2025-01&desk=professional';
+    const state=async()=>await (await page.request.get(origin+'/api/state?month=2025-01')).json();
+    const url=origin+'/accounts/cheque-register?month=2025-01&desk=professional';
     const open=()=>page.goto(url,{waitUntil:'domcontentloaded'});
     await add({type:'open_cash',ref:'OPEN',amount:'10000'});
-    await add({type:'bank_profile',ref:'BANK',name:'بنك التدريب',cashAccount:'111',accountType:'جاري',accountTail:'0709'});
+    await add({type:'bank_profile',ref:'BANK',name:'بنك الاختبار',cashAccount:'111',accountType:'جاري',accountTail:'0709'});
     await add({type:'cheque_template',ref:'PRINT',name:'الفرع',width:175,height:80,dateLeft:10,dateTop:10,
       payeeLeft:65,payeeTop:26,amountLeft:10,amountTop:27});
     await open();

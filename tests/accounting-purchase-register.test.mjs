@@ -23,9 +23,9 @@ async function setup(name) {
   const password='Temporary-owner-123',tenant='purchase-'+name;
   const owner = await api('','register',{tenant,username:'owner',password,name:'مالك',
     email:tenant+'@example.test',farmName:tenant},201);
-  const command = (path,body,status)=>api(owner,path+'?mode=demo',body,status);
+  const command = (path,body,status)=>api(owner,path,body,status);
   const purchase = (path,body,status)=>command('accounting/purchase-'+path,body,status);
-  const state = (token=owner)=>api(token,'state?mode=demo&month=2025-02');
+  const state = (token=owner)=>api(token,'state?month=2025-02');
   const post = (event,status=201)=>command('event',{event},status);
   await command('settings',{name:'بيّاض',start:'2025-01-01'});
   await post({type:'open_cash',date:'2025-01-01',ref:'CAP',amount:'1000'});
@@ -47,14 +47,15 @@ test('فواتير الشراء',async t=>{
     assert.equal(before.purchaseDrafts[0].lines[0].taxTemplate,'VAT');
     assert.equal(before.invoices.length,0);
     assert.equal((await command('backup')).dataset.purchaseDrafts.length,1);
-    assert.deepEqual((await api(owner,'state')).purchaseDrafts,[]);
+    await api(owner,'state?mode=demo',undefined,400);
+    assert.equal((await api(owner,'state')).purchaseDrafts[0].ref,'D1');
     await api(owner,'users',{role:'warehouse',username:'store',name:'مخزن',password},201);
     const worker=await api('','login',{tenant,username:'store',password});
     for (const key of ['purchaseDrafts','cancelledPurchases','purchaseHolds','purchaseReceipts','purchaseOrganization'])
       assert.equal((await state(worker))[key],undefined);
     for (const op of ['draft','payment','receipt','receipt-cancel','hold','cancel','organize'])
-      await api(worker,'accounting/purchase-'+op+'?mode=demo',{},403);
-    await api(worker,'event?mode=demo',{event:{...invoice('W'),...line,lines:undefined}},403);
+      await api(worker,'accounting/purchase-'+op,{},403);
+    await api(worker,'event',{event:{...invoice('W'),...line,lines:undefined}},403);
     await post(invoice('D1'),400);
     await post({...invoice('B'),supplierBill:old.supplierBill},400);
     await command('accounting/sales-draft',{action:'save',version:0,event:{type:'sale',date,ref:'D1'}},400);
@@ -93,7 +94,8 @@ test('فواتير الشراء',async t=>{
     assert.equal(paid.fx.settlements.find(r=>r.ref===foreign.paymentRef).realized,0);
   });
 
-  await t.test('تعليق الفاتورة يمنع أوامر الدفع والسداد الفردي والجماعي ومطابقة الدفعات المقدمة حتى تاريخ الرفع',async()=>{
+  await t.test('تعليق الفاتورة يمنع أوامر الدفع والسداد الفردي والجماعي ومطابقة الدفعات المقدمة حتى تاريخ الرفع',async s=>{
+    s.mock.timers.enable({apis:['Date'],now:Date.parse('2025-02-09T23:59:00+03:00')});
     const {command,purchase,post,state}=await setup('hold');
     await post(invoice('A'));
     await post(invoice('B'));
@@ -103,7 +105,7 @@ test('فواتير الشراء',async t=>{
     const ref = entries[0].invoice;
     const other = ref==='A'?'B':'A';
     const holds = (action,releaseDate,status=200)=>purchase('hold',{invoices:[ref],action,releaseDate},status);
-    await holds('reschedule','2025-01-11',400);
+    await holds('reschedule','2025-02-12',400);
     await holds('hold',date,400);
     await holds('hold');
     assert(!proposedMatches(await state()).some(row=>row.invoice===ref));
@@ -118,10 +120,11 @@ test('فواتير الشراء',async t=>{
     await holds('reschedule','2025-02-10');
     assert.equal((await state()).purchaseHolds[0].releaseDate,'2025-02-10');
     await post({...invoicePayment,date:'2025-02-09'},400);
+    s.mock.timers.tick(120000);
     await post({...invoicePayment,date:'2025-02-10'});
     await holds('release');
     assert.deepEqual((await state()).purchaseHolds,[]);
-    const batch = {...payment,date:'2025-02-11'};
+    const batch = {...payment,date:'2025-02-10'};
     await purchase('payment',batch,201);
     assert((await purchase('payment',batch,201)).alreadySaved);
     assert.equal((await state()).invoices.find(i=>i.ref===ref).balance,3100);

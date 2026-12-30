@@ -4,13 +4,13 @@ import {itemBrowserTest} from './fixtures/item-browser.mjs';
 itemBrowserTest('تحديد تاريخ موحّد لبندي قيد وتعديله وإلغاؤه والتصفية بتاريخ مرجع التحويل',
   'bank-date-batch',async ({page,origin,post,submit})=>{
     const start='2025-01-01',date='2025-01-05',day='2025-01-09',later='2025-01-10',refDate='2025-01-13';
-    await post('settings?mode=demo',{name:'مزرعة التسوية',start});
-    await post('master?mode=demo',{kind:'account',value:{code:'119',cash:true,group:'asset',name:'Bank'}});
-    await post('event?mode=demo',{event:{type:'journal',ref:'BR-PAIR',date,note:'إيداعان',lines:[
+    await post('settings',{name:'مزرعة التسوية',start});
+    await post('master',{kind:'account',value:{code:'119',cash:true,group:'asset',name:'Bank'}});
+    await post('event',{event:{type:'journal',ref:'BR-PAIR',date,note:'إيداعان',lines:[
       {account:'111',debit:'4.12'},{account:'213',credit:'6.13'},{account:'111',debit:'2.01'}]}});
-    await post('accounting/payment-entry?mode=demo',{action:'submit',version:0,event:{type:'transfer',ref:'BR-TRANSFER',
+    await post('accounting/payment-entry',{action:'submit',version:0,event:{type:'transfer',ref:'BR-TRANSFER',
       date,cashAccount:'111',toAccount:'119',amount:'1',referenceNo:'BR-REF',referenceDate:refDate}});
-    const url=origin+'/accounts/bank-reconciliation?mode=demo&month=2025-01&desk=professional&account=111&bfView=dates';
+    const url=origin+'/accounts/bank-reconciliation?month=2025-01&desk=professional&account=111&bfView=dates';
     await page.goto(url,{waitUntil:'domcontentloaded'});
     const list=page.locator('[data-br-dates]');
     const pair=list.locator('tbody tr').filter({hasText:'BR-PAIR'});

@@ -86,7 +86,7 @@ export function previewStatement(source, { state, today, tr }, account) {
     return { date, transactionRef, ...(lineNo ? { lineNo } : {}), amount,
       ...(partial && {allocatedAmount:Math.abs(amount)}) };
   });
-  const latest = state.mode === 'live' ? today() : '2099-12-31';
+  const latest = today();
   return rows.map((row) => {
     const key = keyFor(row.transactionRef, row.lineNo);
     const match = posted.get(key);

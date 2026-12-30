@@ -7,7 +7,7 @@ import { analyticsView } from '../public/accounting-analytics.js';
 import { bookView } from '../public/accounting-books.js';
 import { render as setupView } from '../public/accounting-setup.js';
 
-const demo = JSON.parse(readFileSync(new URL('./fixtures/demo.json', import.meta.url), 'utf8'));
+const referenceLedger = JSON.parse(readFileSync(new URL('./fixtures/reference-ledger.json', import.meta.url), 'utf8'));
 const stateOf = (data) => ({ ...compute(data, '2026-06'), events: data.events, items: data.items });
 const context = (state, filters) => ({
   state, params: new URLSearchParams(filters), tr: (key) => key, TYPE: TYPES,
@@ -58,10 +58,10 @@ test('تفصل روابط الميزانية أهداف السنة عن حركة
 });
 
 test('Trial balance, general ledger and financial statements reconcile with the cost engine', () => {
-  const state = stateOf(demo);
+  const state = stateOf(referenceLedger);
   const june = csv('trial-balance', state);
   const total = june.at(-1);
-  const may = compute(demo, '2026-05');
+  const may = compute(referenceLedger, '2026-05');
   assert.equal(total[1], may.trialTotal / 100);
   assert.equal(total[1], total[2]);
   assert.equal(total[3], total[4]);
@@ -149,7 +149,7 @@ test('All financial views escape account names and notes and preserve the ledger
 });
 
 test('Flock profitability and item analysis use the actual egg count and allocated cost', () => {
-  const state = stateOf(demo);
+  const state = stateOf(referenceLedger);
   const eggs = analysis('item-sales', state).find(([name]) => name === 'بيض');
   assert.equal(eggs[2], 21000);
   assert.equal(eggs[7], state.report.cogs / 100);
@@ -164,7 +164,7 @@ test('Flock profitability and item analysis use the actual egg count and allocat
 });
 
 test('يعرض تقرير مبيعات الأصناف السماد بوحدة الصنف بعد التحويل دون حركة مستودع', () => {
-  const data = structuredClone(demo);
+  const data = structuredClone(referenceLedger);
   data.items.push({ code: 'MNR', name: 'سماد عضوي', unit: 'كجم', group: 'other',
     linkedToFlock: true, flockProduct: 'manure' });
   const sale = data.events.find(e => e.product === 'manure');

@@ -1,4 +1,3 @@
-import { loadReferenceFarm } from './fixtures/reference-farm.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -21,7 +20,7 @@ if (testUrl) {
 }
 const { handle } = await import('../lib/server.mjs');
 const { closeDatabase } = await import('../lib/database.mjs');
-test('API: المصادقة، فصل التجربة، الحفظ، منع التكرار، الصلاحيات، الإقفال', async (t) => {
+test('API: المصادقة، رفض طلبات النطاق الملغى، الحفظ، منع التكرار، الصلاحيات، الإقفال', async (t) => {
   t.after(async () => {
     await closeDatabase();
     if (admin) {
@@ -54,22 +53,13 @@ test('API: المصادقة، فصل التجربة، الحفظ، منع الت
   assert.equal(setup.status, 201);
   assert.equal(setup.data.user.language, 'en');
   cookie = setup.cookie;
-  await loadReferenceFarm();
-  const s = await request('state?mode=demo&month=2026-06');
-  assert.equal(s.status, 200);
-  assert.equal(s.data.report.result, 506119);
-  assert.equal(s.data.trialTotal, 32639316);
-  assert.equal((await request('close', { mode: 'demo', month: '2026-06', confirmed: true })).status, 200);
-  assert.equal(
-    (
-      await request('event', {
-        mode: 'demo',
-        event: { type: 'capital', ref: 'LOCK', date: '2026-06-30', amount: '5' },
-      })
-    ).status,
-    400,
-  );
-  assert.equal((await request('reopen', { mode: 'demo', reason: 'اختبار' })).status, 200);
+  assert.equal(Object.hasOwn((await request('session')).data.user, 'legacyDemo'), false);
+  for (const query of ['mode=demo', 'mode=live&mode=demo', 'mode=demo&mode=live', 'mode=unknown']) {
+    assert.equal((await request('state?' + query)).status, 400);
+    assert.equal((await request('settings?' + query, { name: 'Invalid', start: '2025-01-01' })).status, 400);
+  }
+  assert.equal((await request('settings?mode=live', { mode: 'demo', name: 'Invalid', start: '2025-01-01' })).status, 400);
+  assert.equal((await request('event', { mode: 'demo', event: { type: 'capital', ref: 'LOCK', date: '2026-06-30', amount: '5' } })).status, 400);
   const live = await request('state?mode=live');
   assert.equal(live.data.report.cash, 0);
   assert.equal(live.data.events.length, 0);
@@ -203,8 +193,8 @@ test('API: المصادقة، فصل التجربة، الحفظ، منع الت
     const sessionLanguage = async (token) => (await request('session', undefined, token)).data.user.language;
     assert.equal(await sessionLanguage(cookie), 'en');
     assert.equal(await sessionLanguage(worker.cookie), 'hi');
-    assert.equal((await request('state?mode=demo')).data.name, 'Egg farm — demo');
-    assert.match((await request('state?mode=demo', undefined, worker.cookie)).data.name, /उदाहरण/);
+    assert.equal((await request('state')).data.name, 'My farm');
+    assert.match((await request('state', undefined, worker.cookie)).data.name, /मेरा फ़ार्म/);
     assert.equal((await request('language', { language: 'ar' }, '')).status, 401);
     for (const language of ['fr', '', null, ['en'], undefined]) {
       assert.equal((await request('language', { language }, worker.cookie)).status, 400);

@@ -6,7 +6,6 @@ export function createFarmModel(section, view) {
     stopLanguageUpdates: null,
     user: null,
     state: null,
-    mode: 'live',
     month: '',
     page: section === 'login' ? 'dashboard' : section,
     accountingPath: view ? '/accounts/' + view : '/accounts',

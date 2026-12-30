@@ -4,7 +4,7 @@ import { generateReportPdf, renderReportHtml } from '../lib/monthly-report-pdf.m
 import { chromiumPath } from '../lib/renewal-export.mjs';
 
 const snapshot = {
-  farm: 'مزرعة التجربة', month: '2026-01', mode: 'demo', currency: 'SAR',
+  farm: 'مزرعة التجربة', month: '2026-01', mode: 'live', currency: 'SAR',
   start: '2026-01-01', end: '2026-01-31', version: 1, reconstructed: true,
   closedAt: null, closedBy: null, createdAt: '2026-08-15T22:30:00Z',
   sections: [

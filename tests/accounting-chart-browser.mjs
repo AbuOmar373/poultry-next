@@ -4,7 +4,7 @@ import { itemBrowserTest } from './fixtures/item-browser.mjs';
 
 itemBrowserTest('الشجرة المحاسبية تجمع الأرصدة وتفتح أستاذ المجموعة وتحفظ تغييرات الحساب الفرعي',
   'chart-browser', async ({ page, origin, post, submit }) => {
-    const address = origin + '/accounts/chart-of-accounts?desk=professional&mode=demo&month=2025-02';
+    const address = origin + '/accounts/chart-of-accounts?desk=professional&month=2025-02';
     const tree = page.locator('.acc-coa');
     const row = code => tree.locator('[data-coa-code="' + code + '"] > .coa-row');
     const action = name => page.locator('[data-action="' + name + '"]');
@@ -43,19 +43,19 @@ itemBrowserTest('الشجرة المحاسبية تجمع الأرصدة وتف�
       await expand();
     };
 
-    await post('settings?mode=demo', { start: '2024-12-01', name: 'مزرعة بيّاض' });
+    await post('settings', { start: '2024-12-01', name: 'مزرعة بيّاض' });
     for (const value of [
       { code: '160', name: 'الودائع', isGroup: true },
       { code: '1601', name: 'ودائع قصيرة الأجل', parent: '160', isGroup: true },
       { code: '16011', name: 'وديعة الفرع', parent: '1601' },
-    ]) await post('master?mode=demo', { kind: 'account', value: { group: 'asset', ...value } });
+    ]) await post('master', { kind: 'account', value: { group: 'asset', ...value } });
     // The old year's entry contributes only to the opening balance. The
     // unrelated entry must never appear in the group's general ledger.
     for (const [ref, date, account, amount] of [
       ['PREV', '2024-12-22', '16011', '10'],
       ['CURRENT', '2025-01-12', '16011', '90.01'],
       ['OUTSIDE', '2025-02-03', '111', '30.02'],
-    ]) await post('event?mode=demo', { event: { type: 'journal', ref, date, note: 'تمويل',
+    ]) await post('event', { event: { type: 'journal', ref, date, note: 'تمويل',
       lines: [{ account, debit: amount }, { account: '301', credit: amount }] } });
 
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -173,7 +173,7 @@ itemBrowserTest('الشجرة المحاسبية تجمع الأرصدة وتف�
     await tree.waitFor();
     await expand();
     await row('16011').locator('.coa-balance').waitFor();
-    await post('accounting/professional?mode=demo', {
+    await post('accounting/professional', {
       kind: 'policy', code: 'policy', version: 0, values: { showBalances: false },
     });
     await action('acc-coa-refresh').click();

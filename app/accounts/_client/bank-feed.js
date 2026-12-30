@@ -5,7 +5,7 @@ export async function submitBankFilters(ui,open,form,raw) {
   const {model,i18n:{tr}}=ui;
   const {bfFrom:from,bfTo:to,bankAccount,...fields}=raw;
   const warn=()=>{form.querySelector('[role=alert]').textContent=tr('راجع الحساب والفترة وفلاتر الحركات البنكية.');};
-  if (!ledgerDate(from) || !ledgerDate(to) || from>to || from<model.state.start || model.mode==='live' && to>ui.format.today() ||
+  if (!ledgerDate(from) || !ledgerDate(to) || from>to || from<model.state.start || to>ui.format.today() ||
     raw.bfMin && raw.bfMax && Number(raw.bfMin)>Number(raw.bfMax)) return warn();
   const previous=model.accountingPath;
   const query=new URLSearchParams(previous.split('?')[1]);

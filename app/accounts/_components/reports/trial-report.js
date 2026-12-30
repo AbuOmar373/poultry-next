@@ -12,7 +12,7 @@ const max=(a,b)=>a>b?a:b;
 function period(ctx,from,interactive) {
   const {state,params,tr}=ctx;
   const start=state.start || state.history[0].month+'-01';
-  const ceiling=state.mode==='live' && ctx.today ? ctx.today() : '2099-12-31';
+  const ceiling=ctx.today?.() ?? '2099-12-31';
   const limit=min(ceiling,trialEnd(state.month));
   const years=trialYears(state).map(y=>({...y,first:max(start,y.from+'-01'),last:min(ceiling,trialEnd(y.to))}))
     .filter(y=>y.first<=y.last);

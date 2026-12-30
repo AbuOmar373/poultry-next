@@ -9,7 +9,7 @@ import {trialBalance} from '../app/accounts/_components/reports/trial-report.js'
 const month='2025-02', start='2024-12-01';
 const row=(f,code)=>f.rows.find(r=>r.code===code);
 function stateOf(events,extra={}) {
-  const data={mode:'demo',name:'Farm',start,barns:[],locations:[],items:[],events,...extra};
+  const data={mode:'live',name:'Farm',start,barns:[],locations:[],items:[],events,...extra};
   return {...data,...compute(data,month)};
 }
 

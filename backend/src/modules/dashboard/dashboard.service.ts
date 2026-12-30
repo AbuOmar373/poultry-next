@@ -10,7 +10,7 @@ export class DashboardService {
   async state({ store, u, lang, t, url, language, mode, json }: FarmContext) {
     const data = await store.localizedData(mode, lang, t);
     const query = StateQueryDto.from(url);
-    const month = query.month || (mode === 'demo' && await store.legacyDemo() ? '2026-06' : today().slice(0, 7));
+    const month = query.month || today().slice(0, 7);
     const totals = compute(data, month, t);
     const result = safeState(data, totals, u, allowedTypes(u), finance(u));
     if (finance(u)) {

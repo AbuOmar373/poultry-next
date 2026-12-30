@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import demo from './fixtures/demo.json' with { type: 'json' };
+import referenceLedger from './fixtures/reference-ledger.json' with { type: 'json' };
 import { buildMonthlyReport } from '../lib/monthly-report.mjs';
 
 test('Cost follows the cycle from rearing through production, sales and egg inventory', () => {
-  const feb = buildMonthlyReport(demo, '2026-02');
+  const feb = buildMonthlyReport(referenceLedger, '2026-02');
   const flock = feb.flocks[0];
   assert.equal(flock.initialCount, 1000);
   assert.equal(flock.openingBirds, 980);
@@ -15,7 +15,7 @@ test('Cost follows the cycle from rearing through production, sales and egg inve
   assert.equal(flock.rearing.parts.chicks, 0);
   assert.equal(flock.rearing.closing, 1808853);
 
-  const { summary, flocks: [f], sections, cash, incomeRows } = buildMonthlyReport(demo, '2026-06');
+  const { summary, flocks: [f], sections, cash, incomeRows } = buildMonthlyReport(referenceLedger, '2026-06');
   assert.equal(summary.phase, 'إنتاج');
   assert.equal(f.rearing.opening, 3371133);
   assert.equal(f.rearing.transferred, 3371133);

@@ -62,11 +62,6 @@ export function createWidgets(ui) {
       ? pill(tr('مقفل'), 'closed')
       : pill(tr('تكلفة مبدئية'), 'open');
   }
-  function demoNote() {
-    return model.mode === 'demo'
-      ? `<div class="hero-note">${I('help')}<span><strong>${tr('وضع التدريب')} ·</strong> ${tr('جرّب تسجيل الحركات هنا دون التأثير على سجلات المزرعة الفعلية.')}</span></div>`
-      : `<div class="hero-note" style="background:#f0f6ee;border-color:#d7e4d4;color:#41654d">${I('check')}<span><strong>${tr('بيانات فعلية')} ·</strong> ${tr('تُحفظ العمليات في قاعدة مزرعتك. راجع المستندات قبل اعتماد التكلفة.')}</span></div>`;
-  }
   function costBars(rows) {
     const costs = {};
     for (const r of rows) for (const [k, v] of Object.entries(r.costs ?? {})) costs[k] = (costs[k] ?? 0) + v;
@@ -116,7 +111,7 @@ export function createWidgets(ui) {
   }
   function csv(name, heads, rows) {
     download(
-      'bayyad-' + model.user.tenant + '-' + model.mode + '-' + model.month + '-' + name + '.csv',
+      'bayyad-' + model.user.tenant + '-' + model.month + '-' + name + '.csv',
       '\ufeff' + [heads, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n'),
       'text/csv;charset=utf-8',
     );
@@ -124,7 +119,7 @@ export function createWidgets(ui) {
 
   return {
     periodRows, toast, stockUnits, btn, refText, eventBtn, panel, resultClass, header,
-    pill, currentStatus, demoNote, metrics, trend, costBars, table, barnName, list,
+    pill, currentStatus, metrics, trend, costBars, table, barnName, list,
     empty, locName, itemName, csv, selectedEvents, download, selectedRows,
   };
 }

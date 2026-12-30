@@ -15,7 +15,7 @@ const journal = event('journal', 'JV', {note:'متكرر',lines:[
 const part = event('clearance','C1',{transactionRef:'JV',cashAccount:'111',lineNo:3,allocatedAmount:701});
 const finish = {...part,ref:'C2',date:feb,allocatedAmount:304};
 function context(events, view='bank-reconciliation', month='2026-02') {
-  const data = { start:date, mode:'demo', items:[], locations:[], barns:[], baseCurrency:'KWD', events };
+  const data = { start:date, mode:'live', items:[], locations:[], barns:[], baseCurrency:'KWD', events };
   const field = (name,label,value) => ({name,label,value});
   const ctx = {
     state:{...data,...compute(data,month),closedThrough:'2026-01-31'},
@@ -27,7 +27,7 @@ function context(events, view='bank-reconciliation', month='2026-02') {
     },
     btn:(_,action,value)=>action+'/'+value,link:String,refText:String,pill:String,panel:(_,hint,body)=>body,
     field:String,list:JSON.stringify,df:field,tf:field,nf:field,noteField:()=>field('note','note'),
-    defaultDate:()=>feb,newRef:()=> 'MATCH',
+    today:()=>'2026-02-28',defaultDate:()=>feb,newRef:()=> 'MATCH',
     csv:(_,heads,rows)=>rows.map(row=>{
       assert.equal(heads.length,row.length);
       return Object.fromEntries(heads.map((h,i)=>[h,row[i]]));

@@ -51,7 +51,7 @@ export function salesRows(ctx) {
   const {state,tr} = ctx;
   const purchase = ctx.view==='purchase-invoices';
   const cutoff = invoiceCutoff(ctx);
-  const asOf = state.mode==='live'?ctx.today():cutoff;
+  const asOf = ctx.today();
   const activeHolds = activePurchaseHolds(state,asOf);
   const {events,invoices} = partyDocuments(ctx,cutoff);
   const deliveries = new Map();

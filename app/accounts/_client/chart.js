@@ -9,11 +9,10 @@ const toggle = '[data-action=acc-coa-toggle]';
 // Keep navigation choices separate from the ledger and from other farms.
 export function createChart(ui,context) {
   const {model,root} = ui;
-  let session,mode,options;
+  let session,options;
   function current() {
-    if (session!==model.user || mode!==model.mode || !options) {
+    if (session!==model.user || !options) {
       session = model.user;
-      mode = model.mode;
       options = treeOptions();
     }
     return options;

@@ -19,13 +19,13 @@ const events = [
   event('receive', 'R2', { invoice: 'I', amount: '80' }, '2026-02-12'),
   event('return_item', 'RT', { invoice: 'I', qty: '1', note: 'damage', cashAccount: '111', refundAmount: '20' }, '2026-03-01'),
 ];
-const state = { start, events, mode: 'demo',
+const state = { start, events, mode: 'live',
   ...compute({ start, events, items: [{ code: 'F', group: 'feed' }], locations: [{ code: 'MAIN' }], barns: [] }, '2026-03') };
 
 function run(view, params, csv = true, data = state) {
   const E = v => String(v).replaceAll('<', '&lt;');
   return render({ state:data, view, TYPE: TYPES, month: data.month, monthName: String,
-    today: () => '2026-03-10', tr: String, E, F: String, M: String, params: new URLSearchParams(params),
+    today: () => '2026-03-31', tr: String, E, F: String, M: String, params: new URLSearchParams(params),
     link: (_, title) => E(title), btn: E, panel: (...args) => args.join(' '), table: (h, rows) => JSON.stringify(rows),
     csv: (_, heads, rows) => {
       for (const row of rows) assert.equal(row.length, heads.length);
@@ -59,7 +59,7 @@ test('Wallet receipts and payments stay separate from SAR cash and signed value 
     event('receive','CASH',{invoice:'S',amount:'10',cashAccount:'111',settlementRateRef:'FEB'},feb),
     event('pay','W-OUT',{invoice:'P',amount:'20',fxAccount:'USD',settlementRateRef:'FEB'},feb),
   ];
-  const data = {start,events:docs,mode:'demo',
+  const data = {start,events:docs,mode:'live',
     ...compute({start,events:docs,items:[{code:'F',group:'feed'}],locations:[{code:'MAIN'}],barns:[]},'2026-02')};
   const receipts = run('sales-payment-summary',{period:'all'},true,data);
   assert.deepEqual(receipts[0],[party,1,431.25,0,-43.12,40,160,0,0,200,200.63,12.5]);
@@ -71,7 +71,7 @@ test('Wallet receipts and payments stay separate from SAR cash and signed value 
   assert.deepEqual(run('payment-period',{side:'ap'},true,data).at(-1).slice(10),[75,0,0,80]);
   assert.deepEqual(run('payment-period',{},true,data).at(-1).slice(10),[262.5,40,0,240]);
   const taxed = [...docs.slice(0,-1),{...docs.at(-1),withholdingRate:'10'}];
-  const paid = {start,events:taxed,mode:'demo',
+  const paid = {start,events:taxed,mode:'live',
     ...compute({start,events:taxed,items:[{code:'F',group:'feed'}],locations:[{code:'MAIN'}],barns:[]},'2026-02')};
   assert.deepEqual(run('payment-period',{side:'ap'},true,paid).at(-1).slice(10),[75,0,8,72]);
   assert.equal(run('receivables-summary',{},true,data)[0].at(-1),data.report.receivables/100);

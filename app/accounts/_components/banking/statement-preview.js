@@ -4,9 +4,9 @@ import {mountRegion} from './statement-region.js';
 
 // A saved mapping holds column positions and formats, never transaction
 // data. Only restore it for this profile, account and exact column sequence.
-async function preferenceKey({tenant,sessionKey,state},account,header) {
+async function preferenceKey({tenant,sessionKey},account,header) {
   if (!tenant || !sessionKey?.username || !header || !globalThis.crypto?.subtle) return '';
-  const fields=[tenant,sessionKey.username,state.mode,account.key,account.currency,header];
+  const fields=[tenant,sessionKey.username,'live',account.key,account.currency,header];
   const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(fields)));
   return 'bayyad.statement.'+Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('');
 }

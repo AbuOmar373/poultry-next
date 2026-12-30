@@ -11,7 +11,7 @@ export function createRegister(ui,context,openAccounting,{
   let s,identity,session,month;
   function current() {
     if (model.page!=='accounts' || model.accountingPath.split('?')[0]!==path) return;
-    const key = 'bayyad.'+prefix+'.'+JSON.stringify([model.user.tenant,model.user.username,model.mode]);
+    const key = 'bayyad.'+prefix+'.'+JSON.stringify([model.user.tenant,model.user.username,'live']);
     if (!s || session!==model.user || identity!==key || month!==model.month) {
       s = preferences();
       session = model.user;

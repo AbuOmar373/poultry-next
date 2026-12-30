@@ -26,9 +26,9 @@ test('إنشاء مستند من حركة البنك ومطابقة جميع أ�
     email:'bank-entry@example.test',password},201);
   await api(owner,'users',{username:'worker',role:'worker',name:'عامل',password},201);
   const worker=await api('','login',{tenant,username:'worker',password});
-  const post=(path,data,status=201)=>api(owner,path+'?mode=demo',data,status);
-  const state=()=>api(owner,'state?mode=demo&month=2025-01');
-  const send=(body,status=201,cookie=owner)=>api(cookie,'accounting/bank-entry?mode=demo',body,status);
+  const post=(path,data,status=201)=>api(owner,path+'?mode=live',data,status);
+  const state=()=>api(owner,'state?mode=live&month=2025-01');
+  const send=(body,status=201,cookie=owner)=>api(cookie,'accounting/bank-entry?mode=live',body,status);
   await post('settings',{name:'Farm',start},200);
   await post('master',{kind:'account',value:{code:'119',group:'asset',cash:true,name:'بنك آخر'}});
   for (const event of [
@@ -54,7 +54,7 @@ test('إنشاء مستند من حركة البنك ومطابقة جميع أ�
   await t.test('مقارنة المبالغ المصدرية وعزل المزرعة والحساب والاتجاه والصلاحية',async()=>{
     const q=request('journal','INV',['IN'],{lines:[{account:'406',credit:'32'}]});
     await send(q,403,worker);
-    await api(owner,'accounting/bank-entry',q,400);
+    await api(owner,'accounting/bank-entry?mode=demo',q,400);
     for (const change of [{cashAccount:'119'},{currency:'KWD'},{precision:3},{rows:[]},
       {rows:q.rows.concat(q.rows)}, {rows:[{...q.rows[0],remainingAmount:3100}]},
       {lines:[{account:'111',credit:'32'}]}, {lines:[{account:'406',credit:'33'}]}])

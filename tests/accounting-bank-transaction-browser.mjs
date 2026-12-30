@@ -4,17 +4,17 @@ import {itemBrowserTest} from './fixtures/item-browser.mjs';
 itemBrowserTest('تحرير طرف الحركة ومرجعها وتصفية تاريخ المرجع ثم اعتماد معاينة التسوية البنكية',
   'br-transaction',async ({page,origin,post,submit})=>{
     const start='2025-01-01',referenceDate='2025-01-03',date='2025-01-08';
-    const url=origin+'/accounts/bank-reconciliation?mode=demo&month=2025-01&desk=professional&account=111&bfView=match';
-    const state=async()=>await (await page.request.get(origin+'/api/state?mode=demo&month=2025-01')).json();
-    await post('settings?mode=demo',{name:'مزرعة الاختبار',start});
+    const url=origin+'/accounts/bank-reconciliation?month=2025-01&desk=professional&account=111&bfView=match';
+    const state=async()=>await (await page.request.get(origin+'/api/state?month=2025-01')).json();
+    await post('settings',{name:'مزرعة الاختبار',start});
     for (const [n,party] of [[1,'العميل الأول'],[2,'العميل الثاني']]) {
       const invoice='AR-'+n,ref='PAY-'+n;
-      await post('event?mode=demo',{event:{type:'open_due',date:start,ref:invoice,party,direction:'ar',amount:'24'}});
-      await post('accounting/payment-entry?mode=demo',{action:'submit',version:0,event:{
+      await post('event',{event:{type:'open_due',date:start,ref:invoice,party,direction:'ar',amount:'24'}});
+      await post('accounting/payment-entry',{action:'submit',version:0,event:{
         type:'receive',ref,date,cashAccount:'111',amount:'24',entries:[{invoice,amount:'24'}],
         partyRef:invoice,referenceNo:'REF-'+n,referenceDate}});
     }
-    await post('accounting/bank-statement?mode=demo',{cashAccount:'111',precision:2,currency:'SAR',rows:[
+    await post('accounting/bank-statement',{cashAccount:'111',precision:2,currency:'SAR',rows:[
       {date,amount:2400,reference:'STATEMENT-9',memo:'Original deposit'}]});
     const [{id}]=(await state()).bankFeed.rows;
     await page.goto(url,{waitUntil:'domcontentloaded'});

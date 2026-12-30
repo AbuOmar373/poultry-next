@@ -78,7 +78,7 @@ test('Reports escape names and export the same schedule without action cells', (
   const tr = key => key;
   const events = [deferred, plan, sub, charge];
   const ctx = {
-    tr, state: state(events), month: '2024-03', params: new URLSearchParams(), E: s => String(s).replaceAll('<', '&lt;'),
+    tr, state: state(events), today: () => '2024-04-30', month: '2024-03', params: new URLSearchParams(), E: s => String(s).replaceAll('<', '&lt;'),
     M: String, monthName: String, panel: (...args) => args.join(' '), table: (_heads, rows) => JSON.stringify(rows),
     btn: (title, action, ref) => [title, action, ref].join(' '), link: tr, csv: (_name, heads, rows) => {
       for (const row of rows) assert.equal(row.length, heads.length);

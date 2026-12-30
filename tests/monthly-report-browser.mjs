@@ -30,21 +30,25 @@ test('معاينة يناير وإقفاله وتنزيل PDF ومراجعة إ�
     }
     assert(origin, 'تعذّر تشغيل خادم الاختبار');
     browser = await chromium.launch({ executablePath: await chromiumPath(), headless: true });
-    const page = await browser.newPage({ viewport: { width: 1366, height: 900 }, locale: 'ar-SA' });
-    page.setDefaultTimeout(25000);
     const errors = [];
-    page.on('pageerror', error => errors.push(error.message));
-    page.on('response', r => {
-      if (!r.ok() && new URL(r.url()).pathname.startsWith('/api/')) errors.push(r.url() + ' ' + r.status());
-    });
-    const post = async (path, data) => {
-      const response = await page.request.post(origin + '/api/' + path, { headers: { Origin: origin }, data });
+    async function openPage() {
+      const page = await browser.newPage({ viewport: { width: 1366, height: 900 }, locale: 'ar-SA' });
+      page.setDefaultTimeout(25000);
+      page.on('pageerror', error => errors.push(error.message));
+      page.on('response', r => {
+        if (!r.ok() && new URL(r.url()).pathname.startsWith('/api/')) errors.push(r.url() + ' ' + r.status());
+      });
+      return page;
+    }
+    const page = await openPage();
+    const post = async (path, data, target = page) => {
+      const response = await target.request.post(origin + '/api/' + path, { headers: { Origin: origin }, data });
       assert(response.ok(), path + ' ' + response.status());
     };
     await post('setup', { username: 'owner', name: 'المالك', password: 'Temporary-owner-123' });
     await loadReferenceFarm();
-    await page.goto(origin + '/reports?mode=demo&month=2026-01&tab=close', { waitUntil: 'domcontentloaded' });
-    assert.equal(await page.locator('#mode').inputValue(), 'demo');
+    await page.goto(origin + '/reports?month=2026-01&tab=close', { waitUntil: 'domcontentloaded' });
+    assert.equal(await page.locator('#mode').count(), 0);
     assert.equal(await page.locator('#month').inputValue(), '2026-01');
 
     const action = version => page.locator(`[data-action=monthly-view][data-value="${version}"]:visible`).first();
@@ -75,7 +79,7 @@ test('معاينة يناير وإقفاله وتنزيل PDF ومراجعة إ�
         page.waitForResponse(r => new URL(r.url()).pathname === '/api/close'),
         page.locator('[data-action=close-period]').click(),
       ]);
-      assert.equal(new URL(response.url()).searchParams.get('mode'), 'demo');
+      assert.equal(new URL(response.url()).searchParams.get('mode'), null);
       assert.partialDeepStrictEqual(await response.json(), {
         closedThrough: '2026-01-31', report: { status: 'current', version, pdfStatus: 'ready' },
       });
@@ -83,7 +87,7 @@ test('معاينة يناير وإقفاله وتنزيل PDF ومراجعة إ�
       await action(version).waitFor();
     }
     async function download(link) {
-      const [file] = await Promise.all([page.waitForEvent('download'), link.click()]);
+      const [file] = await Promise.all([link.page().waitForEvent('download'), link.click()]);
       const data = await readFile(await file.path());
       assert.equal(data.subarray(0, 5).toString(), '%PDF-');
       return data;
@@ -98,7 +102,7 @@ test('معاينة يناير وإقفاله وتنزيل PDF ومراجعة إ�
     await page.locator('#reopen-form button[type=submit]').click();
     await action('').waitFor();
     await view(1, /أُعيد فتح الفترة/, '84,400.00');
-    await post('event?mode=demo', { event: { type: 'capital', ref: 'FIX', date: '2026-01-31', amount: 5 } });
+    await post('event', { event: { type: 'capital', ref: 'FIX', date: '2026-01-31', amount: 5 } });
     await page.reload({ waitUntil: 'domcontentloaded' });
     await view('', /مسودة/, '84,405.00');
     await approve(2);
@@ -111,23 +115,26 @@ test('معاينة يناير وإقفاله وتنزيل PDF ومراجعة إ�
 
     // A separate pre-upgrade dataset can reconstruct January without
     // triggering a new close or attributing that approval to today's owner.
-    await post('settings', { name: 'مزرعة قائمة', start: '2026-01-01' });
-    await post('event', { event: { type: 'capital', ref: 'OPEN', date: '2026-01-01', amount: 100 } });
+    const historical = await openPage();
+    await post('register', { tenant: 'archive-browser', username: 'archiveowner', name: 'المالك',
+      email: 'archive@example.test', password: 'Temporary-owner-123', farmName: 'مزرعة قائمة' }, historical);
+    await post('settings', { name: 'مزرعة قائمة', start: '2026-01-01' }, historical);
+    await post('event', { event: { type: 'capital', ref: 'OPEN', date: '2026-01-01', amount: 100 } }, historical);
     await transact(db => db.prepare(
-      "UPDATE datasets SET closed_through='2026-01-31' WHERE tenant_id='main' AND mode='live'",
+      "UPDATE datasets SET closed_through='2026-01-31' WHERE tenant_id='archive-browser' AND mode='live'",
     ).run());
-    await page.goto(origin + '/reports?month=2026-01&tab=close', { waitUntil: 'domcontentloaded' });
-    await page.locator('[data-action=monthly-reconstruct]').click();
-    await action(1).waitFor();
-    const link = await action(1).getAttribute('href');
-    const response = await page.request.get(new URL(link, origin).href);
+    await historical.goto(origin + '/reports?month=2026-01&tab=close', { waitUntil: 'domcontentloaded' });
+    await historical.locator('[data-action=monthly-reconstruct]').click();
+    const edition = historical.locator('[data-action=monthly-view][data-value="1"]:visible').first();
+    const link = await edition.getAttribute('href');
+    const response = await historical.request.get(new URL(link, origin).href);
     assert.match(response.headers()['content-type'], /text\/html/);
     assert.match(response.headers()['cache-control'], /no-store/);
     const html = await response.text();
     assert.match(html, /أُعيد تكوين هذا التقرير/);
     assert.match(html, /غير محفوظ/);
     assert.doesNotMatch(html, /اعتمد الإقفال|84,400\.00/);
-    assert.notDeepEqual(await download(page.locator('a.monthly-download[download]')), oldPdf);
+    assert.notDeepEqual(await download(historical.locator('a.monthly-download[download]')), oldPdf);
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();

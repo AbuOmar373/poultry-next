@@ -91,14 +91,14 @@ test('تحمّل المعاينة قارئ الكشف وعامل PDF من الم
   assert.equal((await preview('/vendor/pdfjs-dist/package.json')).status,404);
 });
 
-test('تستعيد الروابط السجل والتبويب وفترة التقرير ووضع التدريب', () => {
-  const context = new URLSearchParams('mode=demo&month=2026-06&password=secret&next=other');
+test('تستعيد الروابط السجل والتبويب وفترة التقرير', () => {
+  const context = new URLSearchParams('mode=live&month=2026-06&password=secret&next=other');
   const href = workspaceURL('/items?code=F01#uom', context);
-  assert.equal(href, '/items?code=F01&mode=demo&month=2026-06#uom');
+  assert.equal(href, '/items?code=F01&month=2026-06#uom');
   for (const url of [
     href, '/settings?view=translations', '/reports?tab=journal&flock=F01&account=111&month=2026-06',
-    '/accounts/general-ledger?account=111&from=2026-04&mode=demo&month=2026-06',
-    '/accounts/settings?desk=professional&section=fiscal-year&mode=demo&month=2026-06',
+    '/accounts/general-ledger?account=111&from=2026-04&month=2026-06',
+    '/accounts/settings?desk=professional&section=fiscal-year&month=2026-06',
     '/accounts/trial-balance?desk=professional',
     '/accounts/purchase-invoices?party=xyz&status=unpaid&period=all',
     '/unit-conversions?category=mass&from=kg&to=gram', '/units?new=1&category=mass',
@@ -117,7 +117,12 @@ test('ترفض وجهات العودة الخارجية والمسارات ال�
     assert.equal(adminReturnURL(url), null);
   }
   assert.equal(farmRoute('/settings?view=secret&password=secret&email=a&code=123#x').url, '/settings');
-  assert.equal(farmRoute('/reports?tab=constructor&month=2026-13&mode=other').url, '/reports');
+  assert.equal(farmRoute('/reports?tab=constructor&month=2026-13&mode=other').url, '/');
+  for (const mode of ['demo', 'live&mode=demo', 'demo&mode=live']) {
+    const url = '/items?code=F01&mode=' + mode + '#uom';
+    assert.equal(farmRoute(url).url, '/');
+    assert.equal(workspaceURL(url, new URLSearchParams()), '/');
+  }
   assert.equal(farmRoute('/accounts/general-ledger?from=2026-13&account=bad&token=test').url, '/accounts/general-ledger');
   assert.equal(farmRoute('/accounts/settings?desk=other&section=company').url, '/accounts/settings');
   assert.equal(farmRoute('/accounts/budget?desk=professional&section=company').url, '/accounts/budget?desk=professional');

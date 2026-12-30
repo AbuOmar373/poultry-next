@@ -344,7 +344,7 @@ function editInvoice(ctx,type,source,action) {
   const origin = amendedFrom ? tr('تعديل الفاتورة الملغاة')+' · '+amendedFrom :
     draft ? tr('مسودة')+' · '+source.ref : source ? tr('نسخة من')+' · '+source.ref : tr('فاتورة متعددة البنود');
   dialog((sale ? tr('فاتورة بيع') : tr('فاتورة شراء')) + ' · ' + origin,
-    state.name + ' · ' + (state.mode === 'demo' ? tr('وضع التدريب') : tr('بيانات المزرعة الفعلية')),
+    state.name,
     formHTML(id,fields,body,`data-type="${type}"`));
   const form = document.getElementById(id);
   bindInvoiceTaxFields(form,state);
@@ -732,7 +732,6 @@ function printNote(ctx,note,bill) {
   ]);
   dialog(title,note.ref,`<article class="acc-invoice">
     <div class="rowline"><strong>${E(state.name)}</strong><span class="caption">${E(tr('بيّاض'))} · ${E(currency(ctx,note.foreign))}</span></div>
-    ${state.mode === 'demo' ? '<p class="callout warning">' + E(tr('وضع التدريب')) + '</p>' : ''}
     <h2>${E(title)}</h2><p class="caption">${E(sale ? tr('إشعار صادر للعميل.') : tr('إشعار وارد من المورد.'))}</p>
     ${copy}<div class="total-row"><span>${E(tr('الإجمالي'))}</span>${amount(values.total)}</div>
     <p class="caption">${E(tr('نسخة إدارية'))}</p></article>

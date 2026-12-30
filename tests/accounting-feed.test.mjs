@@ -2,16 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bankConnections, fetchBankFeed } from '../lib/bank-feed.mjs';
 import { FarmError } from '../lib/engine.mjs';
-import { open, payload, render } from '../public/accounting-feed.js';
+import { activeConnections, open, payload, render } from '../public/accounting-feed.js';
 import { automaticMatches } from '../public/bank-fx.js';
 
 const lean = {
-  mode:'demo', tenant:'a', cashAccount:'111', provider:'lean', clientId:'test-app', clientSecret:'test-secret',
+  mode:'live', tenant:'a', cashAccount:'111', provider:'lean', clientId:'test-app', clientSecret:'test-secret',
   entityId:'a2345678-1234-1234-1234-123456789012', accountId:'b2345678-1234-1234-1234-123456789012',
 };
-const plaid = {mode:'demo',tenant:'a',cashAccount:'1601',provider:'plaid',clientId:'test-app',
+const plaid = {mode:'live',tenant:'a',cashAccount:'1601',provider:'plaid',clientId:'test-app',
   clientSecret:'test-secret',accountId:'abc-account',accessToken:'test-access'};
-const query = {mode:'demo',tenant:'a',cashAccount:'111',from:'2024-03-01',to:'2024-03-31'};
+const query = {mode:'live',tenant:'a',cashAccount:'111',from:'2024-03-01',to:'2024-03-31'};
 const foreign = (provider, fxAccount, currency, precision) =>
   ({ ...provider, cashAccount:undefined, fxAccount, currency, precision });
 const walletQuery = fxAccount => ({ ...query, cashAccount:undefined, fxAccount });
@@ -20,7 +20,7 @@ const txn = {
   transaction_id:'unique', credit_debit_indicator:'CREDIT', amount:{amount:45.10,currency:'SAR'},
   transaction_information:'Payment 123456789012', booking_date_time:'2024-03-31T20:00:00Z',
 };
-const token = () => Response.json({token_type:'Bearer',access_token:'demo-bank-token',expires_in:3600});
+const token = () => Response.json({token_type:'Bearer',access_token:'mock-bank-token',expires_in:3600});
 const page = (transactions,number=0,total=transactions.length,size=100) => Response.json({
   status:'OK',data:{transactions,page:{number,size,total_elements:total,total_pages:Math.ceil(total/size)}},
 });
@@ -34,27 +34,31 @@ function configure(t, entries) {
   process.env.FARM_BANK_CONNECTIONS = JSON.stringify(entries);
 }
 
-test('Bank credentials fail closed on malformed or ambiguous mappings and never cross tenant or mode', async t => {
+test('Bank credentials reject malformed, ambiguous, foreign or obsolete mappings before contacting a provider', async t => {
   configure(t,[lean,plaid]);
-  const publicData = bankConnections('a','demo');
+  const publicData = bankConnections('a','live');
   assert.equal(publicData.length,2);
+  assert(publicData.every(account=>account.sandbox===false));
   assert.deepEqual(Object.keys(publicData[0]).sort(),['cashAccount','id','provider','sandbox']);
   assert.doesNotMatch(JSON.stringify(publicData),/2345678|abc-account|test-access|test-secret|test-app/);
-  assert.deepEqual(bankConnections('b','demo'),[]);
-  assert.deepEqual(bankConnections('a','live'),[]);
+  assert.deepEqual(bankConnections('b','live'),[]);
+  assert.deepEqual(bankConnections('a','demo'),[]);
   const fetch = t.mock.fn();
-  for (const fields of [{tenant:'b'},{mode:'live'},{mode:''},{cashAccount:'111?extra'},
+  for (const fields of [{tenant:'b'},{mode:'demo'},{mode:''},{cashAccount:'111?extra'},
     {from:'2024-02-30'},{from:'2024-02-01'},{from:'2024-04-01'}])
     await assert.rejects(fetchBankFeed({...query,...fields},{fetch}),FarmError);
   for (const entries of [[lean, {...lean,tenant:'b'}], [lean, {...plaid,cashAccount:'111'}],
-    [{...lean,accountId:'fake/?secret=1'}], [{...lean,mode:'live'}], [{...lean,provider:'arbitrary'}],
+    [{...lean,accountId:'fake/?secret=1'}], [{...lean,mode:'demo'}], [{...lean,provider:'arbitrary'}],
     [{...lean,clientSecret:''}], {}, null]) {
     process.env.FARM_BANK_CONNECTIONS = JSON.stringify(entries);
-    assert.deepEqual(bankConnections('a','demo'),[]);
+    assert.deepEqual(bankConnections('a','live'),[]);
     await assert.rejects(fetchBankFeed(query,{fetch}),FarmError);
   }
-  process.env.FARM_BANK_CONNECTIONS = 'not valid JSON';
+  process.env.FARM_BANK_CONNECTIONS = JSON.stringify([{...plaid,mode:'demo'}]);
   assert.deepEqual(bankConnections('a','demo'),[]);
+  await assert.rejects(fetchBankFeed({...query,mode:'demo',cashAccount:plaid.cashAccount},{fetch}),FarmError);
+  process.env.FARM_BANK_CONNECTIONS = 'not valid JSON';
+  assert.deepEqual(bankConnections('a','live'),[]);
   assert.equal(fetch.mock.callCount(),0);
 });
 
@@ -76,27 +80,27 @@ test('Lean KSA uses server OAuth, exact date range, pagination, UTC posting date
   assert.deepEqual(a.rows.map(row => [row.date,row.amount]),[['2024-03-31',4510],['2024-03-02',-1234]]);
   assert.equal(a.rows[0].description,'Payment ••••9012');
   assert.equal(calls.length,5);
-  assert.equal(calls[0][0],'https://auth.sandbox.sa.leantech.me/oauth2/token');
+  assert.equal(calls[0][0],'https://auth.sa.leantech.me/oauth2/token');
   assert.deepEqual(Object.fromEntries(calls[0][1].body),{
     client_id:lean.clientId,client_secret:lean.clientSecret,grant_type:'client_credentials',scope:'api',
   });
   for (const [url, init] of calls.slice(1)) {
     const endpoint = new URL(url);
-    assert.equal(endpoint.origin,'https://sandbox.sa.leantech.me');
+    assert.equal(endpoint.origin,'https://api2.sa.leantech.me');
     assert.equal(endpoint.pathname,'/data/v2/accounts/' + lean.accountId + '/transactions');
     assert.equal(endpoint.searchParams.get('entity_id'),lean.entityId);
     assert.equal(endpoint.searchParams.get('start_date'),query.from);
     assert.equal(endpoint.searchParams.get('end_date'),query.to);
-    assert.equal(init.headers.Authorization,'Bearer demo-bank-token');
+    assert.equal(init.headers.Authorization,'Bearer mock-bank-token');
     assert.equal(init.redirect,'error');
     assert.equal(init.method,'GET');
   }
-  process.env.FARM_BANK_CONNECTIONS = JSON.stringify([{...lean,mode:'live'}]);
-  const live = await fetchBankFeed({...query,mode:'live'},{fetch});
+  process.env.FARM_BANK_CONNECTIONS = JSON.stringify([{...lean,tenant:'b'}]);
+  const other = await fetchBankFeed({...query,tenant:'b'},{fetch});
   assert.equal(calls[5][0],'https://auth.sa.leantech.me/oauth2/token');
   assert.equal(new URL(calls[6][0]).origin,'https://api2.sa.leantech.me');
-  assert.notEqual(live.connection.id,a.connection.id);
-  assert.notEqual(live.rows[0].id,a.rows[0].id);
+  assert.notEqual(other.connection.id,a.connection.id);
+  assert.notEqual(other.rows[0].id,a.rows[0].id);
 });
 
 test('Untrusted provider failures, duplicates, cross-account data and inconsistent totals reject the whole bank pull', async t => {
@@ -118,7 +122,7 @@ test('Untrusted provider failures, duplicates, cross-account data and inconsiste
     const fetch = async url => url.includes('oauth2') ? token() : error();
     await assert.rejects(fetchBankFeed(query,{fetch}), e => {
       assert(e instanceof FarmError);
-      assert.doesNotMatch(e.message,/test-secret|demo-bank-token|https:|account_id/);
+      assert.doesNotMatch(e.message,/test-secret|mock-bank-token|https:|account_id/);
       return true;
     });
   }
@@ -137,7 +141,7 @@ test('Plaid transactions are scoped to a selected account and use positive withd
   const result = await fetchBankFeed({...query,cashAccount:plaid.cashAccount},{fetch});
   assert.deepEqual(result.rows.map(r => r.amount),[-125,5000]);
   assert.deepEqual(calls,[0,2].map(offset => [
-    'https://sandbox.plaid.com/transactions/get','error',{offset,count:100,account_ids:[plaid.accountId]},
+    'https://production.plaid.com/transactions/get','error',{offset,count:100,account_ids:[plaid.accountId]},
   ]));
   records[1].account_id = 'other';
   await assert.rejects(fetchBankFeed({...query,cashAccount:plaid.cashAccount},{fetch}),FarmError);
@@ -148,14 +152,14 @@ test('FX targets require a real non-SAR currency, explicit precision and an unam
   const ref = 'محفظة 1'.padEnd(80,'x');
   const other = {...foreign(plaid,ref,'KWD',3),accountId:'second'};
   configure(t,[lean,wallet,other]);
-  const [cash,usd,kwd] = bankConnections('a','demo');
+  const [cash,usd,kwd] = bankConnections('a','live');
   assert.deepEqual([cash.cashAccount,usd.fxAccount,kwd.fxAccount],['111','111',ref]);
   assert.deepEqual(Object.keys(usd).sort(),['currency','fxAccount','id','precision','provider','sandbox']);
   assert.equal(new Set([cash.id,usd.id,kwd.id]).size,3);
   assert.doesNotMatch(JSON.stringify([cash,usd,kwd]),/2345678|abc-account|test-access|test-secret|test-app/);
   const fetch = t.mock.fn();
   for (const request of [{...query,fxAccount:'111'},walletQuery(undefined),walletQuery(111),walletQuery(''),
-    {...walletQuery('111'),mode:'live'},{...walletQuery('111'),tenant:'b'}])
+    {...walletQuery('111'),mode:'demo'},{...walletQuery('111'),tenant:'b'}])
     await assert.rejects(fetchBankFeed(request,{fetch}),FarmError);
   const badFields = [
     {cashAccount:'123'}, {cashAccount:null}, {currency:'SAR'}, {currency:'usd'}, {currency:'ZZZ'},
@@ -171,7 +175,7 @@ test('FX targets require a real non-SAR currency, explicit precision and an unam
     [wallet,{...other,tenant:'b',accountId:wallet.accountId.toUpperCase()}],
   ]) {
     process.env.FARM_BANK_CONNECTIONS = JSON.stringify(entries);
-    assert.deepEqual(bankConnections('a','demo'),[]);
+    assert.deepEqual(bankConnections('a','live'),[]);
     await assert.rejects(fetchBankFeed(walletQuery('111'),{fetch}),FarmError);
   }
   assert.equal(fetch.mock.callCount(),0);
@@ -187,7 +191,7 @@ test('Lean keeps the external account identity and exact signed wallet minor uni
   process.env.FARM_BANK_CONNECTIONS = JSON.stringify([account]);
   transactions = [
     {...txn,amount:{currency:'KWD',amount:'12.345000'},
-      transaction_information:'Deposit test-secret demo-bank-token '+lean.accountId},
+      transaction_information:'Deposit test-secret mock-bank-token '+lean.accountId},
     {...txn,credit_debit_indicator:'DEBIT',transaction_id:'two',amount:{currency:'KWD',amount:0.001}},
   ];
   const feed = await fetchBankFeed({...request,precision:0,currency:'JPY'},{fetch});
@@ -195,7 +199,7 @@ test('Lean keeps the external account identity and exact signed wallet minor uni
   assert.equal(legacy.rows[0].id,feed.rows[0].id);
   assert.deepEqual(feed.rows.map(r => [r.fxAccount,r.currency,r.precision,r.amount]),
     [['111','KWD',3,12345],['111','KWD',3,-1]]);
-  assert.doesNotMatch(JSON.stringify(feed),/2345678|demo-bank-token|test-secret|test-app/);
+  assert.doesNotMatch(JSON.stringify(feed),/2345678|mock-bank-token|test-secret|test-app/);
   await assert.rejects(fetchBankFeed(query,{fetch}),FarmError);
   for (const amount of [{currency:'USD',amount:'1'}, {amount:'1'}, {currency:'kwd',amount:1},
     ...['1.0001','0.000','1.23test',-1,'-1','',null,{},'99999999999.999'].map(amount=>({currency:'KWD',amount}))]) {
@@ -252,7 +256,7 @@ test('Automatic cash matches respect references, cheque maturity and competing c
 
 test('The bank page keeps setup guidance on empty farms and only allows precise, uncleared cash movements', t => {
   configure(t,[lean]);
-  const state = {mode:'demo',start:'2024-03-03',closedThrough:'2024-03-04',accounts:{111:['Account']},
+  const state = {mode:'live',start:'2024-03-03',closedThrough:'2024-03-04',accounts:{111:['Account']},
     chartOfAccounts:[{code:'111',cash:true},{code:'112',cash:true}],clearances:[{cashAccount:'111',transactionRef:'CLEARED'}],
     events:[],journal:[]};
   const tr = x => x;
@@ -263,9 +267,13 @@ test('The bank page keeps setup guidance on empty farms and only allows precise,
     tf:(name,label,value)=>({name,label,value}),df:(name,label,value)=>({name,label,value}),
     sf:(name,label,choices)=>({name,label,choices}),newRef:()=> 'B',formHTML:(id,fields,body,attrs)=>({id,fields,body,attrs}),
     dialog:(_title,_subtitle,data)=>{form=data;}};
-  assert.match(render(ctx),/لا يوجد ربط صالح/);
+  assert.match(render(ctx),/لا يوجد ربط بنكي نشط/);
+  assert.match(render(ctx),/بيئة الإنتاج/);
+  const connections = bankConnections('a','live');
+  state.bankFeed = {connections:[{...connections[0],sandbox:true}],rows:[]};
+  assert.deepEqual(activeConnections(state),[]);
   const row = {id:'subject',cashAccount:'111',description:'<unsafe>',amount:175,date:'2024-03-05'};
-  state.bankFeed = {connections:bankConnections('a','demo'),rows:[row]};
+  state.bankFeed = {connections,rows:[row]};
   for (const [ref,date,account,debit,credit] of [
     ['VALID','2024-03-04','111',175,0],['FUTURE','2024-03-06','111',175,0],['CLEARED','2024-03-04','111',175,0],
     ['WRONG','2024-03-04','112',175,0],['DEBIT','2024-03-04','111',0,175],['OTHER','2024-03-04','111',174,0],

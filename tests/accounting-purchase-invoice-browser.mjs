@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { addMonths, today } from '../lib/engine.mjs';
 import { itemBrowserTest } from './fixtures/item-browser.mjs';
 
-const period = 'mode=demo&month=2025-02';
+const period = 'month=2025-02';
 const supplier = 'مورد الحبوب';
 
 async function purchases({page,origin,post,submit},seed=[]) {
-  await post('settings?mode=demo',{start:'2025-01-01',name:'مزرعة بيّاض'});
-  await post('event?mode=demo',{event:{type:'capital',date:'2025-01-01',ref:'OPEN',amount:'500',cashAccount:'111'}});
-  for (const ref of seed) await post('event?mode=demo',{event:{
+  await post('settings',{start:'2025-01-01',name:'مزرعة بيّاض'});
+  await post('event',{event:{type:'capital',date:'2025-01-01',ref:'OPEN',amount:'500',cashAccount:'111'}});
+  for (const ref of seed) await post('event',{event:{
     type:'purchase',ref,party:supplier,date:'2025-02-03',dueDate:'2025-03-20',supplierBill:'BILL-'+ref,
     billDate:'2025-02-02',item:'F01',qty:'2',location:'MAIN',price:'5',
   }});
@@ -187,7 +188,9 @@ itemBrowserTest('إيصال الشراء وتعليق سداد المورد وت
     assert.equal((await snapshot()).purchaseReceipts[0].cancelled,true);
 
     const reason = 'فرق في الكمية';
-    await changeHold('hold',{reason,releaseDate:'2025-03-15'});
+    // Holds must remain active today even when the invoice is historical.
+    const current = today(), extended = addMonths(current,2);
+    await changeHold('hold',{reason,releaseDate:addMonths(current,1)});
     await page.reload({waitUntil:'domcontentloaded'});
     await row('PO-A').locator('[data-status=temporary]').waitFor();
     assert.equal(await row('PO-A').locator('[data-action=settle]').count(),0);
@@ -199,10 +202,10 @@ itemBrowserTest('إيصال الشراء وتعليق سداد المورد وت
     const held = await snapshot();
     assert.equal(held.purchaseHolds[0].reason,reason);
     assert.deepEqual(held.balances,before.balances);
-    await changeHold('reschedule',{releaseDate:'2025-04-05'});
-    assert.equal((await snapshot()).purchaseHolds[0].releaseDate,'2025-04-05');
+    await changeHold('reschedule',{releaseDate:extended});
+    assert.equal((await snapshot()).purchaseHolds[0].releaseDate,extended);
     // The same check must apply to a direct payment request outside the list.
-    const blocked = await page.request.post(origin+'/api/event?mode=demo',{headers:{Origin:origin},data:{
+    const blocked = await page.request.post(origin+'/api/event',{headers:{Origin:origin},data:{
       event:{type:'pay',date:'2025-02-21',ref:'BLOCKED',invoice:'PO-A',cashAccount:'111',amount:'1'},
     }});
     assert.equal(blocked.status(),400);

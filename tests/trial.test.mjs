@@ -170,7 +170,7 @@ test('الأشهر الثلاثة المجانية واختيار الباقة �
     t.mock.timers.tick(1000);
     for (const session of [ownerSession, workerSession]) {
       assert.equal((await api('session', session)).user, null);
-      for (const path of ['state', 'state?mode=demo', 'backup', 'subscription'])
+      for (const path of ['state', 'state?mode=live', 'backup', 'subscription'])
         await api(path, session, undefined, 401);
       await api('users', session, worker, 401);
     }

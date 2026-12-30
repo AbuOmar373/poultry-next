@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {profitParams,profitPeriod} from '../public/profit-filters.js';
 
-const state={start:'2024-02-15',month:'2025-06',mode:'demo'};
+const state={start:'2024-02-15',month:'2025-06',mode:'live'};
 function dates(filters={},custom={},from) {
   return profitPeriod({state:{...state,...custom},params:new URLSearchParams(filters),
     tr:String,today:()=>'2025-06-14'},from);
@@ -13,11 +13,11 @@ test('تبدأ الأرباح والخسائر بالسنة المالية ال�
   const report=dates();
   assert.equal(report.frequency,'yearly');
   assert.equal(report.range,false);
-  assert.deepEqual(report.periods,[{first:'2025-01-01',last:'2025-06-30',label:'2025'}]);
-  assert.equal(dates({},{mode:'live'}).last,'2025-06-14');
+  assert.deepEqual(report.periods,[{first:'2025-01-01',last:'2025-06-14',label:'2025'}]);
+  assert.equal(dates({},{month:'2025-05'}).last,'2025-05-31');
   const periods=dates({plStart:'2024-01',plEnd:'2025-01',plFreq:'half'});
   assert.deepEqual(spans(periods),[
-    ['2024-02-15','2024-06-30'],['2024-07-01','2024-12-31'],['2025-01-01','2025-06-30'],
+    ['2024-02-15','2024-06-30'],['2024-07-01','2024-12-31'],['2025-01-01','2025-06-14'],
   ]);
   const legacy=dates({from:'2024-01'},{},'2024-02');
   assert.equal(legacy.range,true);
@@ -63,7 +63,7 @@ test('لا تعرض الفترات المعكوسة أو السنوات المف
     assert(report.error);
     assert.deepEqual(report.periods,[]);
   }
-  assert(dates({plTo:'2025-06-15'},{mode:'live'}).error);
+  assert(dates({plTo:'2025-06-15'}).error);
   assert(dates({from:'2025-07'},{},'2025-01').error);
 });
 

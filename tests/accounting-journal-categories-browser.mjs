@@ -3,12 +3,12 @@ import {itemBrowserTest} from './fixtures/item-browser.mjs';
 
 itemBrowserTest('تختار اليومية مجموعة استقطاع المورد وتعيد تسعير القيد حسب تاريخ النسبة وحساب الشركة',
   'journal-categories',async({page,origin,post,submit})=>{
-    const period='mode=demo&month=2025-02';
+    const period='month=2025-02';
     const group='محلي',party='مورد الخدمات';
-    await post('settings?mode=demo',{start:'2025-01-01',name:'مزرعة بيّاض'});
-    await post('accounts?mode=demo',{code:'2901',name:'استقطاع محلي',group:'liability',accountType:'Tax'});
-    await post('event?mode=demo',{event:{ref:'CAP',type:'capital',date:'2025-01-01',cashAccount:'111',amount:'500'}});
-    await post('accounting/professional?mode=demo',{kind:'tax-withholding-category',code:'SERV',version:0,
+    await post('settings',{start:'2025-01-01',name:'مزرعة بيّاض'});
+    await post('accounts',{code:'2901',name:'استقطاع محلي',group:'liability',accountType:'Tax'});
+    await post('event',{event:{ref:'CAP',type:'capital',date:'2025-01-01',cashAccount:'111',amount:'500'}});
+    await post('accounting/professional',{kind:'tax-withholding-category',code:'SERV',version:0,
       values:{name:'خدمات',account:'2901',associations:[{party,group,side:'supplier'}],rates:[
         {group,rate:'5',fromDate:'2025-01-01',toDate:'2025-01-31'},
         {group,rate:'8',fromDate:'2025-02-01',toDate:'2025-02-28'},

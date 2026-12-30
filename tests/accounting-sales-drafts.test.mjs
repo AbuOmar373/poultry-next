@@ -61,7 +61,6 @@ async function checkDrafts() {
   assert.equal((await state()).salesDrafts.length,1);
   assert.equal((await api(owner,'backup')).dataset.salesDrafts.length,1);
   assert.deepEqual((await api(other,'state')).salesDrafts,[]);
-  assert.deepEqual((await api(owner,'state?mode=demo')).salesDrafts,[]);
   assert.equal((await state(worker)).salesDrafts,undefined);
   assert.equal((await state(worker)).cancelledSales,undefined);
   await api(worker,path,{action:'delete',...identity(setup)},403);

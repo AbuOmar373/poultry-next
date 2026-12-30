@@ -86,7 +86,7 @@ test('استقطاع الزيادة على فاتورة باليورو أو عن
     e('fx_rate','US',{currency:'USD',purpose:'market',fxRate:'3.75'}),
     e('fx_rate','EU',{currency:'EUR',purpose:'market',fxRate:'4.125'}),
     e('fx_buy','BUY',{fxAccount:'WALLET',units:'200',rateRef:'US',cashAccount:'111'})];
-  const ledger=(...rows)=>compute({events:[...events,...rows],professional:[category],mode:'demo',start:date,barns:[],
+  const ledger=(...rows)=>compute({events:[...events,...rows],professional:[category],mode:'live',start:date,barns:[],
     items:[{code:'F01',name:'علف',group:'feed'}],locations:[{code:'MAIN'}]},'2025-01');
   const charged=ledger({...invoice,withholdingCategory:'FOREIGN'});
   assert.equal(charged.invoices[0].total,37500);

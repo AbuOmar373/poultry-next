@@ -74,7 +74,7 @@ function banking(ctx,row) {
     const remaining = m.clearance ? 0 : amount-(m.allocatedAmount || 0);
     const value = n=>wallet?E(F(n/10**wallet.precision,wallet.precision)+' '+wallet.currency):M(n);
     const action = m.clearance ? btn(m.clearance.ref,'detail',m.clearance.ref,'small ghost')+' · '+E(m.clearance.date) :
-      cheque && state.mode==='live' && ctx.today()<cheque.chequeDate ? E(tr('قيد المطابقة')) :
+      cheque && ctx.today()<cheque.chequeDate ? E(tr('قيد المطابقة')) :
       wallet ? cheque ? btn(tr('مطابقة'),'acc-banking-clear',cheque.ref,'small') : btn(tr('مطابقة'),'acc-fx-clear',m.ref,'small') :
         btn(tr('مطابقة'),'acc-clear',cashMovementKey(m.account,m.ref,m.lineNo),'small');
     return [btn(m.ref,'detail',m.ref,'small ghost'),E(m.fxAccount || m.account),value(amount),value(remaining),action];

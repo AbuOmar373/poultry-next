@@ -71,7 +71,7 @@ test('إدارة وحدات القياس وربط الأصناف والحركا�
     assert.deepEqual(await unit('kg', en), updated);
     assert.equal((await unit('kg', worker)).symbol, 'KG');
     await edit('unit', kg, conflict);
-    assert.equal((await unit('kg', { mode: 'demo' })).symbol, 'kg');
+    assert.equal((await unit('kg', { mode: 'live' })).symbol, 'KG');
     const { audit } = await request('audit', undefined, en);
     assert(audit.some((e) => e.actor === 'accountant' && e.detail === 'Unit of measure kg · Edited'));
   });
@@ -183,7 +183,6 @@ test('إدارة وحدات القياس وربط الأصناف والحركا�
     const auto = (await state()).units.find((u) => u.name === 'Bottle');
     assert(auto.used && auto.created && auto.enabled);
     await create('unit', { name: 'bottle' }, invalid);
-    assert.equal(await unit(auto.code, { mode: 'demo' }), undefined);
     await request('register', {
       tenant: 'other-units', farmName: 'مزرعة أخرى', username: 'owner', name: 'مالك',
       email: 'other-units@example.test', password,

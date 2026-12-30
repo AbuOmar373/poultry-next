@@ -3,15 +3,15 @@ import {itemBrowserTest} from './fixtures/item-browser.mjs';
 
 itemBrowserTest('تطبّق فئة المورد عند السداد السريع وتنتقل عتبة الاستقطاع عبر بنود سند الدفع',
   'payment-withholding',async({page,origin,post,submit})=>{
-    const period='mode=demo&month=2025-02';
+    const period='month=2025-02';
     const party='مورد الحبوب',group='محلي',code='WH-LOCAL';
     const first='2025-01-01';
-    await post('settings?mode=demo',{start:first,name:'مزرعة النخيل'});
-    await post('event?mode=demo',{event:{type:'capital',ref:'OPEN',amount:'500',cashAccount:'111',date:first}});
-    for (const ref of ['P-A','P-B','P-C']) await post('event?mode=demo',{event:{
+    await post('settings',{start:first,name:'مزرعة النخيل'});
+    await post('event',{event:{type:'capital',ref:'OPEN',amount:'500',cashAccount:'111',date:first}});
+    for (const ref of ['P-A','P-B','P-C']) await post('event',{event:{
       type:'purchase',ref,party,item:'F01',qty:'1',price:'100',location:'MAIN',date:'2025-02-03',
     }});
-    await post('accounting/professional?mode=demo',{kind:'tax-withholding-category',code,version:0,values:{
+    await post('accounting/professional',{kind:'tax-withholding-category',code,version:0,values:{
       name:'استقطاع محلي',account:'WH1',basis:'gross',taxOnExcess:true,disableTransactionThreshold:true,
       rates:[{fromDate:first,toDate:'2025-12-31',group,rate:'10',cumulativeThreshold:'150'}],
       associations:[{side:'supplier',party,group}],

@@ -11,7 +11,7 @@ const bill=e('purchase','P',{item:'F',location:'MAIN',party:'Vendor',qty:'5',pri
   supplierBill:'EXT-7',billDate:'2024-12-25',dueDate:'2025-01-31',note:'Feed'});
 const pay=(ref,amount,date,fields={})=>e('pay',ref,{amount,invoice:'P',...fields},date);
 function farm(events,extra={}) {
-  const data={mode:'demo',events,start,barns:[],items:[{code:'F',group:'feed'}],locations:[{code:'MAIN'}],...extra};
+  const data={mode:'live',events,start,barns:[],items:[{code:'F',group:'feed'}],locations:[{code:'MAIN'}],...extra};
   return {...data,...compute(data,'2025-03')};
 }
 function run(state,reportDate=end,options={},filters={}) {

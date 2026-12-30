@@ -4,19 +4,19 @@ import {itemBrowserTest} from './fixtures/item-browser.mjs';
 itemBrowserTest('يُنشئ كشف البنك قيدًا موزعًا وسندًا بمتبقٍ مقدم وتحويلًا مع رسوم ويربطها بالحركات',
   'bank-entry',async ({page,origin,post,submit})=>{
     const start='2025-01-01',date='2025-01-10';
-    await post('settings?mode=demo',{start,name:'مزرعة الاختبار'});
-    await post('master?mode=demo',{kind:'account',value:{code:'119',group:'asset',cash:true,name:'البنك الآخر'}});
+    await post('settings',{start,name:'مزرعة الاختبار'});
+    await post('master',{kind:'account',value:{code:'119',group:'asset',cash:true,name:'البنك الآخر'}});
     for (const event of [
       {type:'capital',ref:'CAP',date:start,amount:'500',cashAccount:'111'},
       {type:'open_due',ref:'AP',direction:'ap',party:'Vendor',amount:'23',date:start},
-    ]) await post('event?mode=demo',{event});
+    ]) await post('event',{event});
     const path='accounting/bank-entry';
     const state=async()=>{
-      const response=await page.request.get(origin+'/api/state?mode=demo&month=2025-01');
+      const response=await page.request.get(origin+'/api/state?month=2025-01');
       assert(response.ok());
       return response.json();
     };
-    await post('accounting/bank-statement?mode=demo',{cashAccount:'111',currency:'SAR',precision:2,rows:[
+    await post('accounting/bank-statement',{cashAccount:'111',currency:'SAR',precision:2,rows:[
       {date,reference:'BANK-FEE',amount:-250},{date,reference:'BANK-AP',amount:-3000},
       {date,reference:'BANK-TRANSFER',amount:-2025},
     ]});
@@ -25,7 +25,7 @@ itemBrowserTest('يُنشئ كشف البنك قيدًا موزعًا وسندً
     const field=name=>form.locator('[name="'+name+'"]');
     const open=async(reference,kind,ref)=>{
       const id=rows.find(row=>row.description===reference).id;
-      await page.goto(origin+'/accounts/bank-feed?mode=demo&month=2025-01&desk=professional&account=111'+
+      await page.goto(origin+'/accounts/bank-feed?month=2025-01&desk=professional&account=111'+
         '&bfView=match&bfRow='+id,{waitUntil:'domcontentloaded'});
       const button=kind==='journal'?'entry':kind;
       const action=page.locator('[data-bf-focus="'+id+'"] [data-action="acc-feed-'+button+'"]').first();
@@ -89,10 +89,10 @@ itemBrowserTest('يُنشئ كشف البنك قيدًا موزعًا وسندً
       .allocations.map(a=>a.transactionRef),['PAY','PAY-2']);
 
     for (const [cashAccount,reference,amount] of [['111','MOVE-A',-1150],['119','MOVE-B',1150]]) {
-      await post('accounting/bank-statement?mode=demo',{cashAccount,precision:2,currency:'SAR',
+      await post('accounting/bank-statement',{cashAccount,precision:2,currency:'SAR',
         rows:[{reference,date,amount}]});
     }
-    await page.goto(origin+'/accounts/bank-feed?mode=demo&month=2025-01&account=111&desk=professional&bfView=match',
+    await page.goto(origin+'/accounts/bank-feed?month=2025-01&account=111&desk=professional&bfView=match',
       {waitUntil:'domcontentloaded'});
     await page.locator('[data-bf-focus] [data-action=acc-feed-apply]').click();
     assert.equal(await field('kind').inputValue(),'transfer');

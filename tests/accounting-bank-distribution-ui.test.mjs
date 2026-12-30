@@ -4,13 +4,13 @@ import { render, payload } from '../public/accounting-feed.js';
 import { allocationLimits } from '../app/accounts/_components/banking/distribution.js';
 
 const day = '2026-01-24';
-const connection = {cashAccount:'111',sandbox:true,provider:'lean'};
+const connection = {cashAccount:'111',sandbox:false,provider:'lean'};
 const transaction = {id:'B1',cashAccount:'111',date:day,description:'Bank <memo>',amount:2345};
 const part = {date:day,ref:'C1',transactionRef:'JV1',lineNo:3,allocatedAmount:1300};
 const row = {...transaction,allocations:[part],allocatedAmount:1300,remainingAmount:1045};
 
 function context() {
-  const state = {mode:'demo',baseCurrency:'KWD',start:'2026-01-01',closedThrough:'',events:[],
+  const state = {mode:'live',baseCurrency:'KWD',start:'2026-01-01',closedThrough:'',events:[],
     accounts:{111:['Bank']},chartOfAccounts:[{code:'111',cash:true}],clearances:[{cashAccount:'111',...part}],
     journal:[{ref:'JV1',date:day,lines:[{account:'111',lineNo:1,debit:1045,credit:0},
       {account:'111',lineNo:3,debit:2000,credit:0}]}],
@@ -80,11 +80,12 @@ test('تستبعد الحافظة الأجنبية الحركات المبكرة
   const ctx = context();
   const account = {fxAccount:'111',precision:2,currency:'EUR'};
   ctx.F = (n,d)=>n.toFixed(d);
-  ctx.state.bankFeed = {connections:[{...account,baseCurrency:'KWD',sandbox:true,provider:'lean'}],
+  ctx.state.bankFeed = {connections:[{...account,baseCurrency:'KWD',sandbox:false,provider:'lean'}],
     rows:[{...account,id:'FX',date:day,amount:-500,description:'bank'}]};
   ctx.state.fx = {accounts:[{ref:'111',precision:2,currency:'EUR',fxName:'foreign',date:ctx.state.start}],
     movements:[{ref:'P',fxAccount:'111',date:day,units:-10000,allocatedAmount:200,remainingAmount:800}]};
   ctx.state.banking = {cheques:[{paymentRef:'P',fxAccount:'111',chequeNo:'74',chequeDate:'2026-01-26'}]};
+  ctx.today = ()=>'2026-01-26';
   assert.doesNotMatch(render(ctx),/acc-feed-allocate/);
   ctx.state.bankFeed.rows[0].date = '2026-01-26';
   Object.assign(ctx.state.bankFeed.rows[0],{allocations:[{ref:'FXC',date:day,allocatedAmount:200,transactionRef:'P'}],

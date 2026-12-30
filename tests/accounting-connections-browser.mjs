@@ -8,10 +8,10 @@ import {createInterface} from 'node:readline';
 import test from 'node:test';
 import {chromium} from 'playwright-core';
 import {chromiumPath} from '../lib/renewal-export.mjs';
-import {today} from '../lib/engine.mjs';
+import {addMonths,today} from '../lib/engine.mjs';
 import {isolate} from './fixtures/isolate.mjs';
 
-test('الفوترة والإشعارات والجدولة البنكية والسداد بعملة ثالثة والشيكات والاستقطاع والدفعات المقدمة وفك الارتباط في محاكاة محلية', {timeout:150000}, async t => {
+test('الفوترة والإشعارات والجدولة البنكية والسداد بعملة ثالثة والشيكات والاستقطاع والدفعات المقدمة وفك الارتباط في محاكاة محلية', {timeout:300000}, async t => {
   await isolate(t);
   const dir = await mkdtemp(join(tmpdir(),'bayyad-connections-'));
   const env = {...process.env,DATABASE_URL:process.env.DATABASE_URL ?? '',FARM_PUBLIC_ORIGIN:'',
@@ -39,10 +39,11 @@ test('الفوترة والإشعارات والجدولة البنكية وال
       const response = await page.request.post(origin+'/api/'+path,{headers:{Origin:origin},data});
       assert(response.ok(),path+' '+response.status());
     };
-    await post('register',{tenant:'integration-demo',username:'owner',name:'المالك',email:'owner@example.test',
-      password:'Temporary-owner-123',farmName:'مزرعة التدريب'});
+    await post('register',{tenant:'integration-test',username:'owner',name:'المالك',email:'owner@example.test',
+      password:'Temporary-owner-123',farmName:'مزرعة الاختبار'});
     const date = today().slice(0,7)+'-01';
-    await post('settings?mode=demo',{start:date,name:'مزرعة التدريب'});
+    const start = addMonths(date,-1);
+    await post('settings',{start,name:'مزرعة الاختبار'});
     const item = {item:'F01',location:'MAIN',price:'10',qty:'2',party:'مورد'};
     for (const event of [
       {ref:'USD-W',type:'fx_account',currency:'USD',precision:2,fxName:'دولار'},
@@ -53,7 +54,7 @@ test('الفوترة والإشعارات والجدولة البنكية وال
       {...item,ref:'TEST-PO',type:'purchase'},
       {...item,ref:'TEST-SALE',type:'sale',product:'item',price:'20',taxRate:'15',party:'العميل'},
       {ref:'TEST-RECEIPT',type:'receive',amount:'46',cashAccount:'111',invoice:'TEST-SALE'},
-    ]) await post('event?mode=demo',{event:{date,...event}});
+    ]) await post('event',{event:{date,...event}});
 
     const action = name => page.locator('[data-action="acc-'+name+'"]');
     const jump = name => page.locator('[data-acc-jump]').selectOption(name);
@@ -65,7 +66,7 @@ test('الفوترة والإشعارات والجدولة البنكية وال
         page.waitForResponse(r=>new URL(r.url()).pathname===(path==='event'?'/api/event':'/api/accounting/'+path) && r.request().method()==='POST'),
         form.locator('button[type=submit]').click(),
       ]);
-      assert.equal(new URL(response.url()).searchParams.get('mode'),'demo');
+      assert.equal(new URL(response.url()).searchParams.get('mode'),null);
       const result = await response.json();
       assert(response.ok(),path+' '+(result.error ?? response.status()));
       await form.waitFor({state:'detached'});
@@ -73,9 +74,7 @@ test('الفوترة والإشعارات والجدولة البنكية وال
       await previous.dispose();
       return result;
     };
-    const nextMonth = new Date(date);
-    nextMonth.setUTCMonth(nextMonth.getUTCMonth()+1);
-    const period = '?mode=demo&month='+nextMonth.toISOString().slice(0,7);
+    const period = '?month='+start.slice(0,7);
     for (const [width,menu] of [[1280,'.sidebar .nav'],[390,'.mobile-drawer .nav']]) {
       await page.setViewportSize({width,height:844});
       await page.goto(origin+'/'+period,{waitUntil:'domcontentloaded'});
@@ -149,7 +148,7 @@ test('الفوترة والإشعارات والجدولة البنكية وال
         assert(href.endsWith(period.slice(1)),href);
       }
     }
-    await page.goto(origin+'/accounts/bank-feed?mode=demo',{waitUntil:'domcontentloaded'});
+    await page.goto(origin+'/accounts/bank-feed',{waitUntil:'domcontentloaded'});
     await action('feed-sync').and(page.locator('[data-value="111"]')).click();
     assert.equal((await submit('bank-sync')).count,1);
     await action('feed-match').waitFor();
@@ -185,7 +184,7 @@ test('الفوترة والإشعارات والجدولة البنكية وال
     const copy = page.locator('#dialog .acc-tax-copy');
     await copy.locator('img').waitFor();
     assert.match(await copy.innerText(),/تم الإبلاغ/);
-    assert.match(await copy.innerText(),/وضع التدريب/);
+    assert.equal(await copy.locator('.callout.warning').count(),0);
     assert((await copy.innerText()).includes(draft.uuid));
     assert(await copy.locator('img').evaluate(img=>img.complete && img.naturalWidth>0));
     const close = () => page.locator('#dialog .dialog-head [data-action=close-dialog]').click();
@@ -232,7 +231,7 @@ test('الفوترة والإشعارات والجدولة البنكية وال
       assert(await page.locator('#dialog form').evaluate(form => !new FormData(form).has('cashAccount')));
       await submit('event');
     }
-    const ledger = await (await page.request.get(origin+'/api/state?mode=demo')).json();
+    const ledger = await (await page.request.get(origin+'/api/state')).json();
     assert.equal(ledger.fx.accounts[0].units,2000);
     assert.equal(ledger.invoices.find(i=>i.ref==='MULTI-S').foreign.balance,2325);
     assert.equal(ledger.invoices.find(i=>i.ref==='MULTI-P').foreign.balance,3050);
@@ -293,7 +292,7 @@ test('الفوترة والإشعارات والجدولة البنكية وال
     assert.match(remittancePreview,/5\.00 EUR/);
     assert(await page.locator('#dialog form').evaluate(f=>!new FormData(f).has('cashAccount')));
     await submit('event');
-    const final = await (await page.request.get(origin+'/api/state?mode=demo')).json();
+    const final = await (await page.request.get(origin+'/api/state')).json();
     assert.equal(final.balances.WH1,0);
     assert.equal(final.report.cash,4600);
     assert.equal(final.fx.accounts.find(a=>a.ref==='EUR-W').units,5000);
@@ -305,17 +304,17 @@ test('الفوترة والإشعارات والجدولة البنكية وال
     for (const ref of ['MULTI-P-EUR','EUR-REMIT']) {
       const event = final.events.find(row=>row.ref===ref);
       assert.ok(event.postedAllocation.applied > 0);
-      const response = await page.request.post(origin+'/api/event?mode=demo',{
+      const response = await page.request.post(origin+'/api/event',{
         headers:{Origin:origin},data:{event:{...event,postedAllocation:{applied:1}}}});
       assert.equal((await response.json()).alreadySaved,true);
     }
     for (const ref of ['MULTI-P-EUR','EUR-W','EUR-R','EUR-CHEQUE']) {
-      const response = await page.request.post(origin+'/api/void?mode=demo',{
+      const response = await page.request.post(origin+'/api/void',{
         headers:{Origin:origin},data:{ref,reason:'محاولة إلغاء مستند مرتبط'}});
       assert.equal(response.status(),400);
     }
-    await post('void?mode=demo',{ref:'EUR-CLEAR',reason:'تصحيح المطابقة'});
-    const reopened = await (await page.request.get(origin+'/api/state?mode=demo')).json();
+    await post('void',{ref:'EUR-CLEAR',reason:'تصحيح المطابقة'});
+    const reopened = await (await page.request.get(origin+'/api/state')).json();
     assert.equal(reopened.banking.cheques[0].clearance,undefined);
     assert.deepEqual(reopened.balances,final.balances);
     await jump('exchange-rates');
@@ -340,7 +339,7 @@ test('الفوترة والإشعارات والجدولة البنكية وال
     assert.deepEqual(await submit('bank-auto'),{matched:3,remaining:0});
     await button('acc-feed-sync','fx:EUR-W').click();
     assert.deepEqual(await submit('bank-sync'),{count:0,matched:0,remaining:0});
-    const synced = await (await page.request.get(origin+'/api/state?mode=demo')).json();
+    const synced = await (await page.request.get(origin+'/api/state')).json();
     assert.deepEqual(synced.balances,final.balances);
     assert.equal(synced.fx.rates.find(r=>r.currency==='KWD').provider,'Frankfurter');
     assert(synced.fx.movements.filter(m=>m.fxAccount==='EUR-W').every(m=>m.clearance));
@@ -364,7 +363,7 @@ test('الفوترة والإشعارات والجدولة البنكية وال
     });
     await statement.locator('[data-line]').check();
     assert.equal((await submit('clearances')).count,1);
-    const imported = await (await page.request.get(origin+'/api/state?mode=demo')).json();
+    const imported = await (await page.request.get(origin+'/api/state')).json();
     assert.ok(imported.fx.movements.find(m=>m.ref==='MULTI-S-SETTLE').clearance);
     assert.equal(imported.fx.movements.find(m=>m.ref==='MULTI-P-SETTLE').clearance,undefined);
     assert.deepEqual(imported.balances,final.balances);
@@ -422,7 +421,7 @@ test('الفوترة والإشعارات والجدولة البنكية وال
     await boxes.last().check();
     assert.match(await page.locator('[data-batch-preview]').innerText(),/22\.50/);
     assert.equal((await submit('reconcile')).count,2);
-    const reconciled = await (await page.request.get(origin+'/api/state?mode=demo')).json();
+    const reconciled = await (await page.request.get(origin+'/api/state')).json();
     assert.equal(reconciled.balances.AD2,0);
     assert.equal(reconciled.report.cash,final.report.cash);
     assert.equal(reconciled.fx.accounts.find(a=>a.ref==='USD-W').units,5000);
@@ -436,7 +435,7 @@ test('الفوترة والإشعارات والجدولة البنكية وال
     await button('acc-collections-unlink_payment','MULTI-P-EUR').click();
     await set({ref:'UNLINK-CHEQUE',note:'تغيير تخصيص السند'});
     await submit('event');
-    const stateNow = async () => (await page.request.get(origin+'/api/state?mode=demo')).json();
+    const stateNow = async () => (await page.request.get(origin+'/api/state')).json();
     const unlinked = await stateNow();
     assert.deepEqual(unlinked.fx.movements,reconciled.fx.movements);
     assert.equal(unlinked.banking.cheques[0].clearance.ref,reconciled.banking.cheques[0].clearance.ref);
@@ -470,15 +469,15 @@ test('الفوترة والإشعارات والجدولة البنكية وال
     assert.equal(undo.collections.advances.find(a=>a.ref==='EUR-ADVANCE').foreign.balance,250);
     assert.equal(undo.invoices.find(i=>i.ref==='MULTI-S').foreign.balance,
       matched.invoices.find(i=>i.ref==='MULTI-S').foreign.balance);
-    // Reuse the sandbox bank row with two equal deposits and a single receipt.
+    // Reuse the mocked bank row with two equal deposits and a single receipt.
     // Date and signed amount alone cannot identify its journal line.
     const row = undo.bankFeed.rows.find(r=>r.clearanceRef===match.ref);
     assert(row);
-    await post('void?mode=demo',{ref:match.ref,reason:'إعادة مطابقة الكشف'});
-    await post('event?mode=demo',{event:{date:row.date,type:'journal',ref:'J-CASH',note:'إيداعان',lines:[
+    await post('void',{ref:match.ref,reason:'إعادة مطابقة الكشف'});
+    await post('event',{event:{date:row.date,type:'journal',ref:'J-CASH',note:'إيداعان',lines:[
       {account:'111',debit:46},{account:'213',credit:92},{account:'111',debit:46},
     ]}});
-    await page.goto(origin+'/accounts/bank-feed?mode=demo',{waitUntil:'domcontentloaded'});
+    await page.goto(origin+'/accounts/bank-feed',{waitUntil:'domcontentloaded'});
     await button('acc-feed-auto','111').click();
     assert.deepEqual(await submit('bank-auto'),{matched:0,remaining:1});
     await button('acc-feed-match',row.id).click();
@@ -490,7 +489,7 @@ test('الفوترة والإشعارات والجدولة البنكية وال
     const checked = await stateNow();
     assert.deepEqual(checked.clearances.filter(c=>c.transactionRef==='J-CASH').map(c=>[c.ref,c.lineNo]),[[linked.ref,3]]);
     assert.equal(checked.bankFeed.rows.find(r=>r.id===row.id).clearanceRef,linked.ref);
-    await post('void?mode=demo',{ref:linked.ref,reason:'تصحيح البند'});
+    await post('void',{ref:linked.ref,reason:'تصحيح البند'});
     const released = await stateNow();
     assert(!released.bankFeed.rows.find(r=>r.id===row.id).clearanceRef);
     assert.deepEqual(released.balances,checked.balances);

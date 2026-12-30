@@ -103,7 +103,7 @@ export function salesBatchForm(ctx,action,rows) {
       fields.push({...tf('supplierTaxId',tr('الرقم الضريبي للمورد'),rows[0].organization?.supplierTaxId || '',false),maxLength:32,full:true});
   } else if (action==='hold' || action==='reschedule') {
     const selectedDate = rows.length===1 ? rows[0].releaseDate : '';
-    const current = ctx.state.mode==='live'?ctx.today():new Date(Date.UTC(...ctx.month.split('-').map(Number),0)).toISOString().slice(0,10);
+    const current = ctx.today();
     const min = new Date(Date.parse(current)+86400000).toISOString().slice(0,10);
     fields.push({...df('releaseDate',tr('تاريخ رفع التعليق'),selectedDate || '',false),min,
       hint:tr('اترك التاريخ فارغًا لإبقاء الفاتورة معلّقة حتى رفع التعليق يدويًا.'),full:true});

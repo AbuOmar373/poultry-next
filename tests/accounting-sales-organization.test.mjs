@@ -64,7 +64,6 @@ test('عزل تكليفات ووسوم المبيعات وحفظها عند إع
     assert.equal(row(ref).tags, assign.tags);
   }
   assert.deepEqual((await api(other, 'state')).salesOrganization, []);
-  assert.deepEqual((await api(owner, 'state?mode=demo')).salesOrganization, []);
   assert.deepEqual((await api(owner, 'state?month=2025-01')).salesOrganization, [row('D')]);
   const warehouse = await state(store);
   assert.equal(warehouse.salesOrganization, undefined);

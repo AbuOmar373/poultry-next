@@ -176,7 +176,7 @@ export function open(ctx, action, value) {
     const cheque = cheques.find(c => c.ref === value);
     if (!cheque?.fxAccount || cheque.clearance) return;
     const first = [cheque.date,cheque.chequeDate,state.start].sort().at(-1);
-    const last = state.mode === 'live' ? ctx.today() : undefined;
+    const last = ctx.today();
     if (last && last < first) return;
     fields[0] = { ...df('date',tr('تاريخ المطابقة'),date < first ? first : date), min:first, max:last };
     fields.push({ ...tf('transactionRef', tr('مرجع الشيك'), cheque.ref), readOnly:true, full:true });

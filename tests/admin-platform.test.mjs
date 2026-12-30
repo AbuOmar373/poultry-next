@@ -167,19 +167,17 @@ test('إدارة المزارع والاشتراكات من حساب مدير ا
     const selfRegistered = await request('state', otherOwner);
     const registered = selfRegistered.items.map(labels);
     assert.deepEqual(registered.map(([code]) => code), ['F01', 'F02', 'F03', 'L01', 'M01', 'P01', 'POULTRY-EGGS', 'POULTRY-MANURE']);
-    for (const initial of [state, await request('state?mode=demo', owner.cookie)]) {
-      assert.deepEqual(initial.items.map(labels), registered);
-      assert.deepEqual(initial.inventory.map(labels), registered);
-      assert.deepEqual(initial.costItems, selfRegistered.costItems);
-      assert.deepEqual(initial.chartOfAccounts.filter(a => a.cash), selfRegistered.chartOfAccounts.filter(a => a.cash));
-      assert.equal(initial.accountingSettings.cashAccount, '111');
-      assert.equal(initial.balances['111'], 0);
-      assert.equal(initial.balances['1001'], 0);
-      assert.deepEqual(initial.costCards, []);
-      assert.ok(initial.inventory.every(({ qty, value }) => qty === 0 && value === 0));
-      assert.deepEqual(initial.events, []);
-      assert.equal(initial.trialTotal, 0);
-    }
+    assert.deepEqual(state.items.map(labels), registered);
+    assert.deepEqual(state.inventory.map(labels), registered);
+    assert.deepEqual(state.costItems, selfRegistered.costItems);
+    assert.deepEqual(state.chartOfAccounts.filter(a => a.cash), selfRegistered.chartOfAccounts.filter(a => a.cash));
+    assert.equal(state.accountingSettings.cashAccount, '111');
+    assert.equal(state.balances['111'], 0);
+    assert.equal(state.balances['1001'], 0);
+    assert.deepEqual(state.costCards, []);
+    assert.ok(state.inventory.every(({ qty, value }) => qty === 0 && value === 0));
+    assert.deepEqual(state.events, []);
+    assert.equal(state.trialTotal, 0);
   });
 
   if (process.env.FARM_TEST_POSTGRES) {

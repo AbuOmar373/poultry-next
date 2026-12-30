@@ -12,7 +12,7 @@ async function farm() {
   const {handle}=await import('../lib/server.mjs');
   let cookie='';
   async function api(path,body,status=200) {
-    const response=await handle(new Request(origin+'/api/'+path+(path.includes('?')?'&':'?')+'mode=demo',{
+    const response=await handle(new Request(origin+'/api/'+path,{
       method:body?'POST':'GET',body:JSON.stringify(body),
       headers:{Cookie:cookie,Origin:origin,'Content-Type':'application/json','X-Farm-Language':'ar'},
     }));

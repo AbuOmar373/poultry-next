@@ -6,7 +6,7 @@ import {clearanceEntries} from '../app/accounts/_components/banking/clearance-su
 const date='2026-01-01',next='2026-01-02',feb='2026-02-01';
 const event=(type,ref,props)=>({type,ref,date,...props});
 function ledger(events,baseCurrency='SAR') {
-  const data={mode:'demo',start:date,baseCurrency,barns:[],locations:[{code:'MAIN',name:'Store'}],
+  const data={mode:'live',start:date,baseCurrency,barns:[],locations:[{code:'MAIN',name:'Store'}],
     items:[{code:'F',group:'feed',name:'Feed',unit:'kg'}],events};
   return {...data,...compute(data,'2026-02')};
 }

@@ -10,7 +10,7 @@ const event=(type,ref,fields)=>({type,ref,date,...fields});
 const mode=event('payment_mode','M',{name:'Bank instrument',modeType:'bank',isCheque:true});
 const reference={referenceNo:'00094',referenceDate:due,paymentMode:'M'};
 function ledger(events,baseCurrency='SAR') {
-  const data={events:[mode,...events],mode:'demo',baseCurrency,start:date,barns:[],items:[],locations:[]};
+  const data={events:[mode,...events],mode:'live',baseCurrency,start:date,barns:[],items:[],locations:[]};
   return {...data,...compute(data,'2026-01')};
 }
 
@@ -103,7 +103,7 @@ test('يعرض سجل الشيكات صافي سند محفظة واحد موز�
   await add('fx_rate','KD',{currency:'KWD',fxRate:'12.5',purpose:'market'});
   const entries=[{invoice:'I-A',amount:'10'},{invoice:'I-B',amount:'2.5'}];
   for (const {invoice,amount} of entries) await add('open_due',invoice,{date:period.from,direction:'ar',party,amount});
-  const path='accounting/payment-entry?mode=demo';
+  const path='accounting/payment-entry?mode=live';
   const payment={date:posting,referenceDate:maturity,paymentMode:'MODE',fxAccount:'K',paymentRateRef:'KD'};
   await post(path,{action:'submit',version:0,event:{...payment,type:'receive',ref:'RC',party,partyRef:'I-A',
     entries,amount:'1.001',referenceNo:'00012'}});

@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { isolate } from './fixtures/isolate.mjs';
 
-test('الوحدة الافتراضية للأصناف الجديدة في كل مزرعة ووضع عمل', async t => {
+test('الوحدة الافتراضية للأصناف الجديدة في كل مزرعة', async t => {
   await isolate(t);
   const { handle } = await import('../lib/server.mjs');
   const origin = 'http://localhost:3000';
   let owner = '';
-  async function request(path, body, { cookie = owner, mode = 'live', language = 'ar', status = 200 } = {}) {
-    const response = await handle(new Request(origin + '/api/' + path + '?mode=' + mode, {
+  async function request(path, body, { cookie = owner, language = 'ar', status = 200 } = {}) {
+    const response = await handle(new Request(origin + '/api/' + path, {
       method: body ? 'POST' : 'GET', body: JSON.stringify(body),
       headers: { Cookie: cookie, Origin: origin, 'Content-Type': 'application/json', 'X-Farm-Language': language },
     }));
@@ -54,18 +54,15 @@ test('الوحدة الافتراضية للأصناف الجديدة في كل 
     assert.equal(items.find(item => item.code === 'NEW').unitCode, 'piece');
   });
 
-  await t.test('لا تنتقل الوحدة المختارة بين التدريب والعمل الفعلي أو بين المزارع', async () => {
+  await t.test('لا تنتقل الوحدة المختارة بين المزارع', async () => {
     const other = { cookie: await register('other-default-units') };
-    const demo = { mode: 'demo' };
-    for (const options of [other, demo]) {
-      await expectDefault('kg', options);
-      const automatic = await create('unit', { name: 'بدون' }, options);
-      await edit(automatic, { name: 'وحدة عامة' }, options);
-      await expectDefault(automatic.code, options);
-      const local = await create('unit', { name: 'وحدة محلية', defaultForItems: true }, options);
-      await expectDefault(local.code, options);
-      await expectDefault(none.code);
-    }
+    await expectDefault('kg', other);
+    const automatic = await create('unit', { name: 'بدون' }, other);
+    await edit(automatic, { name: 'وحدة عامة' }, other);
+    await expectDefault(automatic.code, other);
+    const local = await create('unit', { name: 'وحدة محلية', defaultForItems: true }, other);
+    await expectDefault(local.code, other);
+    await expectDefault(none.code);
   });
 
   await t.test('يبقى الاختيار الصريح برمز الوحدة بعد إعادة التسمية ويتغير عند اختيار بديل', async () => {

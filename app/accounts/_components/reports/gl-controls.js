@@ -72,7 +72,7 @@ export function ledgerControls(ctx,f) {
     f.dimensions.map(([rule])=>multi(dimensionKey(rule.code),rule.name,
       rule.options.map(o=>[o.code,o.name+' · '+o.code]),true)).join('');
   const date=(key,title,value)=>label(title,'<input required data-gl="'+key+'" type="date" min="'+E(f.start)+
-    '" max="'+E(state.mode==='live' && ctx.today?ctx.today():'2099-12-31')+'" value="'+E(value)+'">');
+    '" max="'+E(ctx.today?.() ?? '2099-12-31')+'" value="'+E(value)+'">');
   const text=(key,title,value)=>label(title,'<input data-gl="'+key+'" type="text" maxlength="80" value="'+E(value)+'">');
   const advanced=[
     date('glFrom',tr('من تاريخ'),f.first),date('glTo',tr('إلى تاريخ'),f.last),

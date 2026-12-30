@@ -7,12 +7,12 @@ function context(tenant='farm',username='user',mode='live') {
     state:{mode,banking:{templates:[{ref:'A'},{ref:'B'}]}}};
 }
 
-test('Cheque alignment storage is isolated by farm, user, mode and saved template',()=>{
+test('Cheque alignment storage is isolated by farm, user and saved template',()=>{
   const key = chequeScanKey(context(),'A');
   assert.deepEqual(key,['farm','user','live','A']);
   assert.notDeepEqual(chequeScanKey(context('farm2'),'A'),key);
   assert.notDeepEqual(chequeScanKey(context('farm','user2'),'A'),key);
-  assert.notDeepEqual(chequeScanKey(context('farm','user','demo'),'A'),key);
+  assert.equal(chequeScanKey(context('farm','user','demo'),'A'),null);
   assert.notDeepEqual(chequeScanKey(context(),'B'),key);
   assert.notDeepEqual(chequeScanKey(context('a','b.c'),'A'),chequeScanKey(context('a.b','c'),'A'));
 });

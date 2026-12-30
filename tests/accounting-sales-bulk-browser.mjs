@@ -4,7 +4,7 @@ import { itemBrowserTest } from './fixtures/item-browser.mjs';
 
 itemBrowserTest('تسليم فواتير البيع وإلغاء التسليم وتحصيلها مع تصفية الحالات على الجوال',
   'sales-bulk-browser', async ({ page, origin, post, submit }) => {
-    const url = origin+'/accounts/sales-invoices?desk=professional&mode=demo&month=2025-02';
+    const url = origin+'/accounts/sales-invoices?desk=professional&month=2025-02';
     const date = '2025-02-15';
     const refs = ['SI-BIRD-1','SI-BIRD-2'];
     const item = {item:'F01',location:'MAIN',price:'10'};
@@ -14,7 +14,7 @@ itemBrowserTest('تسليم فواتير البيع وإلغاء التسليم 
       (ref ? '[data-value="'+ref+'"]' : ''));
     const field = name => page.locator('#dialog[open] [name="'+name+'"]');
     const state = async () => {
-      const response = await page.request.get(origin+'/api/state?mode=demo&month=2025-02');
+      const response = await page.request.get(origin+'/api/state?month=2025-02');
       assert(response.ok());
       return response.json();
     };
@@ -43,10 +43,10 @@ itemBrowserTest('تسليم فواتير البيع وإلغاء التسليم 
       return body;
     };
 
-    await post('settings?mode=demo',{start:'2025-01-01',name:'مزرعة بيّاض'});
-    await post('event?mode=demo',{event:{...item,type:'purchase',ref:'PO',qty:'8',date:'2025-02-01',party:'مورد'}});
+    await post('settings',{start:'2025-01-01',name:'مزرعة بيّاض'});
+    await post('event',{event:{...item,type:'purchase',ref:'PO',qty:'8',date:'2025-02-01',party:'مورد'}});
     for (const ref of refs) {
-      await post('event?mode=demo',{event:{...item,type:'sale',product:'item',ref,qty:'1',date:'2025-02-05',
+      await post('event',{event:{...item,type:'sale',product:'item',ref,qty:'1',date:'2025-02-05',
         dueDate:'2025-03-01',party:'عميل المزرعة'}});
     }
     const before = await state();
@@ -184,11 +184,11 @@ itemBrowserTest('تسليم فواتير البيع وإلغاء التسليم 
 itemBrowserTest('طلب التحصيل والمطالبة والتمويل من تفاصيل الفاتورة المحددة',
   'sales-collect-browser', async ({page,origin,post,submit})=>{
     const item = {item:'F01',location:'MAIN',price:'10'};
-    await post('settings?mode=demo',{start:'2025-01-01',name:'مزرعة بيّاض'});
-    await post('event?mode=demo',{event:{...item,type:'purchase',ref:'PO',qty:'8',date:'2025-02-01',party:'مورد'}});
-    for (const ref of ['SI-A','SI-B']) await post('event?mode=demo',{event:{...item,type:'sale',product:'item',ref,qty:'1',
+    await post('settings',{start:'2025-01-01',name:'مزرعة بيّاض'});
+    await post('event',{event:{...item,type:'purchase',ref:'PO',qty:'8',date:'2025-02-01',party:'مورد'}});
+    for (const ref of ['SI-A','SI-B']) await post('event',{event:{...item,type:'sale',product:'item',ref,qty:'1',
       date:'2025-02-05',dueDate:'2025-02-07',party:ref}});
-    await page.goto(origin+'/accounts/sales-invoices?mode=demo&month=2025-02',{waitUntil:'domcontentloaded'});
+    await page.goto(origin+'/accounts/sales-invoices?month=2025-02',{waitUntil:'domcontentloaded'});
     const open = ()=>page.locator('.si-desk [data-sales-ref=SI-B] .si-customer').click();
     const dialog = page.locator('#dialog[open]');
     const action = type=>dialog.locator('[data-action=acc-collections-'+type+']');
@@ -203,7 +203,7 @@ itemBrowserTest('طلب التحصيل والمطالبة والتمويل من 
       await field('date').fill('2025-02-20');
       if (type==='invoice_finance') {
         await field('dueDate').fill('2025-03-20');
-        await field('bank').fill('بنك تدريبي');
+        await field('bank').fill('بنك الاختبار');
         await field('amount').fill('8');
       }
       const before = await page.locator('.si-desk').elementHandle();

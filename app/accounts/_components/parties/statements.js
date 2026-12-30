@@ -34,12 +34,11 @@ export function invoiceLabels(tr) {
   };
 }
 
-export function invoiceCutoff({ state, month, today }) {
+export function invoiceCutoff({ month, today }) {
   const [year, number] = month.split('-').map(Number);
   const end = new Date(Date.UTC(year, number, 0)).toISOString().slice(0, 10);
-  // Live farms reject future postings. Training farms can simulate future months.
   const current = today();
-  return state.mode === 'live' && current < end ? current : end;
+  return current < end ? current : end;
 }
 
 export function partyDocuments({ state, view, TYPE }, cutoff) {

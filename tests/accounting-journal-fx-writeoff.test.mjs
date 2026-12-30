@@ -11,7 +11,7 @@ import {render as fxReport} from '../app/accounts/_components/banking/foreign-cu
 import {installmentRows} from '../app/accounts/_components/ledger/payment-terms.js';
 
 const date='2025-01-01', month='2025-01';
-const seed = {start:date,mode:'demo',name:'Farm',barns:[],locations:[{code:'MAIN',name:'Main'}],
+const seed = {start:date,mode:'live',name:'Farm',barns:[],locations:[{code:'MAIN',name:'Main'}],
   items:[{code:'F01',name:'Feed',unit:'kg',group:'feed'}]};
 const events=[
   {type:'fx_account',ref:'KWD',currency:'KWD',precision:3,fxName:'دينار'},

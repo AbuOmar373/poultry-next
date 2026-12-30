@@ -24,7 +24,7 @@ test('يعرض ملخص المطابقة تواريخ لاحقة لبنود شه
   await add('bank_profile','BANK',{fxAccount,name:'Bank',accountType:'Current',accountTail:'0017'});
   await add('cheque_template','PRINT',{name:'Test',width:175,height:80,dateLeft:10,dateTop:10,
     payeeLeft:65,payeeTop:26,amountLeft:10,amountTop:27});
-  await post('accounting/cheque-template?mode=demo',{action:'publish',version:0,ref:'PRINT'});
+  await post('accounting/cheque-template?mode=live',{action:'publish',version:0,ref:'PRINT'});
 
   await t.test('يتجاهل الحركات الجديدة والمطابقات الملغاة',async()=>{
     assert.deepEqual((await report()).bankClearance,{});
@@ -68,10 +68,10 @@ test('يعرض ملخص المطابقة تواريخ لاحقة لبنود شه
     assert.ok(current.banking.cheques[0].printTemplate);
     assert.equal(current.banking.cheques[0].clearance.note,'PRIVATE-NOTE');
   });
-  await t.test('تقتصر التفاصيل على طلب صريح وفي المزرعة والوضع والصلاحيات المالية نفسها',async()=>{
+  await t.test('تقتصر التفاصيل على طلب صريح وفي المزرعة والصلاحيات المالية نفسها',async()=>{
     assert.equal((await api(owner,statePath+'&clearanceSummary=0')).bankClearance,undefined);
     assert.equal((await api(worker,summary)).bankClearance,undefined);
     assert.deepEqual((await api(other,summary)).bankClearance,{});
-    assert.deepEqual((await api(owner,'state?mode=live&clearanceSummary=1')).bankClearance,{});
+    await api(owner,'state?mode=demo&clearanceSummary=1',undefined,400);
   });
 });

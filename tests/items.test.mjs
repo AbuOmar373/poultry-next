@@ -8,9 +8,9 @@ test('إضافة الأصناف وتحريرها وحماية الحركات ا�
   const { handle } = await import('../lib/server.mjs');
   const origin = 'http://localhost:3000';
   const sessions = new Map();
-  async function request(path, body, { as = 'owner', mode = 'live', lang = 'ar', status = 200 } = {}) {
+  async function request(path, body, { as = 'owner', lang = 'ar', status = 200 } = {}) {
     const response = await handle(
-      new Request(origin + '/api/' + path + '?mode=' + mode, {
+      new Request(origin + '/api/' + path, {
         method: body ? 'POST' : 'GET',
         headers: {
           Origin: origin,
@@ -44,15 +44,20 @@ test('إضافة الأصناف وتحريرها وحماية الحركات ا�
   const invalid = { status: 400 };
   const denied = { as: 'warehouse', status: 403 };
   const en = { lang: 'en' };
+  const other = { as: 'otherOwner' };
+  await request('register', {
+    tenant: 'another', farmName: 'مزرعة أخرى', username: other.as, name: 'مالك',
+    email: 'groups@example.test', password,
+  }, { ...other, status: 201 });
   await create(item, denied);
   await create(item, { as: 'accountant' });
   await create(item, invalid);
   await edit(item, denied);
-  await edit(item, { mode: 'demo', ...invalid });
+  await edit(item, { ...other, ...invalid });
   await request('master', { kind: 'barn', originalCode: 'H01', value: { code: 'H01', name: 'X' } }, invalid);
   await request('master', { kind: 'item', originalCode: item.code, value: { ...item, code: 'X' } }, invalid);
   assert.deepEqual((await state()).items.map((x) => x.code), [...starterCodes, item.code].sort());
-  assert.deepEqual((await state({ mode: 'demo' })).items.map((x) => x.code), starterCodes);
+  assert.deepEqual((await state(other)).items.map((x) => x.code), starterCodes);
 
   await t.test('يحتفظ صنف إنتاج القطيع بوحداته عند تعديل المعامل بلغة أخرى', async () => {
     const eggs = async options => (await state(options)).items.find(i => i.code === 'POULTRY-EGGS');
@@ -228,13 +233,13 @@ test('إضافة الأصناف وتحريرها وحماية الحركات ا�
     }
   });
 
-  await t.test('ربط المتغيّرات بقالب من نفس المزرعة والوضع وحماية الروابط القائمة', async () => {
+  await t.test('ربط المتغيّرات بقالب من نفس المزرعة وحماية الروابط القائمة', async () => {
     const template = { ...item, code: 'TEMPLATE', hasVariants: true };
     const variant = { ...item, code: 'SMALL', variantOf: template.code };
     for (const variantOf of ['MISSING', item.code, variant.code])
       await create({ ...variant, variantOf }, invalid);
     await create({ ...variant, hasVariants: true }, invalid);
-    await create(variant, { mode: 'demo', ...invalid });
+    await create(variant, { ...other, ...invalid });
     await create(variant);
     const linked = () => state().then((s) => s.items.find((x) => x.code === variant.code).variantOf);
     assert.equal(await linked(), template.code);
@@ -250,17 +255,17 @@ test('إضافة الأصناف وتحريرها وحماية الحركات ا�
   });
 
   await t.test('تحرير صنف قديم دون تغيير ترجمته المدمجة أو إعادة حساب الحركات', async () => {
-    await loadReferenceFarm();
-    const demo = { mode: 'demo', lang: 'en' };
-    const seeded = await state(demo);
+    await loadReferenceFarm('another');
+    const english = { ...other, ...en };
+    const seeded = await state(english);
     const feed = seeded.items.find((entry) => entry.code === 'F01');
     assert.equal(feed.used, true);
     assert.equal(feed.modified, undefined);
-    await edit({ ...feed, modified: '', disabled: true }, demo);
-    const updated = await state(demo);
+    await edit({ ...feed, modified: '', disabled: true }, english);
+    const updated = await state(english);
     assert.equal(updated.items.find((entry) => entry.code === 'F01').disabled, true);
     assert.deepEqual(updated.report, seeded.report);
-    const arabic = await state({ mode: 'demo' });
+    const arabic = await state(other);
     assert.equal(arabic.items.find((entry) => entry.code === 'F01').name, 'علف بادئ');
   });
 
@@ -290,7 +295,7 @@ test('إضافة الأصناف وتحريرها وحماية الحركات ا�
     await editGroup(feed, { ...en, status: 409 });
     await editGroup({ ...saved, name: 'طبقات' }, { as: 'accountant' });
     assert.equal((await groups(en))[0].name, 'طبقات');
-    assert.equal((await groups({ mode: 'demo' }))[0].name, 'أعلاف');
+    assert.equal((await groups(other))[0].name, 'أعلاف');
     assert.equal((await create({ ...item, code: 'FOOD', group: 'feed', unit: 'kg' })).defaultLocation, 'MAIN');
   });
 
@@ -300,12 +305,6 @@ test('إضافة الأصناف وتحريرها وحماية الحركات ا�
     await addGroup({ ...folder, name: ' supplies ' }, invalid);
     await addGroup({ ...folder, name: 'bad', defaultLocation: 'UNKNOWN' }, invalid);
     await addGroup({ ...folder, name: 'bad', parent: 'packing' }, invalid);
-    await addGroup({ ...folder, name: 'bad', parent: first.code }, { mode: 'demo', ...invalid });
-    await request('register', {
-      tenant: 'another', farmName: 'مزرعة أخرى', username: 'otherOwner', name: 'مالك',
-      email: 'groups@example.test', password,
-    }, { as: 'guest', status: 201 });
-    const other = { as: 'otherOwner' };
     assert.equal((await groups(other)).length, 4);
     await addGroup({ ...folder, parent: first.code }, { ...other, ...invalid });
     await editGroup(first, { ...other, ...invalid });
@@ -333,7 +332,7 @@ test('إضافة الأصناف وتحريرها وحماية الحركات ا�
     });
     const value = { code: 'MIX', group: leaf.code, name: 'خلطة', unit: 'كجم' };
     await create({ ...value, unit: 'صندوق' }, invalid);
-    await create(value, { mode: 'demo', ...invalid });
+    await create(value, { ...other, ...invalid });
     const saved = await create(value);
     assert.equal(saved.group, 'feed');
     assert.equal(saved.itemGroup, leaf.code);

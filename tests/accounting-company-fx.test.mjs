@@ -8,7 +8,7 @@ const date = '2025-03-01';
 const rate = (quote, rate, day=date) => ({base:'USD',quote,rate,date:day});
 const event = (type,ref,values) => ({type,ref,date,...values});
 const ledger = events => compute({
-  mode:'demo',start:date,events,professional:[{kind:'company',currency:'USD'}],
+  mode:'live',start:date,events,professional:[{kind:'company',currency:'USD'}],
   barns:[],items:[{code:'F01',group:'feed'}],locations:[{code:'MAIN'}],
 },date.slice(0,7));
 const wallet = event('fx_account','SAR-CASH',{currency:'SAR',precision:2,fxName:'Riyal wallet'});
@@ -74,7 +74,7 @@ test('The server controls domestic bank currency, scheduled FX rates, imported a
     if (previous === undefined) delete process.env.FARM_BANK_CONNECTIONS;
     else process.env.FARM_BANK_CONNECTIONS = previous;
   });
-  const bank = {tenant,mode:'demo',provider:'plaid',clientId:'test-app',clientSecret:'test-secret',accessToken:'test-token'};
+  const bank = {tenant,mode:'live',provider:'plaid',clientId:'test-app',clientSecret:'test-secret',accessToken:'test-token'};
   process.env.FARM_BANK_CONNECTIONS = JSON.stringify([
     {...bank,accountId:'cash',cashAccount:'111'},
     {...bank,accountId:'foreign',fxAccount:wallet.ref,currency:'SAR',precision:2},
@@ -85,7 +85,7 @@ test('The server controls domestic bank currency, scheduled FX rates, imported a
       const day = new URL(url).searchParams.get('to');
       return Response.json([rate('SAR',3.75,day),rate('EUR',0.9,day)]);
     }
-    assert.equal(new URL(url).hostname,'sandbox.plaid.com');
+    assert.equal(new URL(url).hostname,'production.plaid.com');
     const {options:{account_ids:[id]}} = JSON.parse(init.body);
     return Response.json({total_transactions:1,transactions:[{
       transaction_id:'deposit',account_id:id,pending:false,amount:-10.25,date,
@@ -102,16 +102,16 @@ test('The server controls domestic bank currency, scheduled FX rates, imported a
     if (!cookie) cookie = response.headers.get('set-cookie').split(';')[0];
     return result;
   };
-  const state = () => api('state?mode=demo&month=2025-03');
-  const add = e => api('event?mode=demo',{event:e},201);
-  const company = (currency,version,status=200) => api('accounting/professional?mode=demo',{
+  const state = () => api('state?mode=live&month=2025-03');
+  const add = e => api('event?mode=live',{event:e},201);
+  const company = (currency,version,status=200) => api('accounting/professional?mode=live',{
     kind:'company',code:'company',values:{name:'Farm',abbr:'F',currency},version,
   },status);
   await api('register',{tenant,username:'owner',password:'Temporary-owner-123',name:'مالك',farmName:'Farm',
     email:'company-fx@example.test'},201);
-  await api('settings?mode=demo',{name:'Farm',start:date});
+  await api('settings?mode=live',{name:'Farm',start:date});
   await company('EUR',0);
-  const sync = 'accounting/bank-sync?mode=demo';
+  const sync = 'accounting/bank-sync?mode=live';
   const params = {cashAccount:'111',from:date,to:date};
   await api(sync,{...params,baseCurrency:'SAR'},400);
   assert.equal((await state()).bankFeed.rows.length,0);
@@ -119,7 +119,7 @@ test('The server controls domestic bank currency, scheduled FX rates, imported a
   const cash = (await state()).bankFeed.connections[0];
   assert.equal(cash.baseCurrency,'EUR');
   const db = await getDataSource();
-  await api('accounting/bank-schedule?mode=demo',{cashAccount:'111',enabled:true,time:'18:00',connectionId:cash.id,lookback:1},201);
+  await api('accounting/bank-schedule?mode=live',{cashAccount:'111',enabled:true,time:'18:00',connectionId:cash.id,lookback:1},201);
   await runBankSchedules(db,new Date());
   assert.equal((await state()).bankFeed.rows[0].amount,1025);
   await company('USD',1,400);
@@ -129,16 +129,16 @@ test('The server controls domestic bank currency, scheduled FX rates, imported a
   const feed = (await state()).bankFeed;
   assert.equal(feed.rows.find(r=>r.fxAccount===wallet.ref).currency,'SAR');
   const day = '2025-03-02';
-  await api('accounting/rate-settings?mode=demo',{enabled:true},201);
+  await api('accounting/rate-settings?mode=live',{enabled:true},201);
   await runRateSchedules(db,new Date());
   t.mock.timers.tick(180000);
-  await api('accounting/rate-sync?mode=demo',{date:day,baseCurrency:'SAR'},201);
+  await api('accounting/rate-sync?mode=live',{date:day,baseCurrency:'SAR'},201);
   const rates = (await state()).fx.rates;
   assert.deepEqual(rates.map(r=>[r.currency,r.fxRate,r.date]),[['SAR','0.24',date],['SAR','0.24',day]]);
   await add({...purchase,invoiceRateRef:rates[0].ref});
   assert.equal((await state()).invoices[0].total,2400);
   await add({...purchase,type:'sale',ref:'S',product:'item'});
-  const denied = await api('accounting/tax-draft?mode=demo',{ref:'S'},400);
+  const denied = await api('accounting/tax-draft?mode=live',{ref:'S'},400);
   assert.match(denied.error,/SAR/);
   assert.equal((await state()).taxDocuments.configured,false);
 });

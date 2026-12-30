@@ -8,7 +8,7 @@ import {generalLedger} from '../app/accounts/_components/reports/gl-report.js';
 const start='2025-01-01',month='2025-03';
 const flags='trialBasis,closingRate,unclosed,showOpening,allBooks';
 function farm(events,extra={}) {
-  const data={mode:'demo',name:'Farm',start,barns:[],locations:[],items:[],events,...extra};
+  const data={mode:'live',name:'Farm',start,barns:[],locations:[],items:[],events,...extra};
   return {...data,...compute(data,month)};
 }
 function context(state,view,account,fields={}) {
@@ -66,7 +66,7 @@ test('يحافظ الحساب المخصص على الطرف والأرصدة ا
   const account='1601',date='2025-02-07';
   const lines=[{account,party:'A',credit:1234,debit:0},{account,debit:345,credit:0}];
   const journal=[{ref:'J',date,center:'B',lines},{ref:'X',date,center:'C',lines}];
-  const state={mode:'demo',start,month,trial:[{account,group:'liability',name:'AP'}],
+  const state={mode:'live',start,month,trial:[{account,group:'liability',name:'AP'}],
     chartOfAccounts:[{code:account,accountType:'Payable',group:'liability'}],
     events:journal.map(row=>({...row,type:'journal'})),journal,
     setup:['B','C'].map(ref=>({type:'cost_center',ref})),

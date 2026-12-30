@@ -4,10 +4,10 @@ import {itemBrowserTest} from './fixtures/item-browser.mjs';
 
 itemBrowserTest('تصفية القواعد الضريبية وتجربة تطابق العناوين والمجموعات واستيراد الشروط',
   'tax-rules-browser',async({page,origin,post,submit})=>{
-    const path=origin+'/accounts/tax-templates?section=tax-rule&mode=demo&month=2025-02';
+    const path=origin+'/accounts/tax-templates?section=tax-rule&month=2025-02';
     const setup='accounting/professional',date='2025-01-01';
-    await post('settings?mode=demo',{start:date,name:'مزرعة النخيل'});
-    for (const appliesTo of ['sale','purchase']) await post('event?mode=demo',{event:{
+    await post('settings',{start:date,name:'مزرعة النخيل'});
+    for (const appliesTo of ['sale','purchase']) await post('event',{event:{
       type:'tax_template',date,appliesTo,ref:appliesTo==='sale'?'SALE':'BUY',
       name:appliesTo==='sale'?'مبيعات محلية':'مشتريات محلية',percent:'15',
     }});
@@ -120,11 +120,11 @@ itemBrowserTest('تصفية القواعد الضريبية وتجربة تطا�
 
 itemBrowserTest('تتبع الفاتورة قاعدة العنوان وتسترجع بيانات المورد وتعرض السجل والطباعة بمصدر الضريبة',
   'tax-rule-invoice',async({page,origin,post,submit})=>{
-    const query='mode=demo&month=2025-02';
+    const query='month=2025-02';
     const path=origin+'/accounts/tax-templates?section=tax-rule&'+query;
     const date='2025-01-01',party='مورد الوسطى';
-    await post('settings?mode=demo',{start:date,name:'مزرعة الوادي'});
-    const save=(kind,code,values)=>post('accounting/professional?mode=demo',{kind,code,values,version:0});
+    await post('settings',{start:date,name:'مزرعة الوادي'});
+    const save=(kind,code,values)=>post('accounting/professional',{kind,code,values,version:0});
     for (const [code,rate] of [['NORMAL','15'],['SPECIAL','5']]) {
       await save('purchase-tax-template',code,{name:code==='NORMAL'?'شراء عام':'شراء مخفض',
         date,isDefault:code==='NORMAL',rows:[{account:'113',rate,chargeType:'On Net Total'}]});

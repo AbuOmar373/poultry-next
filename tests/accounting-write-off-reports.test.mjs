@@ -18,7 +18,7 @@ const events = [
     lines:[{account:'211',debit:'50'},{account:'406',credit:'50'}]},
 ];
 function context(view,options={},reversed=false) {
-  const seed={start,mode:'demo',name:'Test',items:[{code:'F01',name:'Feed',group:'feed',unit:'kg'}],
+  const seed={start,mode:'live',name:'Test',items:[{code:'F01',name:'Feed',group:'feed',unit:'kg'}],
     locations:[{code:'MAIN',name:'Main'}],barns:[],events:reversed ?
       [...events,{date:'2026-04-05',type:'reverse_journal',ref:'REV',note:'Undo',journalRef:'WO'}] : events};
   const state={...seed,...compute(seed,month)};

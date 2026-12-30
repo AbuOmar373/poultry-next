@@ -90,11 +90,11 @@ test('Clearance summary uses bank clearance month and includes carryover pending
   assert.equal(mar.pending, 0);
 });
 
-test('Banking views escape party names and print a watermarked sample in training mode', () => {
+test('Banking views escape party names and print the configured cheque coordinates', () => {
   const tr = k => k;
   let print;
   const ctx = {
-    tr, state: { ...stateOf([...base, issue]), mode: 'demo' },
+    tr, state: { ...stateOf([...base, issue]), mode: 'live' },
     E: s => String(s).replaceAll('<', '&lt;'), M: String, F: String, panel: (_title, _sub, body) => body,
     table: (_heads, rows) => JSON.stringify(rows), btn: name => name, link: tr,
     csv: (_view, heads, rows) => {
@@ -109,12 +109,9 @@ test('Banking views escape party names and print a watermarked sample in trainin
     assert.doesNotMatch(render(ctx), /<B>|<X>|NaN|undefined/);
   }
   open(ctx, 'acc-banking-print', 'M');
-  assert.match(print, /نموذج للتجربة/);
   assert.match(print, /Merchant &lt;B>/);
   assert.match(print, /left:65mm;top:26mm/);
   assert.match(print, /33\.33/);
-  ctx.state.mode = 'live';
-  open(ctx, 'acc-banking-print', 'M');
   assert.doesNotMatch(print, /نموذج للتجربة|dashed/);
   assert.match(print, /dir="ltr"/);
 });

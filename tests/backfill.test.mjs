@@ -12,13 +12,12 @@ test('ترجمة المدخلات السابقة مع حماية النصوص ا
   await transact(async (db) => {
     await db.exec(`INSERT INTO tenants(id,created) VALUES ('main','2026-01-01');
       INSERT INTO datasets(tenant_id,mode,name,start,closed_through) VALUES
-      ('main','live','مزرعة النخيل','2026-01-01','2026-01-31'),
-      ('main','demo','مزرعة البيض — مثال تعليمي','2026-01-01','');
+      ('main','live','مزرعة النخيل','2026-01-01','2026-01-31');
       INSERT INTO users(tenant_id,username,name,role,salt,hash,preferred_language)
       VALUES ('main','staff','مدير المزرعة','worker','unused','unused','hi');`);
     for (const [mode, kind, record] of [
       ['live', 'barn', { code: 'B99', name: 'الحظيرة الشمالية' }],
-      ['demo', 'barn', { code: 'B99', name: 'South barn' }],
+      ['live', 'barn', { code: 'B98', name: 'South barn' }],
       ['live', 'item', { code: 'PACK', name: 'Egg trays', group: 'packing', unit: 'Box' }],
       ['live', 'item', { code: 'FEED', name: 'علف', group: 'feed', unit: 'كجم' }],
       ['live', 'location', { code: 'WH', name: 'مستودع الأعلاف' }],
@@ -97,7 +96,7 @@ test('ترجمة المدخلات السابقة مع حماية النصوص ا
 
   const result = await backfillTranslations();
   const translated = await rows();
-  await t.test('إكمال الحقول واللغات الناقصة في وضعي التشغيل وحسابات المستخدمين', async () => {
+  await t.test('إكمال الحقول واللغات الناقصة في سجلات المزرعة وحسابات المستخدمين', async () => {
     assert.ok(result.inserted > 0);
     assert.equal(result.failed, 0);
     for (const previous of existing)
@@ -111,7 +110,7 @@ test('ترجمة المدخلات السابقة مع حماية النصوص ا
     assert.equal(en.name, 'Al Nakheel Farm');
     assert.equal(hi.name, 'अल नखील फ़ार्म');
     assert.equal(en.barns.find((b) => b.code === 'B99').name, 'North barn');
-    assert.equal((await view('ar', 'demo')).barns.find((b) => b.code === 'B99').name, 'الحظيرة الجنوبية');
+    assert.equal((await view('ar', 'live')).barns.find((b) => b.code === 'B98').name, 'الحظيرة الجنوبية');
     assert.equal(ar.items.find((item) => item.code === 'PACK').name, 'أطباق البيض');
     assert.equal(hi.items.find((item) => item.code === 'PACK').unit, 'डिब्बा');
     assert.equal(en.locations.find((x) => x.code === 'WH').name, 'Main warehouse');

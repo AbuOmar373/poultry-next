@@ -112,7 +112,7 @@ async function setup(t) {
   return {api,register,password,tenant};
 }
 
-test('تعزل واجهة الحفظ المزرعة والوضع والإصدارات وقوالب النسبة القديمة',async t => {
+test('تعزل واجهة الحفظ المزرعة والإصدارات وقوالب النسبة القديمة',async t => {
   const {api,register,password,tenant} = await setup(t);
   const owner = await register(tenant), other = await register('isolated-tax');
   const user = async role => {
@@ -132,7 +132,7 @@ test('تعزل واجهة الحفظ المزرعة والوضع والإصدا�
   assert.equal(initial.assignments.length,3);
   assert.equal((await api(warehouse,'state')).professional,undefined);
   assert.deepEqual((await api(other,'state')).professional,[]);
-  assert.deepEqual((await api(owner,'state?mode=demo')).professional,[]);
+  await api(owner,'state?mode=demo',undefined,400);
   await update(values,0,409);
   await update({...values,name:' ضريبة   الأعلاف '},0,400,owner,'OTHER');
   await update(remove,1,400);

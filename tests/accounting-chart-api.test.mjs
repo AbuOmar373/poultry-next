@@ -8,10 +8,10 @@ test('تعديل الشجرة يعزل المزارع ويحفظ روابط ال
   const origin = 'http://localhost:3000';
   const date = '2025-03-01';
   let cookie = '';
-  async function api(path,body,status=200) {
+  async function api(path,body,status=200,session=cookie) {
     const res = await handle(new Request(origin+'/api/'+path,{
       method:body ? 'POST' : 'GET',body:JSON.stringify(body),
-      headers:{Cookie:cookie,Origin:origin,'Content-Type':'application/json'},
+      headers:{Cookie:session,Origin:origin,'Content-Type':'application/json'},
     }));
     const result = await res.json();
     assert.equal(res.status,status,path+' '+JSON.stringify(result).slice(0,260));
@@ -24,11 +24,13 @@ test('تعديل الشجرة يعزل المزارع ويحفظ روابط ال
   const post = (type,ref,values,status=201) => api('event',{event:{type,date,ref,...values}},status);
   cookie = await api('register',{tenant:'chart',farmName:'بيّاض',username:'owner',
     name:'مدير',email:'chart@example.test',password:'Temporary-owner-123'},201);
+  const payments = await api('register',{tenant:'chart-payments',farmName:'مزرعة المدفوعات',username:'owner',
+    name:'مدير',email:'chart-payments@example.test',password:'Temporary-owner-123'},201,'');
   await t.test('يخصم السداد الافتراضي من البنك وحده ويخصم سداد الصندوق من حسابه المستقل', async () => {
-    await api('settings?mode=demo',{name:'التدريب',start:date});
-    const move = (type,ref,amount,fields={}) => api('event?mode=demo',{event:{type,ref,date,amount,...fields}},201);
+    await api('settings',{name:'مزرعة المدفوعات',start:date},200,payments);
+    const move = (type,ref,amount,fields={}) => api('event',{event:{type,ref,date,amount,...fields}},201,payments);
     const balances = async () => {
-      const { balances } = await api('state?mode=demo&month=2025-03');
+      const { balances } = await api('state?month=2025-03',undefined,200,payments);
       return [balances['111'], balances['1001']];
     };
     await move('capital','BANK','100');
@@ -106,7 +108,7 @@ test('تعديل الشجرة يعزل المزارع ويحفظ روابط ال
   assert.equal(snapshot.chartOfAccounts.filter(a => a.code === '111').length,1);
   assert.equal(snapshot.balances['111'],500);
   assert.equal(snapshot.chartOfAccounts.find(a => a.code === '111').builtIn,true);
-  assert.notEqual((await api('state?mode=demo')).accounts['111'][0],builtin.name);
+  assert.notEqual((await api('state?month=2025-03',undefined,200,payments)).accounts['111'][0],builtin.name);
   const unfrozen = await edit(builtin,{frozen:false});
   await post('capital','CAP2',{amount:'5'});
   const bank = await create({name:'بنك',group:'asset',accountType:'Bank'});

@@ -2,7 +2,7 @@ import { createParamDecorator, type ExecutionContext } from '@nestjs/common';
 import type { DataSource } from 'typeorm';
 import type { FarmStore } from '../database/farm-store.js';
 
-export type Mode = 'live' | 'demo';
+export type Mode = 'live';
 export type Translate = (key: string, params?: Record<string, unknown>) => string;
 export interface FarmUser {
   tenant: string;

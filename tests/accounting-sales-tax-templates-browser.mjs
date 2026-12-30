@@ -4,15 +4,15 @@ import {itemBrowserTest} from './fixtures/item-browser.mjs';
 
 itemBrowserTest('قالب المبيعات من الرابط المباشر حتى ترحيل فاتورة متعددة البنود وحفظ نسخة الضرائب والرسوم',
   'sales-tax-browser',async({page,origin,post,submit})=>{
-    const query='mode=demo&month=2025-02';
+    const query='month=2025-02';
     const path=origin+'/accounts/tax-templates?section=sales-tax-template&'+query;
     const state=async()=>(await page.request.get(origin+'/api/state?'+query)).json();
     const setup='accounting/professional';
     const date='2025-01-01';
-    await post('settings?mode=demo',{start:date,name:'مزرعة النخيل'});
-    await post('event?mode=demo',{event:{type:'purchase',date,ref:'STOCK',item:'F01',
+    await post('settings',{start:date,name:'مزرعة النخيل'});
+    await post('event',{event:{type:'purchase',date,ref:'STOCK',item:'F01',
       location:'MAIN',qty:'10',price:'2',party:'مورد'}});
-    await post('event?mode=demo',{event:{type:'tax_template',date,ref:'SALES-5',name:'مبيعات بنسبة مخفضة',
+    await post('event',{event:{type:'tax_template',date,ref:'SALES-5',name:'مبيعات بنسبة مخفضة',
       appliesTo:'sale',percent:'5'}});
     await page.setViewportSize({width:1380,height:960});
     await page.goto(path,{waitUntil:'domcontentloaded'});

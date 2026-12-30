@@ -2,19 +2,20 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { account, auto, bankRow, cash, day, due, entry, later, leg, match, period, setup, sync } from './fixtures/bank-wallet.mjs';
 
-const statement = 'accounting/bank-statement?mode=demo';
-const schedule = 'accounting/bank-schedule?mode=demo';
+const statement = 'accounting/bank-statement?mode=live';
+const schedule = 'accounting/bank-schedule?mode=live';
 const local = {cashAccount:'111',currency:'SAR',precision:2};
 const localPeriod = {cashAccount:'111',from:period.from,to:period.to,manual:true};
 const partial = {...localPeriod,autoPartial:true};
 
 test('المطابقة الجزئية التلقائية', async t => {
   const at = date => new Date(date+'T06:15:00+03:00');
-  t.mock.timers.enable({apis:['Date'],now:at(day)});
+  // All March statements, including the final batch, must be historical.
+  t.mock.timers.enable({apis:['Date'],now:at(period.to)});
   const {add,api,post,bank,configure,login,other,owner,state,undo,worker} = await setup(t);
   const {runBankSchedules} = await import('../lib/store.mjs');
   const {getDataSource} = await import('../lib/database.mjs');
-  const run = async date => runBankSchedules(await getDataSource(),at(date));
+  const run = async () => runBankSchedules(await getDataSource(),at(period.to));
   await add('fx_account','111',{currency:'USD',precision:2,fxName:'USD'});
   await add('fx_rate','RATE',{currency:'USD',fxRate:'3.75',purpose:'market'});
 
@@ -94,7 +95,7 @@ test('المطابقة الجزئية التلقائية', async t => {
       await add('fx_buy',ref,{fxAccount:'111',cashAccount:'111',units,rateRef:'RATE'});
     const initial = await state();
     const settings = {connectionId:initial.bankFeed.connections.find(c=>c.fxAccount==='111').id,
-      fxAccount:'111',enabled:true,time:'06:15',lookback:5,autoPartial:true};
+      fxAccount:'111',enabled:true,time:'06:15',lookback:31,autoPartial:true};
     const query = {...period,autoPartial:true};
     await api(worker,sync,query,403);
     await api(worker,schedule,settings,403);
@@ -111,19 +112,19 @@ test('المطابقة الجزئية التلقائية', async t => {
     bank.rows.push(entry('Final BUY-1',3.75,due),entry('Payment BUY-2',22.50,due));
     const saved = await post(schedule,settings);
     assert.ok(saved.autoPartial && saved.autoMatch);
-    await run(due);
+    await run();
     const scheduled = await state();
     const [s] = scheduled.bankFeed.schedules;
     assert.deepEqual([s.lastCount,s.lastMatched,s.lastPartial,s.lastRemaining],[2,1,1,1]);
     assert.equal(leg(scheduled,'BUY-1').clearance.date,due);
     assert.equal(bankRow(scheduled,'Payment BUY-2').remainingAmount,250);
     assert.deepEqual(scheduled.journal,initial.journal);
-    assert.deepEqual((await api(owner,'backup?mode=demo')).bankSchedules,[s]);
+    assert.deepEqual((await api(owner,'backup?mode=live')).bankSchedules,[s]);
     await post(schedule,{connectionId:settings.connectionId,enabled:false});
 
     const deposit = (ref,amount,date) => ({...entry(ref,amount,date),account_id:cash.accountId,iso_currency_code:'SAR'});
     t.mock.method(globalThis,'fetch',async (url,init)=>{
-      assert.equal(url,'https://sandbox.plaid.com/transactions/get');
+      assert.equal(url,'https://production.plaid.com/transactions/get');
       assert.deepEqual(JSON.parse(init.body).options.account_ids,[cash.accountId]);
       return Response.json({transactions:bank.rows,total_transactions:bank.rows.length});
     });
@@ -135,7 +136,7 @@ test('المطابقة الجزئية التلقائية', async t => {
     const cashSettings = {...settings,connectionId:initial.bankFeed.connections.find(c=>c.cashAccount).id,
       cashAccount:'111',fxAccount:undefined};
     await post(schedule,cashSettings);
-    await run(later);
+    await run();
     const result = await state();
     const job = result.bankFeed.schedules.find(row=>row.cashAccount==='111');
     assert.deepEqual([job.lastCount,job.lastMatched,job.lastPartial,job.lastRemaining],[1,0,1,1]);
@@ -159,9 +160,9 @@ test('المطابقة الجزئية التلقائية', async t => {
     assert.equal(paid.allocations[0].lineNo,3);
     t.mock.timers.setTime(+at('2024-04-01'));
     const renewed = await login();
-    await api(renewed,'close?mode=demo',{month:'2024-03',confirmed:true});
+    await api(renewed,'close?mode=live',{month:'2024-03',confirmed:true});
     assert.deepEqual(await api(renewed,auto,{...partial,from,to},201),{matched:0,partial:0,remaining:1});
-    await api(renewed,'void?mode=demo',{ref:paid.clearanceRef,reason:'تصحيح'},403);
-    assert.equal(bankRow(await api(renewed,'state?month=2024-03&mode=demo'),'JV-CASH deposit').allocations,undefined);
+    await api(renewed,'void?mode=live',{ref:paid.clearanceRef,reason:'تصحيح'},403);
+    assert.equal(bankRow(await api(renewed,'state?month=2024-03&mode=live'),'JV-CASH deposit').allocations,undefined);
   });
 });

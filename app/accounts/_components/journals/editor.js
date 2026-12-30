@@ -77,8 +77,7 @@ export function journalEditor(context,action,row,value='') {
     action==='copy'?tr('نسخة من'):tr('قيد يومية جديد');
   const base = baseCurrency(state), precision = currencyPrecision(state);
   dialog(title+(source.ref?' · '+source.ref:''),
-    [state.professional?.find(r=>r.kind==='company')?.name || state.name,base,
-      state.mode==='demo'?tr('وضع التدريب'):tr('بيانات المزرعة الفعلية')].join(' · '),
+    [state.professional?.find(r=>r.kind==='company')?.name || state.name,base].join(' · '),
     journalForm(ctx,{...source,writeOffSide,periodic,disposal},lines,action));
   const form = document.getElementById('acc-journal');
   if (draft) {

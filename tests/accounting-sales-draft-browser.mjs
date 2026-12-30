@@ -4,7 +4,7 @@ import { itemBrowserTest } from './fixtures/item-browser.mjs';
 
 itemBrowserTest('منتج بند البيع يحدّد المستودع والقطيع عند التبديل والنسخ واستعادة المسودة',
   'si-products-browser', async ({ page, origin, post }) => {
-    const state = async () => (await page.request.get(origin + '/api/state?mode=live')).json();
+    const state = async () => (await page.request.get(origin + '/api/state')).json();
     const { start: date, barns } = await state();
     await post('event', { event: { type: 'open_flock', ref: 'FLOCK', code: 'F1', date, barn: barns[0].code,
       count: '100', amount: '0', producing: 'yes', lastDay: addMonths(date, 1) } });
@@ -63,7 +63,7 @@ itemBrowserTest('منتج بند البيع يحدّد المستودع والق
 
 itemBrowserTest('مسودة بيع ناقصة ثم خصم واعتماد وتكرار وإلغاء وتعديل الفاتورة', 'si-draft-browser',
   async ({page,origin,post,submit})=>{
-    const query = 'mode=demo&month=2025-02';
+    const query = 'month=2025-02';
     const state = async ()=>{
       const result = await page.request.get(origin+'/api/state?'+query,{headers:{Origin:origin}});
       assert(result.ok());
@@ -87,8 +87,8 @@ itemBrowserTest('مسودة بيع ناقصة ثم خصم واعتماد وتك�
       await form.waitFor({state:'hidden'});
       await action(ref,'acc-lines-draft').waitFor();
     };
-    await post('settings?mode=demo',{start:'2025-01-01',name:'بيّاض'});
-    await post('event?mode=demo',{event:{type:'purchase',ref:'PO',date:'2025-01-02',item:'F01',
+    await post('settings',{start:'2025-01-01',name:'بيّاض'});
+    await post('event',{event:{type:'purchase',ref:'PO',date:'2025-01-02',item:'F01',
       location:'MAIN',qty:'10',price:'2',party:'مورد'}});
     const before = await state();
     await page.setViewportSize({width:1440,height:900});

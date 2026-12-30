@@ -79,7 +79,7 @@ export function journalForm(ctx,source,lines,action) {
   const scope = scopeValues(source);
   const header = [
     sf('voucherType',tr('نوع القيد'),Object.entries(voucherTypes(tr)),type),
-    {...df('date',tr('تاريخ الترحيل'),day),min:state.start,max:state.mode==='live'?ctx.today():undefined},
+    {...df('date',tr('تاريخ الترحيل'),day),min:state.start,max:ctx.today()},
     {...tf('ref',tr('رقم المستند'),draft?source.ref:newRef('journal')),maxLength:80},
     ...(templates.length?[sf('journalTemplate',tr('قالب قيد'),templates,source.journalTemplate,false)]:[]),
     ...dimensionHeaders(setupFields('journal',ctx),tr).map(f=>({...f,value:scope[f.name] ?? f.value})),

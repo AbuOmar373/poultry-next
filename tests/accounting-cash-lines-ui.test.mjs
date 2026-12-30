@@ -17,10 +17,10 @@ const journal = { date, ref: 'J,1', type: 'journal', note: 'Deposits', lines: [
 const single = { date, type: 'capital', ref: 'S', amount: '3.001' };
 const cleared = { date, type: 'clearance', cashAccount: '111', transactionRef: journal.ref, ref: 'C', lineNo: 1 };
 function context(...events) {
-  const data = { events, start: date, mode: 'demo', closedThrough: '', items: [], locations: [], barns: [],
+  const data = { events, start: date, mode: 'live', closedThrough: '', items: [], locations: [], barns: [],
     professional: [{ kind: 'company', currency: 'KWD' }] };
   return {
-    state: { ...data, ...compute(data, month) }, tr: String, month, params: new URLSearchParams({ account: '111' }),
+    state: { ...data, ...compute(data, month) }, tr: String, month, today: () => date, params: new URLSearchParams({ account: '111' }),
     E: String, M: String, refText: String, csv: (_, heads, rows) => ({ heads, rows }),
   };
 }

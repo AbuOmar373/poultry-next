@@ -36,13 +36,13 @@ export class PrepareTaxDocumentDto {
 export class DiscardTaxDraftDto {
   uuid!: string;
   confirm?: boolean;
-  environment?: 'core' | 'simulation';
+  environment?: 'core';
   invoiceHash?: string;
 }
 
 export class ConfirmTaxDocumentDto {
   uuid!: string;
   confirm!: true;
-  environment!: 'core' | 'simulation';
+  environment!: 'core';
   invoiceHash!: string;
 }

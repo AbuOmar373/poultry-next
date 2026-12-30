@@ -4,7 +4,7 @@ import { itemBrowserTest } from './fixtures/item-browser.mjs';
 
 async function cashFlow({ page, origin }) {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(origin + '/accounts/cash-flow?desk=professional&mode=demo&month=2025-02',
+  await page.goto(origin + '/accounts/cash-flow?desk=professional&month=2025-02',
     { waitUntil: 'domcontentloaded' });
   const report = page.locator('.cf-report');
   const form = report.locator('#acc-profit-filters');
@@ -33,8 +33,8 @@ itemBrowserTest('تفصل التدفقات بين الربح والتحصيل و
   'cash-periods', async fixture => {
     const { page, post } = fixture;
     const start = '2025-01-01';
-    await post('settings?mode=demo', { start, name: 'مزرعة بيّاض' });
-    await post('master?mode=demo', { kind: 'account', value: { code: '119', group: 'asset', cash: true, name: 'البنك' } });
+    await post('settings', { start, name: 'مزرعة بيّاض' });
+    await post('master', { kind: 'account', value: { code: '119', group: 'asset', cash: true, name: 'البنك' } });
     const item = { item: 'F01', location: 'MAIN' };
     for (const event of [
       { type: 'open_cash', ref: 'OPEN', date: start, amount: '100', cashAccount: '111' },
@@ -48,7 +48,7 @@ itemBrowserTest('تفصل التدفقات بين الربح والتحصيل و
       { ...item, type: 'sale', ref: 'SALE', date: '2025-02-07', price: '25', qty: '1', product: 'item', party: 'عميل' },
       { type: 'receive', ref: 'PART', invoice: 'SALE', date: '2025-02-20', amount: '15', cashAccount: '119' },
       { type: 'receive', ref: 'LATE', invoice: 'SALE', date: '2025-02-21', amount: '10', cashAccount: '119' },
-    ]) await post('event?mode=demo', { event });
+    ]) await post('event', { event });
 
     const { report, field, flag, row, options, apply, check } = await cashFlow(fixture);
     assert.equal(await flag('accumulate').isChecked(), false);
@@ -85,7 +85,7 @@ itemBrowserTest('تفصل التدفقات بين الربح والتحصيل و
     await ledger.waitFor();
     const params = new URL(page.url()).searchParams;
     for (const [key, value] of Object.entries({
-      desk: 'professional', mode: 'demo', glFrom: '2025-02-01', glTo: '2025-02-20',
+      desk: 'professional', mode: null, glFrom: '2025-02-01', glTo: '2025-02-20',
     })) assert.equal(params.get(key), value, key);
     // The payment row also links to LAND in its against-voucher column.
     // Only the reference column identifies an entry in this period.
@@ -99,8 +99,8 @@ itemBrowserTest('يبدأ تراكم التدفقات من كل سنة ولكل 
   'cash-groups', async fixture => {
     const { page, post } = fixture;
     const start = '2024-11-01';
-    await post('settings?mode=demo', { start, name: 'مزرعة بيّاض' });
-    const add = event => post('event?mode=demo', { event });
+    await post('settings', { start, name: 'مزرعة بيّاض' });
+    const add = event => post('event', { event });
     for (const ref of ['A1', 'B2'])
       await add({ type: 'cost_center', ref, name: 'مركز ' + ref, date: start });
     for (const [ref, date, center, debit, credit, amount] of [

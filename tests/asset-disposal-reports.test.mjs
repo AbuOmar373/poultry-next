@@ -82,9 +82,9 @@ test('تظهر في تقرير الإقفال خسارة الاستبعاد بأ
 
 test('يبقى الأصل المستبعد مع تاريخ ومرجع الاستبعاد بلا خيار تعديل ولا يدخل في أرصدة الشهر',()=>{
   let details;
-  const ui = {model:{state:july,month:july.month,mode:'demo'},i18n:{tr:String,locale:()=> 'en'},
+  const ui = {model:{state:july,month:july.month},i18n:{tr:String,locale:()=> 'en'},
     permissions:{finance:()=>true},fields:{dialog:(_title,_heading,body)=>{details=body;}},
-    format:{F:String,E:String,I:String,M:String,SR:String,N:String,monthName:String,endMonth:()=> '2024-07-31'},
+    format:{F:String,E:String,I:String,M:String,SR:String,N:String,monthName:String,today:()=> '2024-07-31',endMonth:()=> '2024-07-31'},
     recordDialogs:{editTextButton:()=>''},events:{eventDialog:()=>assert.fail('disposed asset was editable')},
     widgets:{header:()=>'',refText:String,barnName:String,btn:String,eventBtn:()=>'',list:JSON.stringify,
       metrics:rows=>{assert.deepEqual(rows.map(r=>r[1]),['0','0','0','150']);return '';},

@@ -7,8 +7,8 @@ test('مسارات التعريفات المتخصصة تتشارك السجلا
   const { handle } = await import('../lib/server.mjs');
   const origin = 'http://localhost:3000';
   const sessions = new Map();
-  async function api(path, body, status, { as = 'owner', mode = 'live', lang = 'ar' } = {}) {
-    const response = await handle(new Request(origin + '/api/' + path + '?mode=' + mode, {
+  async function api(path, body, status, { as = 'owner', lang = 'ar' } = {}) {
+    const response = await handle(new Request(origin + '/api/' + path, {
       method: body ? 'POST' : 'GET',
       headers: {
         Cookie: sessions.get(as) ?? '', Origin: origin,
@@ -18,7 +18,7 @@ test('مسارات التعريفات المتخصصة تتشارك السجلا
     }));
     const data = await response.json();
     assert.equal(response.status, status, path + ' ' + (data.error ?? ''));
-    if (path === 'setup' || path === 'login') sessions.set(as, response.headers.get('set-cookie').split(';')[0]);
+    if (['setup', 'login', 'register'].includes(path)) sessions.set(as, response.headers.get('set-cookie').split(';')[0]);
     return data;
   }
 
@@ -39,7 +39,12 @@ test('مسارات التعريفات المتخصصة تتشارك السجلا
   assert.deepEqual(await api('barns', { ...barn, kind: 'location' }, 201), barn);
   await api('master', { kind: 'barn', value: barn }, 400);
   await api('barns', { ...barn, originalCode: barn.code }, 400);
-  assert.deepEqual(await api('master', { kind: 'barn', value: barn }, 201, { mode: 'demo' }), barn);
+  const other = { as: 'other' };
+  await api('register', {
+    tenant: 'other-master', farmName: 'مزرعة أخرى', username: 'other', name: 'مالك',
+    email: 'other-master@example.test', password,
+  }, 201, other);
+  assert.deepEqual(await api('master', { kind: 'barn', value: barn }, 201, other), barn);
 
   const location = await api('locations', { code: 'S02', name: 'مستودع التعبئة' }, 201);
   const group = await api('item-groups', {
@@ -69,10 +74,10 @@ test('مسارات التعريفات المتخصصة تتشارك السجلا
   await api('master', { kind: 'account', value: account }, 400);
 
   const live = await api('state', undefined, 200);
-  const demo = await api('state', undefined, 200, { mode: 'demo' });
+  const second = await api('state', undefined, 200, other);
   assert.ok(live.barns.some((row) => row.code === barn.code));
   assert.ok(!live.locations.some((row) => row.code === barn.code));
   assert.ok(live.items.some((row) => row.code === item.code));
-  assert.ok(!demo.items.some((row) => row.code === item.code));
-  assert.ok(!demo.unitConversions.some((row) => row.code === conversion.code));
+  assert.ok(!second.items.some((row) => row.code === item.code));
+  assert.ok(!second.unitConversions.some((row) => row.code === conversion.code));
 });

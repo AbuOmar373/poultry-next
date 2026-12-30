@@ -4,13 +4,13 @@ import {itemBrowserTest} from './fixtures/item-browser.mjs';
 itemBrowserTest('محاذاة قالب شيك على A4 وطباعة صافي السند واختيار لغة التفقيط والنسخة دون تعديل الأصل',
   'cheque-print',async({page,origin,post,submit})=>{
     const date='2025-01-01';
-    await post('settings?mode=demo',{name:'مزرعة الطباعة',start:date});
-    const add = event=>post('event?mode=demo',{event:{date,...event}});
+    await post('settings',{name:'مزرعة الطباعة',start:date});
+    const add = event=>post('event',{event:{date,...event}});
     await add({type:'open_cash',ref:'OPEN',amount:'200'});
     await add({type:'open_due',ref:'BILL',direction:'ap',amount:'100',party:'Merchant'});
     await add({type:'pay',ref:'PAY',invoice:'BILL',amount:'100',withholdingRate:'5',cashAccount:'111'});
     await add({type:'bank_profile',ref:'BANK',cashAccount:'111',accountType:'Current',name:'Bank',accountTail:'0012'});
-    const goto = view=>page.goto(origin+'/accounts/'+view+'?mode=demo&month=2025-01&desk=professional',
+    const goto = view=>page.goto(origin+'/accounts/'+view+'?month=2025-01&desk=professional',
       {waitUntil:'domcontentloaded'});
     await goto('cheque-templates');
     const form = page.locator('#acc-banking-template');

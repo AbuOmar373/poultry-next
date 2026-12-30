@@ -49,7 +49,7 @@ test('الرصيد الافتتاحي يشمل القيود غير المطاب�
     {account:'111',debit:'1.005'},{account:'301',credit:'2.010'},{account:'111',debit:'1.005'}]};
   const part=(ref,date,lineNo,allocatedAmount)=>({...clearance(ref,'SPLIT',date),type:'clearance',lineNo,allocatedAmount});
   const events=[journal,part('C1',from,1,300),part('C2',to,3,1005),part('C3',next,1,705)];
-  const input={start,events,mode:'demo',closedThrough:'',items:[],locations:[],barns:[],
+  const input={start,events,mode:'live',closedThrough:'',items:[],locations:[],barns:[],
     professional:[{kind:'company',currency:'KWD'}]};
   const state={...input,...compute(input,'2025-09'),bankFeed:{balances:[
     {...cash,date:from,amount:300},{...cash,date:to,amount:0}]}};

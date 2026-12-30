@@ -53,7 +53,8 @@ test('سجل القيود اليومية',async t=>{
     const limited = await state(worker);
     for (const key of ['journalDrafts','journalEntries','journalOrganization','cancelledJournals'])
       assert(!Object.hasOwn(limited,key));
-    assert.deepEqual((await request('state?mode=demo')).journalDrafts,[]);
+    const separateFarm = await session('journal-isolated');
+    assert.deepEqual((await separateFarm.state()).journalDrafts,[]);
     assert.equal((await request('backup')).dataset.journalDrafts[0].ref,'D1');
     for (const [url,type] of [['sales-draft','sale'],['purchase-draft','purchase'],['payment-entry','receive']])
       await request('accounting/'+url,{action:'save',version:0,event:{type,date,ref:'D1'}},400);

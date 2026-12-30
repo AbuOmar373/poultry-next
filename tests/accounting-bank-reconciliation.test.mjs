@@ -30,7 +30,7 @@ test('تثبيت روابط التسوية والفلاتر دون نقل الخ
 
 test('الحساب الافتراضي بالدينار لا يستبدل اختيار الصندوق ذي الرمز ذاته',()=>{
   const bank={isCompanyAccount:true,isDefault:true,fxAccount:'111',currency:'KWD',precision:3,date:'2025-01-05'};
-  const state={mode:'demo',bankDirectory:{accounts:[bank]},start:bank.date,month:'2025-01',
+  const state={mode:'live',bankDirectory:{accounts:[bank]},start:bank.date,month:'2025-01',
     chartOfAccounts:[{code:'111',name:'Local',cash:true}],fx:{accounts:[{...bank,ref:'111',fxName:'Wallet'}]}};
   const ctx={state,tr:String,month:state.month,params:new URLSearchParams(),today:()=>'2025-01-31'};
   defaultBank(ctx);

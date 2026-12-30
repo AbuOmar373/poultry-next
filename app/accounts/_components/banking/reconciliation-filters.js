@@ -21,8 +21,7 @@ export function reconciliationFilters(ctx,f) {
     '" value="'+E(v)+'" '+attrs+'>');
   const account=field(tr('حساب مصرفي'),' <select name="bankAccount" data-acc-filter="account" required>'+
     f.local.map(a=>option(a.key,a.label.split(' · ').slice(1).join(' · ')+(a.disabled?' · '+tr('معطّل'):''),c.key)).join('')+'</select>');
-  const date=(name,label,value)=>input(name,label,'date',value,'required min="'+E(state.start)+'"'+
-    (state.mode==='live'?' max="'+E(ctx.today())+'"':''));
+  const date=(name,label,value)=>input(name,label,'date',value,'required min="'+E(state.start)+'" max="'+E(ctx.today())+'"');
   const dates=date('bfFrom',tr('من تاريخ'),from)+date('bfTo',tr('إلى تاريخ'),to);
   const match=f.view==='match',rows=match || f.view==='transactions',manual=f.view==='manual';
   const report=['summary','reconciliation','invalid'].includes(f.view);

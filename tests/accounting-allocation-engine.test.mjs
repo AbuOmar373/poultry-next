@@ -5,7 +5,7 @@ import { compute, FarmError, normalizeEvent } from '../lib/engine.mjs';
 const date = '2026-01-01', due = '2026-01-20', later = '2026-02-02';
 const event = (type, ref, fields = {}) => ({ type, ref, date, ...fields });
 const ledger = (events, month = '2026-02', baseCurrency = 'SAR') => compute({
-  start: date, mode: 'demo', events, items: [], barns: [], locations: [], baseCurrency,
+  start: date, mode: 'live', events, items: [], barns: [], locations: [], baseCurrency,
 }, month);
 const cash = event('clearance', 'C1', { transactionRef:'JV', cashAccount:'111', lineNo:3 });
 const fx = event('fx_clearance', 'F1', { transactionRef:'BUY', fxAccount:'W' });

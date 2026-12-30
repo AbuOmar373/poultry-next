@@ -83,7 +83,7 @@ test('تُقترح التحويلات ضمن مهلة المطابقة فقط و
   assert.equal(suggest(),null);
 });
 
-test('يحفظ المصرف قواعد المزرعة بإصدار مستقل ويعزل التدريب والأدوار دون تغيير الدفتر',async t=>{
+test('يحفظ المصرف قواعد المزرعة بإصدار مستقل ويعزل المزارع والأدوار دون تغيير الدفتر',async t=>{
   await isolate(t);
   const {handle}=await import('../lib/server.mjs');
   const origin='http://localhost:3000',password='Temporary-owner-123';
@@ -100,10 +100,9 @@ test('يحفظ المصرف قواعد المزرعة بإصدار مستقل و
     email:tenant+'@example.test',password},201);
   const owner=await register('rules1'),other=await register('rules2');
   const save=(body,status=201,cookie=owner)=>api(cookie,'accounting/bank-rules',body,status);
-  const get=(cookie=owner,mode='live')=>api(cookie,'state?mode='+mode+'&month=2025-05');
+  const get=(cookie=owner)=>api(cookie,'state?month=2025-05');
   await api(owner,'settings',{start:'2025-05-01',name:'مزرعة'});
   await api(other,'settings',{start:'2025-05-01',name:'مزرعة'});
-  await api(owner,'settings?mode=demo',{start:'2025-05-01',name:'مزرعة'});
   await api(owner,'users',{username:'worker',role:'worker',name:'عامل',password},201);
   const worker=await api('','login',{tenant:'rules1',username:'worker',password});
   const body={action:'save',rule,version:0};
@@ -116,7 +115,7 @@ test('يحفظ المصرف قواعد المزرعة بإصدار مستقل و
   assert.equal((await save(body)).version,1);
   await save(body,409);
   assert.equal((await get(other)).bankFeed.rules,undefined);
-  assert.equal((await get(owner,'demo')).bankFeed.rules,undefined);
+  await api(owner,'accounting/bank-rules?mode=demo',{...body,version:1},400);
   assert.equal((await get(worker)).bankFeed,undefined);
   await save({...body,version:1,rule:{...rule,name:'Other',account:'406'}});
   const {items}=(await get()).bankFeed.rules;

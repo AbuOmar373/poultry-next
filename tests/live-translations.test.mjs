@@ -78,7 +78,7 @@ test('تصل تعديلات الترجمات إلى الجلسات النشطة 
   // The next frame must be global. A duplicate or a rejected edit would have queued a live frame.
   await edit(await row('user', 'worker'), { hi: 'शेड कर्मचारी' });
   await received('global');
-  assert.equal((await state('worker', 'demo')).userName, 'शेड कर्मचारी');
+  assert.equal((await state('worker')).userName, 'शेड कर्मचारी');
 
   // Read as soon as the event arrives, even if the editor is still awaiting its POST.
   await Promise.all([
@@ -91,8 +91,8 @@ test('تصل تعديلات الترجمات إلى الجلسات النشطة 
   ]);
   const revoked = tabs.pop();
   await request('logout', {}, { as: 'second' });
-  await edit(await row('barn', 'H01', 'demo'), { hi: 'पहला शेड' }, { mode: 'demo' });
-  await Promise.all([received('demo'), revoked.closed()]);
-  assert.equal((await state('worker', 'demo')).barns.find((b) => b.code === 'H01').name, 'पहला शेड');
-  assert.equal((await state('worker')).barns[0].name, 'दक्षिणी शेड');
+  await edit(await row('barn', 'H01'), { hi: 'पहला शेड' });
+  await Promise.all([received('live'), revoked.closed()]);
+  assert.equal((await state('worker')).barns.find((b) => b.code === 'H01').name, 'पहला शेड');
+  assert.equal((await state('accountant')).barns[0].name, 'North house');
 });

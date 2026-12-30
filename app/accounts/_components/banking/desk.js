@@ -56,7 +56,7 @@ export function bankFilters(ctx,f) {
   const {tr,E,params:p,link,view,btn}=ctx;
   const label=(title,html)=>'<label class="gl-field"><span>'+E(title)+'</span>'+html+'</label>';
   const field=(name,title,type='search',value=p.get(name) || '')=>label(title,'<input name="'+name+'" type="'+type+
-    '" value="'+E(value)+'" '+(type==='date'?'required min="'+E(ctx.state.start)+'" max="'+E(ctx.state.mode==='live'?ctx.today():'2099-12-31')+'"':
+    '" value="'+E(value)+'" '+(type==='date'?'required min="'+E(ctx.state.start)+'" max="'+E(ctx.today())+'"':
     type==='number'?'step="0.001" min="0"':'maxlength="160"')+'>');
   const select=(name,title,options,value=p.get(name))=>label(title,'<select class="select-top" name="'+name+'">'+
     options.map(([key,text])=>'<option value="'+E(key)+'"'+(key===value?' selected':'')+'>'+E(text)+'</option>').join('')+'</select>');

@@ -11,7 +11,7 @@ test('كل نوع حركة يصل للخدمة نفسها من المسار ال
   assert.deepEqual(Object.keys(endpoints).sort(), Object.keys(TYPES).sort());
   const writes = [];
   const ctx = {
-    mode: 'demo', lang: 'ar', u: { username: 'first', role: 'owner' },
+    mode: 'live', lang: 'ar', u: { username: 'first', role: 'owner' },
     json: (result, status) => ({ result, status }),
     store: {
       saveEvent: async (...args) => {
@@ -29,7 +29,7 @@ test('كل نوع حركة يصل للخدمة نفسها من المسار ال
     const original = await legacy({ ...ctx, body: { event } });
     assert.deepEqual(direct, { result: { ref: body.ref, alreadySaved: false }, status: 201 });
     assert.deepEqual(original, direct);
-    const expected = ['demo', event, 'first', 'ar'];
+    const expected = ['live', event, 'first', 'ar'];
     assert.deepEqual(writes.splice(0), [expected, expected], type);
     await assert.rejects(async () => run({ ...ctx, body: { ...body, type: 'other' } }), FarmError);
     const worker = { ...ctx, u: { username: 'second', role: 'worker' } };

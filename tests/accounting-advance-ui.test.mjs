@@ -25,7 +25,7 @@ const receipt = entry('receive','PAID',{invoice:'KWD',amount:'4',fxAccount:'U1',
 const local = entry('advance','LOCAL',{party,amount:'25',cashAccount:'111',direction:'ar'},day);
 
 function context(events,view='payment-reconciliation') {
-  const raw = {events,start,mode:'demo',name:'Example',barns:[],locations:[{code:'MAIN',name:'Store'}],
+  const raw = {events,start,mode:'live',name:'Example',barns:[],locations:[{code:'MAIN',name:'Store'}],
     items:[{code:'F',group:'feed',name:'Feed',unit:'kg'}]};
   const state = {...raw,...compute(raw,'2026-01'),closedThrough:'',accountingSettings:{cashAccount:'111'}};
   const E = s=>String(s).replaceAll('<','&lt;').replaceAll('"','&quot;');

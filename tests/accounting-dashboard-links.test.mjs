@@ -9,7 +9,7 @@ const item = {item:'F',location:'MAIN',taxRate:'15'};
 const purchase = {...item,qty:'10',price:'10',party:'Supplier'};
 const sale = {...item,qty:'2',price:'13',party:'Buyer',product:'item'};
 const seed = {
-  start,mode:'demo',name:'Farm',barns:[],items:[{code:'F',name:'Feed',group:'feed',unit:'kg'}],
+  start,mode:'live',name:'Farm',barns:[],items:[{code:'F',name:'Feed',group:'feed',unit:'kg'}],
   locations:[{code:'MAIN',name:'Main'}],
   events:[
     {type:'open_cash',ref:'OPEN',date:start,amount:'50'},
@@ -28,7 +28,7 @@ const seed = {
 const state = {...seed,...compute(seed,month),
   professional:[{kind:'fiscal-year',from:'2026-04',to:'2027-03',code:'FY27'}]};
 function context(view,filters={}) {
-  const query = new URLSearchParams({desk:'professional',mode:'demo',month,period:'year',...filters});
+  const query = new URLSearchParams({desk:'professional',mode:'live',month,period:'year',...filters});
   const {params} = farmRoute('/accounts/'+view+'?'+query);
   const ctx = {state,view,month,params,TYPE:TYPES,tr:interpolate,monthName:String,today:()=>month+'-31',
     E:String,M:String,link:String,btn:String,eventBtn:String,refText:String,pill:String,table:String,

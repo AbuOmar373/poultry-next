@@ -102,7 +102,7 @@ export function createLocaleSync(ui) {
       };
       if (owner()) source.addEventListener('subscription', invalidateView);
       source.addEventListener('translations', ({ data }) => {
-        if (data === model.mode || data === 'global') invalidateView();
+        if (data === 'live' || data === 'global') invalidateView();
       });
       source.addEventListener('user-languages', () => {
         if (owner() && model.page === 'settings') schedule();

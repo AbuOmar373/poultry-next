@@ -47,7 +47,7 @@ test('Wallet bank sync, reconciliation, cheque clearance and cancellation stay i
     chequeNo:'000451',chequeDate:due});
 
   const before = await state();
-  const batch = 'accounting/clearances?mode=demo';
+  const batch = 'accounting/clearances?mode=live';
   const csv = {fxAccount:'111',currency:'USD',precision:2,entries:[
     {ref:'CSV-IN',date:day,transactionRef:'BUY-MANUAL',amount:1000},
     {ref:'CSV-OUT',date:due,transactionRef:'PAY',amount:-1900},
@@ -76,7 +76,7 @@ test('Wallet bank sync, reconciliation, cheque clearance and cancellation stay i
     await api(other,path,period,400);
     await post(path,{...period,cashAccount:'111'},400);
   }
-  await post('accounting/bank-sync',period,400);
+  await post('accounting/bank-sync?mode=demo',period,400);
   await post(sync,{...period,autoMatch:'false'},400);
   for (const invalid of [{currency:'EUR'},{precision:3}]) {
     configure({...account,...invalid});
@@ -99,7 +99,7 @@ test('Wallet bank sync, reconciliation, cheque clearance and cancellation stay i
   const row = bankRow(imported,'Manual');
   assert.deepEqual([row.amount,row.fxAccount,row.currency,row.precision,row.clearanceRef],[1000,'111','USD',2,undefined]);
   assert.equal(bankRow(imported,'Early cheque').amount,-1900);
-  assert.equal((await api(owner,'state?month=2024-04&mode=demo')).bankFeed.rows.length,0);
+  assert.equal((await api(owner,'state?month=2024-04&mode=live')).bankFeed.rows.length,0);
   const request = {fxAccount:'111',id:row.id,ref:'MANUAL-MATCH',transactionRef:'BUY-MANUAL'};
   await post(match,{...request,lineNo:1},400);
   await api(worker,match,request,403);
@@ -167,12 +167,12 @@ test('Wallet bank sync, reconciliation, cheque clearance and cancellation stay i
   configure(account,otherWallet,cash);
   assert.deepEqual((await state()).bankFeed.rows,rematched.bankFeed.rows);
   assert.deepEqual((await api(other,statePath)).bankFeed.rows,[]);
-  for (const data of [rematched,await api(owner,'backup?mode=demo'),await api(owner,'audit?mode=demo')])
+  for (const data of [rematched,await api(owner,'backup?mode=live'),await api(owner,'audit?mode=live')])
     assert.doesNotMatch(JSON.stringify(data),/private-(?:client|secret|access|dollar-account|id-)/);
 
   // Closed months may retain imported statements but cannot gain or lose
   // clearances until that month has been reopened through the ordinary API.
-  await post('close?mode=demo',{month:'2024-03',confirmed:true},200);
+  await post('close?mode=live',{month:'2024-03',confirmed:true},200);
   bank.rows.push(entry('Opening purchase',100));
   assert.deepEqual(await post(sync,period),{count:1,matched:0,remaining:7});
   const closed = await state();
@@ -180,7 +180,7 @@ test('Wallet bank sync, reconciliation, cheque clearance and cancellation stay i
   await post(match,{...request,id:bankRow(closed,'Opening purchase').id,transactionRef:'OPEN-BUY',ref:'LOCKED'},400);
   await undo('RE-CHEQUE',403);
   assert.deepEqual(await post(auto,period),{matched:0,remaining:7});
-  await post('reopen?mode=demo',{reason:'تصحيح'},200);
+  await post('reopen?mode=live',{reason:'تصحيح'},200);
   assert.deepEqual(await post(auto,period),{matched:1,remaining:6});
   const reopened = await state();
   assert.equal(bankRow(reopened,'Opening purchase').clearanceRef,leg(reopened,'OPEN-BUY').clearance.ref);

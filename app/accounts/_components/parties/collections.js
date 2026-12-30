@@ -244,7 +244,6 @@ function certificate(ctx,w) {
   const entries = vouchers.map(r=>[E(r.date),E(r.ref),paymentCell(ctx,r,r.paymentAmount).html,M(r.applied),M(r.realized)]);
   dialog(title,w.ref,`<article class="acc-invoice">
     <div class="rowline"><b>${E(state.name)}</b>${E(tr('نسخة إدارية'))}</div>
-    ${state.mode==='demo' ? '<p class="callout warning">'+E(tr('وضع التدريب'))+'</p>' : ''}
     <h2>${E(title)}</h2>${list(fields)}
     ${table([tr('رمز العملة'),w.journal?tr('المبلغ قبل الاستقطاع'):tr('المدفوعات الخاضعة'),tr('الاستقطاع'),w.journal?tr('الصافي'):tr('صافي المدفوع للمورد'),tr('تم التوريد'),tr('الباقي')],amounts)}
     ${entries.length ? table([tr('التاريخ'),tr('مرجع الحركة'),tr('توريد الاستقطاع'),tr('القيمة الدفترية')+' · '+base,
@@ -522,7 +521,7 @@ export function open(ctx, action, source) {
     const account=state.bankDirectory?.accounts.find(a=>a.ref===r.bankAccountRef);
     if (account) lines.push([tr('حساب مصرفي'),E([account.accountName,account.bank,account.currency].join(' · '))]);
     dialog(TYPE[r.type],state.name,`<article class="acc-invoice">
-      <div class="rowline"><b>${E(state.name)}</b>${E(state.mode === 'demo' ? tr('وضع التدريب') : base)}</div>
+      <div class="rowline"><b>${E(state.name)}</b>${E(base)}</div>
       <h2>${E(TYPE[r.type])}</h2>${ctx.list(lines)}
       ${notice ? `<h3>${E(notice.name)}</h3><p>${E(notice.note)}</p>` : ''}<p>${E(original.note)}</p></article>
       <div class="form-foot">${btn(tr('طباعة'),'acc-print','','primary')}</div>`);

@@ -33,7 +33,7 @@ export function receivableControls(ctx,f) {
       E(tr('بحث')+' · '+title)+'"><div class="gl-checklist">'+items+'</div></details>';
   };
   const date=label(tr('تاريخ التقرير'),'<input name="arDate" type="date" min="'+E(state.start)+
-    '" max="'+E(state.mode==='live'?f.today:'2099-12-31')+'" required value="'+E(f.date)+'">');
+    '" max="'+E(f.today)+'" required value="'+E(f.date)+'">');
   const bases=[['due',tr('تاريخ الاستحقاق')],['posting',tr('تاريخ الترحيل')]];
   if (payable) bases.push(['bill',tr('تاريخ فاتورة المورد')]);
   const age=select('arBasis',tr('احتساب العمر من'),f.basis,bases)+

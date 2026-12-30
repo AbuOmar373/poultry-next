@@ -191,7 +191,7 @@ test('تأتي اقتراحات العنوان من فاتورة الطرف نف
 
 test('تفتح روابط القاعدة المكتب الاحترافي وتحدّد جهة الطرف من القالب المعتمد',()=>{
   const base='/accounts/tax-templates?section=tax-rule';
-  const route=farmRoute(base+'&trSide=purchase&stStatus=upcoming&stOrder=priority&trRef=R1&stRef=PRO&stTerm=abc&mode=demo');
+  const route=farmRoute(base+'&trSide=purchase&stStatus=upcoming&stOrder=priority&trRef=R1&stRef=PRO&stTerm=abc&mode=live');
   assert.equal(route.params.get('desk'),'professional');
   for (const [name,value] of Object.entries({trSide:'purchase',stStatus:'upcoming',stOrder:'priority',trRef:'R1',stRef:'PRO',stTerm:'abc'}))
     assert.equal(route.params.get(name),value);

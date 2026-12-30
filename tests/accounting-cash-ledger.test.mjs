@@ -7,7 +7,7 @@ import {generalLedger} from '../app/accounts/_components/reports/gl-report.js';
 
 const start='2025-01-01',month='2025-02';
 function farm(events,extra={}) {
-  const data={mode:'demo',name:'Farm',start,barns:[],locations:[],items:[],events,...extra};
+  const data={mode:'live',name:'Farm',start,barns:[],locations:[],items:[],events,...extra};
   return {...data,...compute(data,month)};
 }
 
@@ -156,7 +156,7 @@ test('يدخل رصيد محفظة العملة بقيمته الدفترية م
 });
 
 test('تطابق تدفقات القطيع وإنتاج البيض أرقام محرك المزرعة في كل شهر',()=>{
-  const data=JSON.parse(readFileSync(new URL('./fixtures/demo.json',import.meta.url),'utf8'));
+  const data=JSON.parse(readFileSync(new URL('./fixtures/reference-ledger.json',import.meta.url),'utf8'));
   const state={...data,...compute(data,'2026-06')};
   const report=reconcile(state);
   assert.deepEqual(row(report,'result').values,state.history.map(r=>r.result));

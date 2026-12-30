@@ -103,10 +103,10 @@ test('تستخدم مطابقة الشيك صافي العملة الأجنبي�
 });
 
 test('تفعيل المطابقة بعد المزامنة معزول عن الكشف المحلي ويحفظ الإعداد عند فتح الجدولة',()=>{
-  const connection = {cashAccount:account,id:'a'.repeat(64),sandbox:true,provider:'lean'};
+  const connection = {cashAccount:account,id:'a'.repeat(64),sandbox:false,provider:'lean'};
   const schedule = {...connection,connectionId:connection.id,enabled:true,autoPartial:true};
   let form;
-  const ctx = {state:{...state({}),mode:'demo',start:day,accounts:{111:['Bank']},
+  const ctx = {state:{...state({}),mode:'live',start:day,accounts:{111:['Bank']},
     bankFeed:{connections:[connection],rows:[],schedules:[schedule]}},
     tr:String,E:String,month:'2026-01',today:()=>due,tf:()=>({}),df:()=>({}),nf:()=>({}),
     formHTML:(id,fields,body,attrs)=>({id,body,attrs}),dialog:(_,title,data)=>{form=data;}};

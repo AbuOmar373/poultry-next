@@ -44,9 +44,9 @@ test('Manual and offline bank allocations use the posted amount and preserve jou
     email:'partials@example.test'},201);
   await api(owner,'users',{username:'worker',role:'worker',name:'عامل',password},201);
   const worker = await api('','login',{tenant,password,username:'worker'});
-  const post = (path, body, status=201, cookie=owner) => api(cookie,path+'?mode=demo',body,status);
-  const state = () => api(owner,'state?mode=demo&month=2025-04');
-  const backup = () => api(owner,'backup?mode=demo');
+  const post = (path, body, status=201, cookie=owner) => api(cookie,path+'?mode=live',body,status);
+  const state = () => api(owner,'state?mode=live&month=2025-04');
+  const backup = () => api(owner,'backup?mode=live');
   const event = (entry,status) => post('event',{event:{date,...entry}},status);
   const voidRef = (ref,status=200) => post('void',{ref,reason:'تصحيح'},status);
   const csv = (source,entries,status=201,cookie) => post('accounting/clearances',{...source,entries},status,cookie);

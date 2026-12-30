@@ -18,7 +18,7 @@ const branch = {kind:'custom-dimension', code:'BR', name:'الفرع', defaultRe
 const centers = ['A1','B1','C1','D1'].map(ref => ({type:'cost_center',date,ref,name:ref}));
 const books = ['MAIN1','EXTRA'].map(ref => ({type:'finance_book',date,ref,name:'دفتر '+ref}));
 const bookRule = {kind:'dimension',code:'book',name:'الدفتر',defaultRef:'MAIN1',required:true};
-const farm = () => ({events:[...centers],professional:[project,branch],baseCurrency:'KWD',mode:'demo',
+const farm = () => ({events:[...centers],professional:[project,branch],baseCurrency:'KWD',mode:'live',
   start:date,items:[{code:'F01',group:'feed',name:'علف',unit:'kg'}],locations:[{code:'MAIN'}],barns:[]});
 const purchase = {type:'purchase',ref:'PO',date,party:'المورد',center:'A1',dimensions:{WORK_1:'A'},lines:[
   {item:'F01',qty:2,price:'5.501',location:'MAIN'},

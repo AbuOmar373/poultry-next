@@ -7,7 +7,7 @@ import { priceLines } from '../public/invoice-lines.js';
 
 const date = '2025-01-01', month = '2025-01';
 function ledger(events, currency = 'KWD') {
-  return { name:'بيّاض', start:date, mode:'demo', barns:[{code:'H',name:'حظيرة'}],
+  return { name:'بيّاض', start:date, mode:'live', barns:[{code:'H',name:'حظيرة'}],
     locations:[{code:'MAIN',name:'المستودع'}], items:[{code:'F',group:'feed',unit:'kg',name:'علف'}],
     professional:[{kind:'company',currency}],events:events.map(e=>({date,...e})) };
 }

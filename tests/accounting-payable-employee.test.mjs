@@ -13,7 +13,7 @@ const wages={...ap,ref:'W',direction:'wages',dueDate:'2025-01-20'};
 const advance={type:'advance',date,ref:'ADV',direction:'ap',amount:'25',cashAccount:'111',employee:true,party};
 const apply={type:'allocate_advance',date,ref:'APPLY',transactionRef:'ADV',invoice:'W',amount:'15'};
 function farm(...events) {
-  const data={start:date,mode:'demo',barns:[],items:[],locations:[],events};
+  const data={start:date,mode:'live',barns:[],items:[],locations:[],events};
   return {...data,...compute(data,'2025-01')};
 }
 
@@ -81,9 +81,9 @@ test('يمنع الخادم مطابقة سلفة الموظف مع مورد ب�
   }
   await api('register',{tenant:'ap-employees',farmName:'Demo',username:'owner',name:'Owner',
     email:'employee-advance@example.test',password:'Temporary-owner-123'},201);
-  await api('settings?mode=demo',{name:'Demo',start:date});
-  const state=()=>api('state?mode=demo&month=2025-01');
-  const post=(event,status=201)=>api('event?mode=demo',{event},status);
+  await api('settings?mode=live',{name:'Demo',start:date});
+  const state=()=>api('state?mode=live&month=2025-01');
+  const post=(event,status=201)=>api('event?mode=live',{event},status);
   for (const event of [cash,ap,wages]) await post(event);
   await post({...advance,partyRef:'W'});
   const initial=await state();
@@ -91,9 +91,9 @@ test('يمنع الخادم مطابقة سلفة الموظف مع مورد ب�
   assert.deepEqual(proposedMatches(initial).map(p=>p.invoice),['W']);
   await post({...apply,invoice:'AP'},400);
   const entry={...proposedMatches(initial)[0],ref:'BATCH'};
-  await api('accounting/reconcile?mode=demo',{date,entries:[{...entry,invoice:'AP'}]},400);
+  await api('accounting/reconcile?mode=live',{date,entries:[{...entry,invoice:'AP'}]},400);
   assert.equal((await state()).collections.allocations.length,0);
-  await api('accounting/reconcile?mode=demo',{date,entries:[entry]},201);
+  await api('accounting/reconcile?mode=live',{date,entries:[entry]},201);
   const final=await state();
   assert.equal(final.invoices.find(i=>i.ref==='W').balance,2500);
   assert.equal(final.invoices.find(i=>i.ref==='AP').balance,5000);

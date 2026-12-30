@@ -220,7 +220,6 @@ export function invoicePrint(ctx, ref) {
   });
   return `<article class="acc-invoice">
     <div class="rowline"><strong>${E(company?.name ?? state.name)}</strong><span class="caption">${E(tr('بيّاض'))} · ${E(f?.currency ?? tr('ريال'))}</span></div>
-    ${state.mode === 'demo' ? `<p class="callout warning">${E(tr('وضع التدريب'))}</p>` : ''}
     <div class="rowline"><h2>${E(sale ? tr('فاتورة بيع') : tr('فاتورة شراء'))}</h2>
       ${pill(statusText, invoice.balance ? 'open' : 'closed')}</div>
     <div class="detail-list">${details.map(([name, value]) =>

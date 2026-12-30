@@ -479,7 +479,7 @@ itemBrowserTest('رجوع الجوال في الإدارة يغلق البحث �
 itemBrowserTest('رجوع الجوال يغلق قائمة الرسم وقائمة اختيار الحسابات مع الاحتفاظ بالاختيارات',
   'mobile-accounting-menus', async ({ page, origin }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto(origin + '/accounts/dashboard?mode=demo', { waitUntil: 'domcontentloaded' });
+    await page.goto(origin + '/accounts/dashboard', { waitUntil: 'domcontentloaded' });
     const chart = page.locator('[data-dashboard-chart] [data-dash-menu]').first();
     await chart.locator('summary').click();
     await chart.locator('div').waitFor();
@@ -488,7 +488,7 @@ itemBrowserTest('رجوع الجوال يغلق قائمة الرسم وقائم
     await chart.locator('div').waitFor({ state: 'hidden' });
     assert.equal(page.url(), dashboard);
 
-    await page.goto(origin + '/accounts/general-ledger?desk=professional&mode=demo', { waitUntil: 'domcontentloaded' });
+    await page.goto(origin + '/accounts/general-ledger?desk=professional', { waitUntil: 'domcontentloaded' });
     await page.locator('.gl-options > summary').click();
     const accounts = page.locator('details[data-gl-multi=account]');
     await accounts.locator('summary').click();

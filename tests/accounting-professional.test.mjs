@@ -44,7 +44,7 @@ test('حفظ إعدادات المحاسبة وتطبيقها على الحرك�
   const year = { name:'FY25',from:'2025-01',to:'2025-12' };
   await save('fiscal-year','FY25',year,0,200,accountant);
   await save('fiscal-year','FY26',year,0,400);
-  assert.deepEqual((await api(owner,'state?mode=demo')).professional,[]);
+  await api(owner,'state?mode=demo',undefined,400);
   assert.deepEqual((await api(other,'state')).professional,[]);
   for (const ref of ['MAIN','C1','C2']) await post({type:'cost_center',ref,name:ref});
   await save('dimension','center',{name:'مركز',defaultRef:'MAIN',required:true});

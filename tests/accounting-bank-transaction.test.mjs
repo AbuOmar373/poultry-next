@@ -48,11 +48,11 @@ test('تعديل الحركة البنكية معزول عن الكشف المح
     if (previous===undefined) delete process.env.FARM_BANK_CONNECTIONS;
     else process.env.FARM_BANK_CONNECTIONS=previous;
   });
-  const connection={tenant,mode:'demo',provider:'plaid',cashAccount:'111',clientId:'private-client',
+  const connection={tenant,mode:'live',provider:'plaid',cashAccount:'111',clientId:'private-client',
     clientSecret:'private-secret',accountId:'private-bank-id',accessToken:'private-access'};
   process.env.FARM_BANK_CONNECTIONS=JSON.stringify([connection]);
   t.mock.method(globalThis,'fetch',async url=>{
-    assert.equal(url,'https://sandbox.plaid.com/transactions/get');
+    assert.equal(url,'https://production.plaid.com/transactions/get');
     return Response.json({total_transactions:1,transactions:[{account_id:connection.accountId,
       transaction_id:'abc',date:later,pending:false,iso_currency_code:'SAR',amount:-7.5,name:'External'}]});
   });
@@ -67,15 +67,15 @@ test('تعديل الحركة البنكية معزول عن الكشف المح
   const create=name=>api('','register',{tenant:name,username:'owner',name:'Owner',farmName:'Farm',
     email:name+'@example.test',password});
   const owner=await create(tenant),other=await create(tenant+'-other');
-  for (const cookie of [owner,other]) await api(cookie,'settings?mode=demo',{name:'Farm',start},200);
+  for (const cookie of [owner,other]) await api(cookie,'settings?mode=live',{name:'Farm',start},200);
   await api(owner,'users',{username:'worker',name:'Worker',role:'worker',password});
   const worker=await api('','login',{tenant,username:'worker',password},200);
-  const post=(path,body,status)=>api(owner,'accounting/'+path+'?mode=demo',body,status);
-  const state=()=>api(owner,'state?mode=demo&month=2025-01');
+  const post=(path,body,status)=>api(owner,'accounting/'+path+'?mode=live',body,status);
+  const state=()=>api(owner,'state?mode=live&month=2025-01');
   const cash={cashAccount:'111',currency:'SAR',precision:2};
   const statement={...cash,rows:[{date:later,amount:400,reference:'Original',memo:'Unchanged'}]};
   const window={cashAccount:'111',from:start,to:later};
-  await api(owner,'event?mode=demo',{event:{type:'open_due',date:start,ref:'AR',party:'Client',direction:'ar',amount:'4'}});
+  await api(owner,'event?mode=live',{event:{type:'open_due',date:start,ref:'AR',party:'Client',direction:'ar',amount:'4'}});
   await post('payment-entry',{action:'submit',version:0,event:{type:'receive',ref:'R',date:day,cashAccount:'111',
     amount:'4',entries:[{invoice:'AR',amount:'4'}],partyRef:'AR',referenceNo:'BANK-001',referenceDate:day}});
   await post('bank-statement',statement);
@@ -87,9 +87,9 @@ test('تعديل الحركة البنكية معزول عن الكشف المح
   const [url,edit]=payload({dataset:{transaction:JSON.stringify(snapshot(local))}},
     {reference:'BANK-001',partyType:'customer',partyRef:'AR',comment:'Approved'});
   assert.equal(url,path);
-  await api(worker,path+'?mode=demo',edit,403);
-  await api(other,path+'?mode=demo',edit,400);
-  await api(owner,path+'?mode=live',edit,400);
+  await api(worker,path+'?mode=live',edit,403);
+  await api(other,path+'?mode=live',edit,400);
+  await api(owner,path+'?mode=demo',edit,400);
   for (const patch of [{manual:undefined},{cashAccount:'112'},{precision:3},{currency:'KWD'},{amount:401},
     {date:day},{remainingAmount:350},{comment:'\n'},{reference:'a'.repeat(141)},{description:'Changed'},
     {partyType:'supplier'},{partyRef:'Missing'},{partyType:''},{version:1}])
@@ -112,6 +112,6 @@ test('تعديل الحركة البنكية معزول عن الكشف المح
   assert.equal((await post('bank-auto',auto({referenceFrom:later,referenceTo:later}))).matched,0);
   assert.deepEqual(await post('bank-auto',auto({...byReference,from:'2024-11-01'})),{matched:1,remaining:0});
   await post('bank-transaction',{...edit,version:1},400);
-  await api(owner,'close?mode=demo',{month:'2025-01',confirmed:true},200);
+  await api(owner,'close?mode=live',{month:'2025-01',confirmed:true},200);
   await post('bank-transaction',{...snapshot(external),version:1,reference:'CLOSED'},400);
 });

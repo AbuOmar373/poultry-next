@@ -7,20 +7,21 @@ test('ربط بند التكلفة بصنف خدمة اختياري وقراءة
   const { handle } = await import('../lib/server.mjs');
   const origin = 'http://localhost:3000', date = '2025-01-01';
   let cookie = '';
-  async function request(path, body, status = 200, language = 'ar') {
+  async function request(path, body, status = 200, language = 'ar', session = cookie) {
     const response = await handle(new Request(origin + '/api/' + path, {
       method: body ? 'POST' : 'GET', body: JSON.stringify(body),
-      headers: { Cookie: cookie, Origin: origin, 'Content-Type': 'application/json', 'X-Farm-Language': language },
+      headers: { Cookie: session, Origin: origin, 'Content-Type': 'application/json', 'X-Farm-Language': language },
     }));
     const result = await response.json();
     assert.equal(response.status, status, [path, body?.event?.ref, result.error].filter(Boolean).join(' '));
-    if (path === 'register') cookie = response.headers.get('set-cookie').split(';')[0];
+    if (path === 'register') return response.headers.get('set-cookie').split(';')[0];
     return result;
   }
-  await request('register', {
-    tenant: 'expense-items', username: 'owner', password: 'Temporary-owner-123',
-    farmName: 'المزرعة', name: 'المالك', email: 'expense-items@example.test',
-  }, 201);
+  const register = tenant => request('register', {
+    tenant, username: 'owner', password: 'Temporary-owner-123',
+    farmName: 'المزرعة', name: 'المالك', email: tenant + '@example.test',
+  }, 201, 'ar', '');
+  cookie = await register('expense-items');
   await request('settings', { name: 'المزرعة', start: date });
   const state = language => request('state?month=2025-01', undefined, 200, language);
   const create = value => request('master', { kind: 'item', value }, 201);
@@ -86,10 +87,11 @@ test('ربط بند التكلفة بصنف خدمة اختياري وقراءة
     checkExpense(await state('en'), 'TRAYS', 'P01', 'Empty egg trays');
   });
 
-  await t.test('يقبل خدمة شراء فقط ويرفض الأصول وخدمات البيع والقوالب والمنتهي والمرجع من وضع آخر', async () => {
+  await t.test('يقبل خدمة شراء فقط ويرفض الأصول وخدمات البيع والقوالب والمنتهي والمرجع من مزرعة أخرى', async () => {
     const item = { group: 'other', unit: 'قطعة', isStockItem: false };
     await create({ ...item, code: 'BUY', name: 'نقل', isSalesItem: false });
-    await post('PURCHASE-SERVICE', { costItemId: (await link('BUY')).id });
+    const purchase = await link('BUY');
+    await post('PURCHASE-SERVICE', { costItemId: purchase.id });
     await create({ ...item, code: 'ASSET', name: 'مولد', isFixedAsset: true, assetCategory: 'equipment' });
     await create({ ...item, code: 'SALE', name: 'توصيل', isPurchaseItem: false });
     await create({ ...item, code: 'CUSTOMER', name: 'خدمة العميل', isPurchaseItem: false, isCustomerProvidedItem: true });
@@ -100,12 +102,11 @@ test('ربط بند التكلفة بصنف خدمة اختياري وقراءة
     await post('EXPIRED', { date: '2025-01-02', costItemId: limited.id }, 400);
     for (const key of ['BASE', 'UNKNOWN', 'ASSET', 'SALE', 'CUSTOMER', 'F01'])
       await link(key, key, 400);
-    await create({ ...item, code: 'LIVE', name: 'فعلي' });
-    const live = await link('LIVE');
-    const demo = await request('state?mode=demo');
-    await request('event?mode=demo', {
-      event: { ...expense, ref: 'OTHER-MODE', date: demo.start, costItemId: live.id },
-    }, 400);
+    const other = await register('expense-other');
+    const farm = await request('state', undefined, 200, 'ar', other);
+    await request('event', {
+      event: { ...expense, ref: 'OTHER-FARM', date: farm.start, costItemId: purchase.id },
+    }, 400, 'ar', other);
   });
 
   await t.test('يبقى البند النصي القديم كما هو ويُرفض المصروف من دون بند', async () => {

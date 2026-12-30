@@ -14,8 +14,8 @@ function farm(tenant, buyer = false) {
       { account: buyer ? '513' : '111', debit: '5' }, { account: buyer ? '111' : '406', credit: '5' },
     ] },
   ];
-  return { tenant, tr, month, today: () => date, sessionKey: {}, view: 'consolidated-trial-balance', state: {
-    events, mode: 'demo', name: tenant, ...compute({ start: date, items: [], barns: [], locations: [], events }, month),
+  return { tenant, tr, month, today: () => '2026-01-31', sessionKey: {}, view: 'consolidated-trial-balance', state: {
+    events, mode: 'live', name: tenant, ...compute({ start: date, items: [], barns: [], locations: [], events }, month),
   } };
 }
 const a = farm('farm-a'), b = farm('farm-b', true);
@@ -41,7 +41,7 @@ test('Aging uses due dates, open balances, six buckets and the live cutoff', () 
     side: 'ar', balance: 5, date, dueDate: new Date(Date.parse(date) - days * 86400000).toISOString().slice(0, 10),
   }));
   invoices.push({ side: 'ap', date, balance: 9 }, { side: 'ar', date, balance: 0 });
-  const aging = snapshot({ ...a, state: { ...a.state, invoices, mode: 'live' } }).aging;
+  const aging = snapshot({ ...a, today: () => date, state: { ...a.state, invoices } }).aging;
   assert.equal(aging.cutoff, date);
   assert.deepEqual(aging.ar, { count: 10, buckets: [5, 10, 10, 10, 10, 5] });
   assert.deepEqual(aging.ap, { count: 1, buckets: [9, 0, 0, 0, 0, 0] });
@@ -54,7 +54,7 @@ test('Reject wrong dates, currency, dataset, conflicting accounts, duplicates an
   const first = files[0];
   const rows = first.rows;
   for (const invalid of [
-    null, [], {}, { month: '2026-06' }, { mode: 'live' }, { currency: 'USD' }, { tenant: 'a:b' },
+    null, [], {}, { month: '2026-06' }, { mode: 'demo' }, { mode: undefined }, { currency: 'USD' }, { tenant: 'a:b' },
     { rows: [...rows, rows[0]] }, { rows: [null] }, { rows: rows.slice(1) },
     ...[{ account: '__proto__' }, { group: 'unknown' }, { name: {} }, { credit: -1 }, { credit: 0.5 },
       { credit: 10 }, { debit: Number.MAX_SAFE_INTEGER + 1 }, { cash: 'yes' }]
@@ -87,7 +87,7 @@ test('Balanced intercompany eliminations stay in the group report and cannot exc
   assert.throws(() => consolidate(files, [sale, { ...sale, amount: 1 }], tr));
 });
 
-test('Imports are atomic and isolated by authenticated session, farm, mode and month', async t => {
+test('Imports are atomic and isolated by authenticated session, farm, currency and month', async t => {
   const button = {}, error = {}, modal = { open: true, close() {} };
   const input = { files: [] };
   const el = { isConnected: true, closest: () => modal, querySelector: selector =>
@@ -105,7 +105,7 @@ test('Imports are atomic and isolated by authenticated session, farm, mode and m
   input.files = input.files.slice(1);
   await button.onclick();
   assert.equal(hasSupplier(current), true);
-  for (const patch of [{ tenant: 'farm-c' }, { month: '2026-02' }, { sessionKey: {} }, { state: { ...a.state, mode: 'live' } }])
+  for (const patch of [{ tenant: 'farm-c' }, { month: '2026-02' }, { sessionKey: {} }, { state: { ...a.state, baseCurrency: 'USD' } }])
     assert.equal(hasSupplier({ ...current, ...patch }), false);
   const summary = render({ ...current, view: 'consolidated-report' }, true);
   assert.deepEqual(summary[0].slice(1), [5, 0, 0, 5]);

@@ -9,7 +9,7 @@ import { journalPayload } from '../app/accounts/_components/journals/editor.js';
 import { editorLine } from '../app/accounts/_components/invoices/sales-editor.js';
 
 const date='2025-01-01';
-const farm=()=>({events:[],professional:[],baseCurrency:'KWD',mode:'demo',start:date,
+const farm=()=>({events:[],professional:[],baseCurrency:'KWD',mode:'live',start:date,
   items:[{code:'F01',group:'feed',name:'علف',unit:'kg'}],locations:[{code:'MAIN'}],barns:[]});
 const ledger=events=>compute({...farm(),events:events.map(e=>normalizeEvent(e,'KWD'))},'2025-01').journal;
 const debit={account:'111',debit:'4.002'};

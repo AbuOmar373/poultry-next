@@ -49,7 +49,7 @@ export function createWorkspace(ui) {
       const view = await loadView(model.language);
       // Saving one record on the settings page must not discard an unfinished
       // farm name in another language, or a pending change to the start date.
-      const restore = (keepDraft || model.page === 'settings' || ui.routing.masterDirty()) && model.state?.mode === model.mode ? captureWorkspace() : null;
+      const restore = keepDraft || model.page === 'settings' || ui.routing.masterDirty() ? captureWorkspace() : null;
       showView(view);
       restore?.();
     } finally {

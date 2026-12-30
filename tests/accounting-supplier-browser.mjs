@@ -15,7 +15,7 @@ itemBrowserTest('تفصل كشوف الموردين الالتزامات عن ا
       ...stock,type:'purchase',ref,party,date,price,supplierBill:'BILL-'+ref,billDate:'2025-01-02',
     });
     const payment={type:'pay',invoice:'SP-OLD',cashAccount:'111'};
-    await post('settings?mode=demo',{start,name:'مزرعة بيّاض'});
+    await post('settings',{start,name:'مزرعة بيّاض'});
     for (const event of [
       {type:'capital',ref:'CASH',date:start,cashAccount:'111',amount:'500'},
       {type:'open_due',ref:'WAGES',direction:'wages',party:'Alpha',date:start,amount:'75'},
@@ -26,15 +26,15 @@ itemBrowserTest('تفصل كشوف الموردين الالتزامات عن ا
       {...payment,ref:'PART',date:'2025-01-20',amount:'40'},
       {...payment,invoice:'WAGES',ref:'STAFF-PAY',date:'2025-01-21',amount:'8'},
       {...payment,ref:'LATER',date:'2025-02-02',amount:'120'},
-    ]) await post('event?mode=demo',{event});
-    await post('accounting/purchase-organize?mode=demo',{
+    ]) await post('event',{event});
+    await post('accounting/purchase-organize',{
       entries:[{ref:'SP-NEW',version:0}],supplierGroup:'Feed / Local',supplierTaxId:'VAT-A',
     });
-    await post('accounting/purchase-hold?mode=demo',{
+    await post('accounting/purchase-hold',{
       action:'hold',invoices:['SP-HOLD'],reason:'تدقيق الاستلام',
     });
 
-    const url=origin+'/accounts/suppliers?desk=professional&mode=demo&month=2025-02';
+    const url=origin+'/accounts/suppliers?desk=professional&month=2025-02';
     await page.setViewportSize({width:1440,height:900});
     await page.goto(url,{waitUntil:'domcontentloaded'});
     const desk=page.locator('.cs-desk'),form=desk.locator('#acc-cs-filters');

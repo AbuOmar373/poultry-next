@@ -77,7 +77,7 @@ function filters(ctx,f) {
     '<select name="'+name+'"'+(required?' required':'')+'>'+
     (required?'':'<option value="">'+E(tr('الكل'))+'</option>')+
     options.map(([key,label])=>'<option value="'+E(key)+'"'+(key===current?' selected':'')+'>'+E(label)+'</option>').join('')+'</select>');
-  const dates='required min="'+E(state.start)+'" max="'+E(state.mode==='live'?ctx.today():'2099-12-31')+'"';
+  const dates='required min="'+E(state.start)+'" max="'+E(ctx.today())+'"';
   const choices=f.accounts.map(c=>[c.key,label(tr,c)]);
   if (!f.selected) choices.unshift(['',tr('اختر الحساب')]);
   const opened=['bfMin','bfMax','bfKind','bcType'].some(k=>p.has(k)) || p.has('bfOrder') && p.get('bfOrder')!=='asc';

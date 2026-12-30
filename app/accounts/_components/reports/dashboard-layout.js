@@ -1,7 +1,7 @@
 // Local display choices never contain ledger values or change the shared
 // accounting configuration. A link in another profile opens the standard view.
-function storageKey({tenant,sessionKey,state}) {
-  return 'bayyad.dashboard.'+JSON.stringify([tenant,sessionKey.username,state.mode]);
+function storageKey({tenant,sessionKey}) {
+  return 'bayyad.dashboard.'+JSON.stringify([tenant,sessionKey.username,'live']);
 }
 function readLayouts(ctx) {
   try {

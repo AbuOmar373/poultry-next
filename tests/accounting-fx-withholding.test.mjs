@@ -6,7 +6,7 @@ import { open, render } from '../public/accounting-collections.js';
 
 const date = m => '2026-0'+m+'-01';
 const event = (type,ref,fields,m=1) => ({type,ref,date:date(m),...fields});
-const report = (events,m=4) => compute({events,start:date(1),mode:'demo',barns:[],
+const report = (events,m=4) => compute({events,start:date(1),mode:'live',barns:[],
   items:[{code:'F01',group:'feed',name:'Feed'}],locations:[{code:'MAIN'}]},date(m).slice(0,7));
 const account = (ref,currency='USD',precision=2) => event('fx_account',ref,{fxName:'Wallet '+ref,currency,precision});
 const quote = (ref,m,fxRate,currency='USD',purpose='market') => event('fx_rate',ref,{fxRate,currency,purpose},m);
@@ -102,7 +102,7 @@ test('Remittance rejects wrong accounts or quotes, overpayment, incompatible pre
 });
 
 function screen(events,m) {
-  const state = {...report(events,m),events,mode:'demo',name:'<Farm>',closedThrough:''};
+  const state = {...report(events,m),events,mode:'live',name:'<Farm>',closedThrough:''};
   const E = value => String(value).replaceAll('<','&lt;');
   const ctx = {state,month:date(m).slice(0,7),view:'tax-withholding',today:()=>date(m),tr:key=>key,TYPE:TYPES,
     E,M:n=>(n/100).toFixed(2),F:(n,d)=>n.toFixed(d),link:()=>'',eventBtn:()=>'',metrics:()=>'',btn:(_,a)=>a,

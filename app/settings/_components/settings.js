@@ -137,7 +137,7 @@ export function createSettings(ui) {
           <p>${model.user.email ? `<bdi dir="ltr">${E(model.user.email)}</bdi>` : emailPurpose()}</p></div>
         ${btn(model.user.email ? tr('تعديل البريد الإلكتروني') : tr('إضافة بريد إلكتروني'), 'email', '', 'small', 'mail')}
       </div>
-      <div class="actions">${btn(tr('تغيير كلمة المرور'), 'password', '', '', 'user')}${owner() ? btn(tr('تصدير بيانات هذه المزرعة JSON'), 'backup', '', '', 'download') : ''}${btn(tr('تسجيل الخروج'), 'logout', '', '', 'logout')}</div><div class="callout">${owner() ? tr('يشمل التصدير سجلات المزرعة في وضع العمل الحالي. احتفظ بالملف في مكان آمن.') : tr('تُطبق الصلاحيات عند الخادم، وليس فقط بإخفاء الشاشات.')}</div>`,
+      <div class="actions">${btn(tr('تغيير كلمة المرور'), 'password', '', '', 'user')}${owner() ? btn(tr('تصدير بيانات هذه المزرعة JSON'), 'backup', '', '', 'download') : ''}${btn(tr('تسجيل الخروج'), 'logout', '', '', 'logout')}</div><div class="callout">${owner() ? tr('يشمل التصدير سجلات المزرعة. احتفظ بالملف في مكان آمن.') : tr('تُطبق الصلاحيات عند الخادم، وليس فقط بإخفاء الشاشات.')}</div>`,
       `<span class="caption">${tr('رمز المزرعة')} · <bdi class="tenant-name" dir="ltr">${E(model.user.tenant)}</bdi></span>`,
     );
     return body;
@@ -223,7 +223,7 @@ export function createSettings(ui) {
     try {
       const data = await ui.preferences.backup();
       download(
-        'bayyad-' + model.user.tenant + '-' + model.mode + '-data.json',
+        'bayyad-' + model.user.tenant + '-data.json',
         JSON.stringify(data, null, 2),
         'application/json',
       );

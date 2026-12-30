@@ -7,7 +7,7 @@ test('Direct bank sync is permissioned, tenant-scoped, idempotent and matched on
   const { handle } = await import('../lib/server.mjs');
   const origin = 'http://localhost:3000';
   const tenant = 'bank-test';
-  const config = { tenant, mode:'demo', provider:'lean', clientId:'test-application', clientSecret:'test-secret',
+  const config = { tenant, mode:'live', provider:'lean', clientId:'test-application', clientSecret:'test-secret',
     entityId:'a2345678-1234-1234-1234-123456789012', accountId:'b2345678-1234-1234-1234-123456789012', cashAccount:'111' };
   const previous = process.env.FARM_BANK_CONNECTIONS;
   process.env.FARM_BANK_CONNECTIONS = JSON.stringify([config]);
@@ -32,10 +32,10 @@ test('Direct bank sync is permissioned, tenant-scoped, idempotent and matched on
   let onRead;
   t.mock.method(globalThis, 'fetch', async (url, init) => {
     requests++;
-    if (url === 'https://auth.sandbox.sa.leantech.me/oauth2/token')
+    if (url === 'https://auth.sa.leantech.me/oauth2/token')
       return Response.json({access_token:'test-bank-bearer',token_type:'Bearer',expires_in:3600});
     const endpoint = new URL(url);
-    assert.equal(endpoint.origin,'https://sandbox.sa.leantech.me');
+    assert.equal(endpoint.origin,'https://api2.sa.leantech.me');
     assert.equal(endpoint.pathname,'/data/v2/accounts/' + config.accountId + '/transactions');
     assert.equal(endpoint.searchParams.get('entity_id'),config.entityId);
     assert.equal(init.headers.Authorization,'Bearer test-bank-bearer');
@@ -49,16 +49,16 @@ test('Direct bank sync is permissioned, tenant-scoped, idempotent and matched on
   const credentials = {username:'worker',password:'Temporary-worker-123'};
   await api(owner,'users',{...credentials,role:'worker',name:'عامل'},201);
   const worker = await api('','login',{tenant,...credentials});
-  await api(owner,'settings?mode=demo',{start:'2024-03-01',name:'اختبار'});
-  const state = () => api(owner,'state?month=2024-03&mode=demo');
-  const sync = 'accounting/bank-sync?mode=demo', match = 'accounting/bank-match?mode=demo';
+  await api(owner,'settings?mode=live',{start:'2024-03-01',name:'اختبار'});
+  const state = () => api(owner,'state?month=2024-03&mode=live');
+  const sync = 'accounting/bank-sync?mode=live', match = 'accounting/bank-match?mode=live';
   const query = {cashAccount:'111',from:'2024-03-01',to:'2024-03-31'};
-  assert.equal((await api(worker,'state?mode=demo')).bankFeed,undefined);
-  assert.deepEqual((await api(other,'state?mode=demo')).bankFeed.connections,[]);
-  assert.deepEqual((await api(owner,'state')).bankFeed.connections,[]);
+  assert.equal((await api(worker,'state?mode=live')).bankFeed,undefined);
+  assert.deepEqual((await api(other,'state?mode=live')).bankFeed.connections,[]);
+  assert.equal((await api(owner,'state')).bankFeed.connections[0].sandbox,false);
   await api(worker,sync,query,403);
   await api(other,sync,query,400);
-  await api(owner,'accounting/bank-sync',query,400);
+  await api(owner,'accounting/bank-sync?mode=demo',query,400);
   await api(owner,sync,{...query,cashAccount:'112'},400);
   await api(owner,sync,{...query,to:'2024-04-01'},400);
   const before = await state();
@@ -72,8 +72,8 @@ test('Direct bank sync is permissioned, tenant-scoped, idempotent and matched on
   assert.equal(row.amount,1760);
   assert.equal(row.date,day);
   assert.match(row.id,/^[a-f0-9]{64}$/);
-  assert.equal((await api(owner,'state?month=2024-04&mode=demo')).bankFeed.rows.length,0);
-  for (const item of [imported,await api(owner,'backup?mode=demo'),await api(owner,'audit?mode=demo')]) {
+  assert.equal((await api(owner,'state?month=2024-04&mode=live')).bankFeed.rows.length,0);
+  for (const item of [imported,await api(owner,'backup?mode=live'),await api(owner,'audit?mode=live')]) {
     const text = JSON.stringify(item);
     for (const secret of ['PRIVATE PROVIDER DATA','private-bank-record','test-bank-bearer',
        config.accountId,config.entityId,config.clientSecret,config.clientId]) assert(!text.includes(secret), secret);
@@ -83,7 +83,7 @@ test('Direct bank sync is permissioned, tenant-scoped, idempotent and matched on
   await api(owner,sync,query,400);
   assert.deepEqual((await state()).bankFeed.rows,[row]);
   entries = [transaction];
-  const event = (type, ref, amount, date = day) => api(owner,'event?mode=demo',{event:{type,ref,amount,date}},201);
+  const event = (type, ref, amount, date = day) => api(owner,'event?mode=live',{event:{type,ref,amount,date}},201);
   await event('capital','FUNDS','100');
   await event('capital','SAME','17.60');
   await event('draw','OPPOSITE','17.60');
@@ -103,7 +103,7 @@ test('Direct bank sync is permissioned, tenant-scoped, idempotent and matched on
   assert.deepEqual(matched.journal,original);
   assert.equal(matched.clearances[0].date,day);
   assert.equal(matched.bankFeed.rows[0].clearanceRef,'MATCH');
-  await api(owner,'void?mode=demo',{ref:'MATCH',reason:'تصحيح'});
+  await api(owner,'void?mode=live',{ref:'MATCH',reason:'تصحيح'});
   assert.deepEqual((await state()).bankFeed.rows,[row]);
   assert.deepEqual(await api(owner,match,{...request,ref:'RETRY'},201),{ref:'RETRY'});
 
@@ -113,15 +113,15 @@ test('Direct bank sync is permissioned, tenant-scoped, idempotent and matched on
   onRead = () => api(owner,'logout',{});
   await api(owner,sync,query,403);
   const fresh = await api('','login',{tenant,username:'owner',password:'Temporary-owner-123'});
-  assert.equal((await api(fresh,'state?month=2024-03&mode=demo')).bankFeed.rows.length,1);
+  assert.equal((await api(fresh,'state?month=2024-03&mode=live')).bankFeed.rows.length,1);
 
   await t.test('Bank rows target original cash lines independently and leave ambiguous pairs for review',async () => {
     onRead = undefined;
-    const current = () => api(fresh,'state?month=2024-03&mode=demo');
-    const auto = 'accounting/bank-auto?mode=demo';
+    const current = () => api(fresh,'state?month=2024-03&mode=live');
+    const auto = 'accounting/bank-auto?mode=live';
     const post = (path,body,status=201) => api(fresh,path,body,status);
     const debit = amount => ({account:'111',debit:String(amount)});
-    await post('event?mode=demo',{event:{type:'journal',date:day,ref:'SPLIT',note:'Split deposit',lines:[
+    await post('event?mode=live',{event:{type:'journal',date:day,ref:'SPLIT',note:'Split deposit',lines:[
       debit(11),{account:'406',credit:'52'},debit(12),debit(13),debit(13),{account:'111',credit:'11'},debit(14),
     ]}});
     entries = [11,12,13,13,-11,14,14].map((value,i)=>({...transaction,transaction_id:'split-'+i,
@@ -142,7 +142,7 @@ test('Direct bank sync is permissioned, tenant-scoped, idempotent and matched on
     const other = {...manual,id:second.id,ref:'MATCH-4'};
     await post(match,{...other,lineNo:5},400);
     await post(match,{...other,lineNo:4});
-    await post('void?mode=demo',{ref:manual.ref,reason:'تصحيح'},200);
+    await post('void?mode=live',{ref:manual.ref,reason:'تصحيح'},200);
     const after = await current();
     assert.equal(after.bankFeed.rows.find(r=>r.id===first.id).clearanceRef,undefined);
     assert.equal(after.bankFeed.rows.find(r=>r.id===second.id).clearanceRef,'MATCH-4');
@@ -151,21 +151,21 @@ test('Direct bank sync is permissioned, tenant-scoped, idempotent and matched on
 
   await t.test('التوزيع بين عدة حركات وسندات يحجز المتبقي على الطرفين ويفك الجزء المختار فقط',async () => {
     onRead = undefined;
-    const current = () => api(fresh,'state?month=2024-03&mode=demo');
+    const current = () => api(fresh,'state?month=2024-03&mode=live');
     const post = (path,body,status=201) => api(fresh,path,body,status);
     const date = '2024-03-27', period = {...query,from:date};
     const batch = (allocations,status=201) => post(match,{cashAccount:'111',allocations},status);
-    const undo = ref=>post('void?mode=demo',{ref,reason:'تصحيح'},200);
+    const undo = ref=>post('void?mode=live',{ref,reason:'تصحيح'},200);
     const lookup = (state,id) => state.bankFeed.rows.find(r=>r.id===id);
     const source = (amount,index) => ({...transaction,transaction_id:'portions-'+index,
       booking_date_time:date+'T02:30:00Z',credit_debit_indicator:amount>0?'CREDIT':'DEBIT',
       amount:{currency:'SAR',amount:Math.abs(amount)},transaction_information:'Batch '+index});
     entries = [85,25.01,-20,8].map(source);
-    await post('event?mode=demo',{event:{type:'journal',date,ref:'JV-PORTIONS',note:'إيداعان',lines:[
+    await post('event?mode=live',{event:{type:'journal',date,ref:'JV-PORTIONS',note:'إيداعان',lines:[
       {account:'111',debit:'80.01'},{account:'213',credit:'110.01'},{account:'111',debit:'30'},
     ]}});
-    await post('event?mode=demo',{event:{type:'draw',date,ref:'D-PORTIONS',amount:'20'}});
-    await post('event?mode=demo',{event:{type:'capital',date,ref:'C-PORTIONS',amount:'8'}});
+    await post('event?mode=live',{event:{type:'draw',date,ref:'D-PORTIONS',amount:'20'}});
+    await post('event?mode=live',{event:{type:'capital',date,ref:'C-PORTIONS',amount:'8'}});
     assert.deepEqual(await post(sync,period),{count:4});
     const before = await current();
     const [first,second,negative,twin] = [0,1,2,3].map(n=>before.bankFeed.rows.find(r=>r.description==='Batch '+n).id);
@@ -205,7 +205,7 @@ test('Direct bank sync is permissioned, tenant-scoped, idempotent and matched on
     assert.deepEqual(await post(match,single),{ref:'NEGATIVE'});
     const untouched = {id:twin,transactionRef:'C-PORTIONS',allocatedAmount:200,ref:'TWIN'};
     await batch([untouched]);
-    assert.deepEqual(await post('accounting/bank-auto?mode=demo',period),{matched:0,remaining:2});
+    assert.deepEqual(await post('accounting/bank-auto?mode=live',period),{matched:0,remaining:2});
     await post(match,{cashAccount:'111',id:twin,transactionRef:'C-PORTIONS',ref:'FILL'},400);
     assert.equal(lookup(await current(),negative).remainingAmount,766);
     await undo('TWIN');

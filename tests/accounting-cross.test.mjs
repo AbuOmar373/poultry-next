@@ -8,7 +8,7 @@ const entry = (type,ref,fields,month=1) => ({type,ref,date:date(month),...fields
 const account = (currency,precision=2) => entry('fx_account',currency,{currency,precision,fxName:currency});
 const rate = (currency,fxRate,m=1,purpose='market') =>
   entry('fx_rate',currency+m,{currency,fxRate,purpose},m);
-const run = (events,m=6) => compute({ start:date(1), mode:'demo', name:'Test', events,
+const run = (events,m=6) => compute({ start:date(1), mode:'live', name:'Test', events,
   barns:[], locations:[{code:'MAIN'}], items:[{code:'F',group:'feed'}] },date(m).slice(0,7));
 const stock = {item:'F',location:'MAIN',qty:'1',price:'100',invoiceRateRef:'USD1'};
 const purchase = entry('purchase','P',{...stock,party:'Supplier'});

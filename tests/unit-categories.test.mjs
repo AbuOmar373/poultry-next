@@ -7,8 +7,8 @@ test('فئات وحدات القياس ومراجع الوحدات', { timeout: 
   const { handle } = await import('../lib/server.mjs');
   const origin = 'http://localhost:3000';
   const sessions = new Map();
-  const send = (path, body, { as = 'owner', mode = 'live', lang = 'ar' } = {}) =>
-    handle(new Request(origin + '/api/' + path + '?mode=' + mode, {
+  const send = (path, body, { as = 'owner', lang = 'ar' } = {}) =>
+    handle(new Request(origin + '/api/' + path, {
       method: body ? 'POST' : 'GET',
       headers: {
         Cookie: sessions.get(as) ?? '', Origin: origin, 'Content-Type': 'application/json', 'X-Farm-Language': lang,
@@ -36,7 +36,11 @@ test('فئات وحدات القياس ومراجع الوحدات', { timeout: 
   const create = (kind, value, opts) => request('master', { kind, value }, { status: 201, ...opts });
   const edit = (kind, value, opts) => request('master', { kind, originalCode: value.code, value }, opts);
   const invalid = { status: 400 }, stale = { status: 409 }, denied = { as: 'warehouse', status: 403 };
-  const en = { lang: 'en' }, demo = { mode: 'demo' };
+  const en = { lang: 'en' }, other = { as: 'other' };
+  await request('register', {
+    tenant: 'category-test', farmName: 'مزرعة أخرى', username: 'owner', name: 'مالك',
+    email: 'category-test@example.test', password,
+  }, { ...other, status: 201 });
 
   await t.test('الفئات الافتراضية باللغات الثلاث وحماية الأسماء والصلاحيات', async () => {
     const { unitCategories, units } = await state(en);
@@ -106,7 +110,7 @@ test('فئات وحدات القياس ومراجع الوحدات', { timeout: 
     await stream.cancel();
     assert(next.builtIn && next.used && next.code === 'mass');
     assert.equal((await category('mass', en)).name, next.name);
-    assert.equal((await category('mass', demo)).name, mass.name);
+    assert.equal((await category('mass', other)).name, mass.name);
     const after = await state();
     for (const code of ['kg', 'gram', bag.code]) {
       const unit = byCode(after.units, code);
@@ -125,7 +129,7 @@ test('فئات وحدات القياس ومراجع الوحدات', { timeout: 
     assert(audit.some((row) => row.actor === 'accountant' && row.detail === 'Unit of measure category mass · Edited'));
   });
 
-  await t.test('الفئات النصية القديمة وتعارض التعديل وعزل المزرعة والوضع', async () => {
+  await t.test('الفئات النصية القديمة وتعارض التعديل وعزل المزارع', async () => {
     const old = { name: 'جردل', code: 'OLD', category: 'أوعية قديمة', enabled: true, wholeUnit: false };
     await transact((db) => db.prepare(
       "INSERT INTO masters(tenant_id,mode,kind,code,payload) VALUES('main','live','unit',?,?)",
@@ -138,14 +142,8 @@ test('فئات وحدات القياس ومراجع الوحدات', { timeout: 
     const saved = await attempts.find((response) => response.ok).json();
     assert.deepEqual(await category(prior.code), saved);
     assert.equal(byCode((await state()).units, old.code).category, saved.name);
-    await request('register', {
-      tenant: 'category-test', farmName: 'مزرعة أخرى', username: 'owner', name: 'مالك',
-      email: 'category-test@example.test', password,
-    }, { as: 'other', status: 201 });
-    for (const scope of [demo, { as: 'other' }]) {
-      assert.equal(await category(saved.code, scope), undefined);
-      await edit('unitCategory', saved, { ...scope, ...invalid });
-      await create('unit', { name: 'A', categoryCode: saved.code }, { ...scope, ...invalid });
-    }
+    assert.equal(await category(saved.code, other), undefined);
+    await edit('unitCategory', saved, { ...other, ...invalid });
+    await create('unit', { name: 'A', categoryCode: saved.code }, { ...other, ...invalid });
   });
 });

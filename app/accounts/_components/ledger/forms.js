@@ -415,7 +415,7 @@ export function accountingDialog(context, action, value, previous) {
           fields[0].min = due;
           if (fields[0].value < due) fields[0].value = due;
         }
-        if (state.mode === 'live') fields[0].max = ctx.today();
+        fields[0].max = ctx.today();
         attrs = allocationField(ctx, fields, movement, movement.debit + movement.credit,
           currencyPrecision(state), baseCurrency(state));
       }

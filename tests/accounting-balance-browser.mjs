@@ -5,8 +5,8 @@ import { itemBrowserTest } from './fixtures/item-browser.mjs';
 itemBrowserTest('يفصل المركز المالي الربح السابق عن المؤقت ويطابق أرصدة الأشهر وحركات المراكز مع الأستاذ',
   'balance-periods', async ({ page, origin, post }) => {
     const start = '2024-12-01';
-    await post('settings?mode=demo', { start, name: 'مزرعة بيّاض' });
-    const add = event => post('event?mode=demo', { event });
+    await post('settings', { start, name: 'مزرعة بيّاض' });
+    const add = event => post('event', { event });
     for (const ref of ['A1', 'B2'])
       await add({ type: 'cost_center', ref, name: 'مركز ' + ref, date: start });
     for (const [ref, date, center, debit, credit, amount] of [
@@ -21,7 +21,7 @@ itemBrowserTest('يفصل المركز المالي الربح السابق عن
     ] });
 
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto(origin + '/accounts/balance-sheet?desk=professional&mode=demo&month=2025-02',
+    await page.goto(origin + '/accounts/balance-sheet?desk=professional&month=2025-02',
       { waitUntil: 'domcontentloaded' });
     const report = page.locator('.bs-report');
     const form = report.locator('#acc-profit-filters');
@@ -113,7 +113,7 @@ itemBrowserTest('يفصل المركز المالي الربح السابق عن
     const ledger = page.locator('.gl-report');
     await ledger.waitFor();
     for (const [key, value] of Object.entries({
-      desk: 'professional', mode: 'demo', account: '111', glFrom: '2025-02-01', glTo: '2025-02-20',
+      desk: 'professional', mode: null, account: '111', glFrom: '2025-02-01', glTo: '2025-02-20',
     })) assert.equal(params().get(key), value, key);
     const movement = ref => ledger.locator('tbody [data-action=detail][data-value="' + ref + '"]');
     await movement('COST').waitFor();
@@ -123,14 +123,14 @@ itemBrowserTest('يفصل المركز المالي الربح السابق عن
 itemBrowserTest('تكشف ذمم المركز المالي الرصيد في التاريخ المختار وتعمل القوالب والبحث وتحكم الرسم',
   'balance-aging',async({page,origin,post})=>{
     const start='2025-01-01';
-    await post('settings?mode=demo',{start,name:'مزرعة بيّاض'});
+    await post('settings',{start,name:'مزرعة بيّاض'});
     for (const event of [
       {type:'open_due',ref:'AR-1',direction:'ar',amount:'125',party:'Alpha',dueDate:'2025-01-10'},
       {type:'open_due',ref:'AP-1',direction:'ap',amount:'35',party:'Beta',dueDate:'2025-01-12'},
       {type:'statement_template',ref:'ST',name:'Customer accounts',accounts:['112','406']},
       {type:'receive',ref:'REC',date:'2025-02-03',amount:'125',invoice:'AR-1',cashAccount:'111'},
-    ]) await post('event?mode=demo',{event:{date:start,...event}});
-    const path=origin+'/accounts/balance-sheet?mode=demo&month=2025-02&plFrom=2025-01-01&plTo=2025-01-31';
+    ]) await post('event',{event:{date:start,...event}});
+    const path=origin+'/accounts/balance-sheet?month=2025-02&plFrom=2025-01-01&plTo=2025-01-31';
     await page.goto(path,{waitUntil:'domcontentloaded'});
     const report=page.locator('.bs-report');
     const account=id=>report.locator('tr[data-pl-code="'+id+'"]');

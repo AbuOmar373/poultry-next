@@ -19,7 +19,7 @@ const receive=event('receive','R',{invoice:'OLD',amount:'2'},'2025-01-20');
 const later=event('receive','LATER',{invoice:'OLD',amount:'10'},'2025-02-01');
 const multi=values=>({csMulti:JSON.stringify(values)});
 function farm(events,extra={}) {
-  const data={start,events,mode:'demo',barns:[],items:[{code:'F',group:'feed'}],locations:[{code:'MAIN'}],...extra};
+  const data={start,events,mode:'live',barns:[],items:[{code:'F',group:'feed'}],locations:[{code:'MAIN'}],...extra};
   return {...data,...compute(data,'2025-03')};
 }
 const route=(query,view='customers')=>farmRoute('/accounts/'+view+'?'+new URLSearchParams(query));
@@ -61,12 +61,12 @@ test('تعود فلاتر كشوف العملاء من الرابط وتُرفض
 test('تستعيد روابط العميل القديمة كامل سجله ويقف الشهر الجاري عند تاريخ اليوم',()=>{
   const state=farm([purchase,sale,second,beta,receive,later]);
   const direct=customerReport(context(state,{party:'Alpha'}));
-  assert.deepEqual([direct.mode,direct.from,direct.to,direct.totals.closing],['ledger',start,'2025-03-31',3300]);
+  assert.deepEqual([direct.mode,direct.from,direct.to,direct.totals.closing],['ledger',start,'2025-03-16',3300]);
   const month=customerReport(context(state,{party:'Alpha',period:'month',glTo:'2025-02-28'}));
   assert.equal(month.from,'2025-02-01');
   assert.deepEqual(month.rows[0].entries.map(line=>line.ref),['LATER']);
   assert.equal(month.totals.opening,4300);
-  const current=customerReport(context({...state,mode:'live'}));
+  const current=customerReport(context(state));
   assert.deepEqual([current.mode,current.from,current.to],['summary','2025-02-16','2025-03-16']);
 });
 
@@ -141,9 +141,9 @@ test('يحافظ تطبيق الفلاتر على تاريخ الكشف والم
     arRanges:'٣٠، ٦٠',csFlags:'future',party:'Alpha'})) data.set(key,value);
   t.mock.method(globalThis,'FormData',function(){return data;});
   const form={querySelectorAll:()=>[{dataset:{tbMulti:'party'}}]};
-  const model={month:'2025-01',mode:'demo',accountingPath:'/accounts/customers?desk=professional',
+  const model={month:'2025-01',mode:'live',accountingPath:'/accounts/customers?desk=professional',
     state:{start,lastPostingMonth:'2025-03'}};
-  const ui={model,i18n:{tr:String},workspace:{refresh:async()=>{throw new Error('offline');}}};
+  const ui={model,format:{today:()=>'2025-03-16'},i18n:{tr:String},workspace:{refresh:async()=>{throw new Error('offline');}}};
   await assert.rejects(submitCustomers(ui,assert.fail,form),/offline/);
   assert.equal(model.month,'2025-01');
   ui.workspace.refresh=async()=>{};

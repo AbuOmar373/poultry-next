@@ -115,7 +115,6 @@ test('يحفظ القوالب بإصدارات معزولة ويحمي الاف�
   await save('FIRST',first,0,200,accountant);
   assert.equal((await state(warehouse)).professional,undefined);
   assert.deepEqual((await api(other,'state')).professional,[]);
-  assert.deepEqual((await api(owner,'state?mode=demo')).professional,[]);
   await save('NEXT',{...next,taxCategory:' local '},0,400);
   await save('NEXT',{...next,name:first.name},0,400);
   await save('NEXT',{...next,disabled:true},0,400);

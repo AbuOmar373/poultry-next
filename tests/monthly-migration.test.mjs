@@ -17,16 +17,14 @@ test('Adding the archive preserves pre-existing closed datasets without fabricat
   try {
     await runMigrations(old);
     await old.getRepository('tenants').insert({ id: 'before', created: '2026-01-01' });
-    for (const mode of ['live', 'demo']) {
-      const scope = { tenant_id: 'before', mode };
-      await old.getRepository('datasets').insert({
-        ...scope, name: mode, start: '2026-01-01', closed_through: '2026-01-31',
-      });
-      await old.getRepository('events').insert({
-        ...scope, ref: 'CAP', type: 'capital', date: '2026-01-02', author: 'original', created: '2026-01-02',
-        payload: JSON.stringify({ ref: 'CAP', type: 'capital', date: '2026-01-02', amount: '25' }),
-      });
-    }
+    const scope = { tenant_id: 'before', mode: 'live' };
+    await old.getRepository('datasets').insert({
+      ...scope, name: 'Farm', start: '2026-01-01', closed_through: '2026-01-31',
+    });
+    await old.getRepository('events').insert({
+      ...scope, ref: 'CAP', type: 'capital', date: '2026-01-02', author: 'original', created: '2026-01-02',
+      payload: JSON.stringify({ ref: 'CAP', type: 'capital', date: '2026-01-02', amount: '25' }),
+    });
     const read = async () => ({
       periods: await old.getRepository('datasets').find({ order: { mode: 'ASC' } }),
       events: await old.getRepository('events').find({ order: { seq: 'ASC' } }),

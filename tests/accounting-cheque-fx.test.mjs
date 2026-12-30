@@ -6,7 +6,7 @@ import { open, payload, render } from '../public/accounting-banking.js';
 const date = '2026-01-01', next = '2026-01-02';
 const event = (type,ref,fields) => ({type,ref,date,...fields});
 function ledger(events) {
-  const data = { start:date, mode:'demo', events, barns:[], locations:[{code:'MAIN',name:'Store'}],
+  const data = { start:date, mode:'live', events, barns:[], locations:[{code:'MAIN',name:'Store'}],
     items:[{code:'F',group:'feed',name:'Feed',unit:'kg'}] };
   return { ...data, ...compute(data,'2026-01') };
 }
@@ -85,7 +85,7 @@ test('Profile and voucher must exist on the issue date and point to a single wal
 
 function context(state,view) {
   const escape = s => String(s).replaceAll('<','&lt;');
-  return { state,view,tr:s=>s,E:escape,M:n=>(n/100).toFixed(2),F:(v,d)=>v.toFixed(d),
+  return { state,view,today:()=>next,tr:s=>s,E:escape,M:n=>(n/100).toFixed(2),F:(v,d)=>v.toFixed(d),
     table:(heads,rows)=>[...heads,...rows.flat()].join(' '), panel:(title,sub,body)=>body,
     btn:escape,link:escape,csv:(_,heads,rows)=>rows.map(r=>Object.fromEntries(heads.map((h,i)=>[h,r[i]]))) };
 }
@@ -104,7 +104,7 @@ test('The printed net, register, and export keep the payment denomination and th
   open(ctx,'acc-banking-print','CH');
   assert.match(print,/data-cheque-amount[^>]+>2\.939 KWD</);
   assert.doesNotMatch(print,/3\.094|35\.62|<X>|NaN|undefined/);
-  assert.match(print,/نموذج للتجربة/);
+  assert.doesNotMatch(print,/نموذج للتجربة/);
 });
 
 test('A SAR payable can issue a net cheque in a zero-decimal currency', () => {
@@ -142,7 +142,7 @@ test('Manual wallet cheque clearance records the bank date once and can be voide
   assert.equal(redone.banking.cheques[0].clearance.ref,'AGAIN');
   const ui = state => ({...context(state,'cheque-register'),btn:(_,action,ref)=>action+'='+ref});
   assert.match(render(ui(before)),/acc-banking-clear=CH/);
-  assert.doesNotMatch(render({...ui(before),today:()=>date,state:{...before,mode:'live'}}),/acc-banking-clear/);
+  assert.doesNotMatch(render({...ui(before),today:()=>date}),/acc-banking-clear/);
   assert.doesNotMatch(render(ui(after)),/acc-banking-clear/);
   assert.match(render(ui(after)),/detail=CLR.*void=CLR/);
   assert.doesNotMatch(render(ui({...after,closedThrough:next})),/void=CLR/);

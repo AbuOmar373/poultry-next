@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { setup, tenant, day, due, period, statePath } from './fixtures/bank-wallet.mjs';
 import { standardCheque } from '../public/cheque-layout.js';
 
-const endpoint = 'accounting/cheque-template?mode=demo';
+const endpoint = 'accounting/cheque-template?mode=live';
 const layout = { name:'Bank A', note:'Original', width:175, height:80, dateLeft:10, dateTop:10,
   payeeLeft:65, payeeTop:26, amountLeft:10, amountTop:27 };
 const edit = { ...layout, note:'Revised', paper:'A4', offsetTop:50, dateLeft:12.5 };
@@ -33,7 +33,7 @@ test('قوالب الشيكات تحفظ النسخ وتنشر تنسيق سند
     await api(worker, endpoint, save(0), 403);
     await api(accountant, endpoint, publish(0), 403);
     await api(other, endpoint, save(0), 400);
-    await post(endpoint.replace('demo','live'), publish(0), 400);
+    await post(endpoint.replace('live','demo'), publish(0), 400);
     for (const body of [save('0'), save(0, { ...edit, ref:'T2' }), save(0, { ...edit, date:due }),
       save(0, { ...edit, dateLeft:9999 }), { ...publish(0), ref:'BANK' }, { ...publish(0), template:edit },
       { ...publish(0), format:{ id:'forged' } }, { ...publish(0), action:'replace' }])
@@ -75,7 +75,7 @@ test('قوالب الشيكات تحفظ النسخ وتنشر تنسيق سند
     assert.deepEqual(current.banking.cheques.map(cheque => cheque.printTemplate),
       [undefined, first.format.template, first.format.template, updated.format.template]);
     assert.deepEqual(current.chequeTemplates, [updated]);
-    const backup = await api(owner, 'backup?mode=demo');
+    const backup = await api(owner, 'backup?mode=live');
     const row = backup.bankReview.find(row => row.kind === 'chequeTemplate' && row.code === 'T');
     assert.deepEqual(JSON.parse(row.payload).format, updated.format);
     assert.doesNotMatch(JSON.stringify(backup), /forged|scan-data|private-data|<script>/);

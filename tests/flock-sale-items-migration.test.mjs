@@ -4,8 +4,6 @@ import { DataSource } from 'typeorm';
 import { ormOptions, runMigrations } from '../lib/database.mjs';
 import { FlockSaleItems1798416000000 } from '../lib/migrations.mjs';
 import { isolate } from './fixtures/isolate.mjs';
-import { loadReferenceFarm } from './fixtures/reference-farm.mjs';
-import demo from './fixtures/demo.json' with { type: 'json' };
 
 test('ترحيل أصناف القطيع يحفظ الأصناف الموجودة وفواتير البيض السابقة في كل مزرعة', async t => {
   const transact = await isolate(t);
@@ -15,16 +13,16 @@ test('ترحيل أصناف القطيع يحفظ الأصناف الموجود�
   const old = await new DataSource({ ...options, migrations: options.migrations.slice(0, step) }).initialize();
   t.after(() => old.destroy());
   await runMigrations(old);
-  const scopes = [];
-  for (const tenant_id of ['main', 'north']) {
-    await old.getRepository('tenants').insert({ id: tenant_id, created: demo.start });
-    for (const mode of ['live', 'demo']) {
-      const scope = { tenant_id, mode };
-      scopes.push(scope);
-      await old.getRepository('datasets').insert({ ...scope, name: 'مزرعتي', start: demo.start, closed_through: '' });
-    }
+  const date = '2026-01-01';
+  const scopes = ['main', 'north'].map(tenant_id => ({ tenant_id, mode: 'live' }));
+  for (const scope of scopes) {
+    await old.getRepository('tenants').insert({ id: scope.tenant_id, created: date });
+    await old.getRepository('datasets').insert({ ...scope, name: 'مزرعتي', start: date, closed_through: '' });
+    const sale = { ref: 'SALE', date, type: 'sale', party: 'عميل', product: 'eggs', flock: 'F01', qty: '2', pack: '30', price: '10' };
+    await old.getRepository('events').insert({
+      ...scope, ref: sale.ref, date, type: sale.type, author: 'owner', created: date, payload: JSON.stringify(sale),
+    });
   }
-  await loadReferenceFarm();
   const history = () => old.getRepository('events').find({ order: { seq: 'ASC' } });
   const before = await history();
   assert.ok(before.some(row => row.type === 'sale' && JSON.parse(row.payload).product === 'eggs'));
@@ -62,7 +60,7 @@ test('ترحيل أصناف القطيع يحفظ الأصناف الموجود�
   }
 
   // Reapply the seeding step directly, independently of TypeORM's migration ledger.
-  const custom = { tenant_id: 'north', mode: 'demo' };
+  const custom = scopes[0];
   const edited = await read(custom, 'POULTRY-EGGS');
   edited.name = 'بيض صغير';
   edited.uoms[0].factor = '24';

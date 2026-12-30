@@ -6,8 +6,8 @@ import path from 'node:path';
 import test from 'node:test';
 import { openBankFields, protectBankFields } from '../lib/bank-account-private.mjs';
 
-const context={tenant:'bank-test',mode:'demo',ref:'PRIMARY'};
-const input={iban:'sa٠٣ ٨٠٠٠ ٠٠٠٠ ٦٠٨٠ ١٠١٦ ٧٥١٩',accountNumber:'۰۰٤٤ ٠٠٠٠ ٨٩٩٧',statementPassword:' Demo secret!'};
+const context={tenant:'bank-test',mode:'live',ref:'PRIMARY'};
+const input={iban:'sa٠٣ ٨٠٠٠ ٠٠٠٠ ٦٠٨٠ ١٠١٦ ٧٥١٩',accountNumber:'۰۰٤٤ ٠٠٠٠ ٨٩٩٧',statementPassword:' Test secret!'};
 const values={iban:'SA0380000000608010167519',accountNumber:'004400008997',statementPassword:input.statementPassword};
 
 function isolated(t) {
@@ -25,7 +25,7 @@ function isolated(t) {
   return path.join(dir,'bank-account.key');
 }
 
-test('يحفظ بيانات الحساب مشفرة ويعزلها حسب المزرعة والوضع ومرجع الحساب',t=>{
+test('يحفظ بيانات الحساب مشفرة ويعزلها حسب المزرعة ونطاق البيانات ومرجع الحساب',t=>{
   const file=isolated(t);
   const saved=protectBankFields(context,input);
   assert.equal(statSync(file).mode&0o777,0o600);
@@ -36,7 +36,7 @@ test('يحفظ بيانات الحساب مشفرة ويعزلها حسب الم
   for (const value of Object.values(values)) assert(!JSON.stringify(saved).includes(value));
   assert.deepEqual(openBankFields(context,saved),values);
   assert.notEqual(protectBankFields(context,input).privateFields,saved.privateFields);
-  for (const change of [{tenant:'other'},{mode:'live'},{ref:'SECONDARY'}])
+  for (const change of [{tenant:'other'},{mode:'demo'},{ref:'SECONDARY'}])
     assert.throws(()=>openBankFields({...context,...change},saved),/تعذّر فتح/);
   assert.throws(()=>openBankFields(context,{privateFields:saved.privateFields.slice(0,-8)}),/تعذّر فتح/);
 });

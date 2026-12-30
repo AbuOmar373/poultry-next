@@ -30,7 +30,7 @@ export function activeConnections(state) {
   const wallets = new Map((state.fx?.accounts ?? []).map(a => [a.ref,a]));
   const result = [];
   for (const c of state.bankFeed?.connections ?? []) {
-    if (c.sandbox !== (state.mode === 'demo') || baseCurrency(c) !== baseCurrency(state)) continue;
+    if (c.sandbox !== false || baseCurrency(c) !== baseCurrency(state)) continue;
     if (c.fxAccount) {
       const wallet = wallets.get(c.fxAccount);
       if (!wallet || wallet.currency !== c.currency || wallet.precision !== c.precision || c.cashAccount) continue;
@@ -45,7 +45,7 @@ export function activeConnections(state) {
 function environment(tr, c) {
   if (c.manual) return tr('كشف البنك المحلي');
   return (c.provider === 'lean' ? 'Lean KSA' : 'Plaid') + ' · ' +
-    (c.sandbox ? tr('بيئة الاختبار') : tr('بيئة الإنتاج'));
+    tr('بيئة الإنتاج');
 }
 
 function matchingOptions({tr,E},c,afterSync,settings) {
@@ -126,7 +126,7 @@ function attachPreview(ctx,c,form) {
 
 function schedulePanel(ctx,connections) {
   const {state,tr,E,panel,table,btn,pill} = ctx;
-  const schedules = state.bankFeed?.schedules ?? [];
+  const schedules = state.bankFeed?.schedules?.filter(s => !s.sandbox) ?? [];
   const byId = new Map(connections.filter(canSync).map(c=>[c.id,c]));
   const rows = [];
   const stamp = new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Riyadh',year:'numeric',
@@ -224,10 +224,9 @@ export function render(ctx, exporting) {
     ? btn(tr('إضافة حركات كشف البنك'),'acc-feed-statement',selected ? key : '','small primary','plus') : '';
   if (!connections.length && !entries.length) {
     return wrap(panel(setup,help,
-      '<div class="callout">' + E(tr('لا يوجد ربط صالح لهذا الوضع.')) + '</div><p>' +
+      '<div class="callout">' + E(tr('لا يوجد ربط بنكي نشط.')) + '</div><p>' +
       E(tr('فعّل صلاحية قراءة الحركات لدى مزوّد البنك، ثم اضبط ربط المزرعة والحساب النقدي على الخادم. لا تُدخل مفاتيح البنك هنا.')) +
-      '</p><p class="caption">' + E(state.mode === 'demo' ? tr('يستخدم التدريب حسابات الاختبار فقط.') :
-        tr('يتطلب التشغيل الفعلي حسابًا مفوّضًا في بيئة الإنتاج.')) + '</p>',
+      '</p><p class="caption">' + E(tr('يتطلب الربط حسابًا مفوّضًا في بيئة الإنتاج.')) + '</p>',
       create + link('bank-accounts',tr('الحسابات البنكية والصناديق'),{},'btn small') +
       link('currencies',tr('حسابات العملات الأجنبية')+' · CSV',{},'btn small') +
       link('bank-reconciliation',tr('استيراد كشف البنك'),{},'btn small')) + scheduled+rulePanel(ctx));
@@ -322,7 +321,7 @@ export function open(ctx, action, source) {
   if (action === 'acc-feed-statement') return openLocalStatement(ctx,source);
   if (action === 'acc-feed-schedule' || action === 'acc-feed-disable') {
     const attrs = 'data-bank-connection="' + E(source) + '"';
-    const schedule = state.bankFeed.schedules?.find(s=>s.connectionId===source);
+    const schedule = state.bankFeed.schedules?.find(s=>!s.sandbox && s.connectionId===source);
     if (action === 'acc-feed-disable') {
       if (!schedule?.enabled) return;
       const label = [schedule.currency ?? baseCurrency(schedule),schedule.fxAccount ?? schedule.cashAccount,environment(tr,schedule)].filter(Boolean);

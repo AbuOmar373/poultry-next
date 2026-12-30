@@ -7,11 +7,11 @@ const start = '2025-01-01';
 const e=(type,ref,fields={},date=start)=>({type,ref,date,...fields});
 const settings=(currency='KWD')=>[{kind:'company',currency},{kind:'fiscal-year',name:'FY',from:'2025-03',to:'2026-02'}];
 const stateOf=(events,month='2025-04',options={})=>{
-  const data = {start,events,mode:'demo',barns:[],items:[{code:'F',group:'feed'}],locations:[{code:'MAIN'}],
+  const data = {start,events,mode:'live',barns:[],items:[{code:'F',group:'feed'}],locations:[{code:'MAIN'}],
     professional:settings(),budgets:[],...options};
   return {...data,...compute(data,month)};
 };
-const read=(state,account,now='2025-04-03')=>dashboardData({state,month:state.month,today:()=>now,params:new URLSearchParams(account?{account}:{})});
+const read=(state,account,now='2026-04-30')=>dashboardData({state,month:state.month,today:()=>now,params:new URLSearchParams(account?{account}:{})});
 const sku={item:'F',qty:'3',price:'10',taxRate:'15',location:'MAIN',party:'Farm'};
 const march='2025-03-15',april='2025-04-01';
 const opening=e('open_cash','OPEN',{amount:'100'});
@@ -97,8 +97,8 @@ test('Ageing uses due dates through the live cut-off, including the 30/60/90/120
   const due=n=>new Date(Date.parse(end)-n*86400000).toISOString().slice(0,10);
   const events=[-1,0,30,31,60,61,90,91,120,121].map((n,i)=>e('open_due','AR'+i,{amount:'1',party:'customer',direction:'ar',dueDate:due(n)}));
   events.push(e('open_due','AP',{amount:'2',party:'supplier',direction:'ap',dueDate:due(91)}));
-  const s=stateOf(events,'2025-04',{mode:'live'});
-  const d = read(s);
+  const s=stateOf(events,'2025-04');
+  const d = read(s,undefined,end);
   assert.equal(d.cutoff,end);
   assert.deepEqual(d.ageing.ar,[1000,2000,2000,2000,2000,1000]);
   assert.deepEqual(d.ageing.ap,[0,0,0,0,2000,0]);

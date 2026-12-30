@@ -16,7 +16,7 @@ export class AuthService {
   async session({ store, u, lang, json }: PublicContext) {
     if (!u) return json({ user: null, setup: await store.needsSetup() });
     const user = await store.displayUser(u, lang);
-    return json({ user: { ...user, legacyDemo: await store.legacyDemo() }, setup: false });
+    return json({ user, setup: false });
   }
 
   async register({ store, lang, json }: PublicContext, body: RegisterDto) {

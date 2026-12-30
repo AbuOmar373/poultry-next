@@ -22,7 +22,6 @@ export function createSession(ui) {
     model.translationView = null;
     for (const desk of Object.values(ui.masters.masterDesks)) desk.reset();
     model.page = 'dashboard';
-    model.mode = 'live';
     model.month = today().slice(0, 7);
     model.reportTab = 'cost';
     model.flockFilter = '';
@@ -47,20 +46,18 @@ export function createSession(ui) {
     }
   }
 
-  async function enterFarm(account, resume = false) {
+  async function enterFarm(account) {
     if (ui.signal.aborted) return;
     await useAccount(account);
     if (model.user !== account) return;
     farmPreference('farmTenant', account.tenant);
+    farmPreference('farmMode', null);
     model.sidebarCollapsed = farmPreference('farmSidebar') === 'collapsed';
-    const requested = requestedURL();
-    const preferred = resume && !requested && farmPreference('farmMode') === 'demo' ? '/?mode=demo' : '/';
-    selectRoute(farmRoute(requested || preferred));
+    selectRoute(farmRoute(requestedURL() || '/'));
     try {
       const view = await loadRoute();
       if (model.user !== account) return;
       showView(view);
-      farmPreference('farmMode', model.mode);
     } catch (error) {
       // Registration has already succeeded. Retrying must resume the saved
       // session without posting the owner and farm details a second time.
@@ -84,7 +81,7 @@ export function createSession(ui) {
     setLanguage(model.language);
     try {
       const session = await ui.auth.session();
-      if (session.user) return await enterFarm(session.user, true);
+      if (session.user) return await enterFarm(session.user);
       // The platform cookie is deliberately scoped to /api/admin.
       const platform = await ui.auth.platformSession();
       if (platform.admin) return window.location.replace(adminReturnURL(requestedURL()) || '/admin');

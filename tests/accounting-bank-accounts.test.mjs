@@ -37,11 +37,11 @@ test('ملفات الحسابات وإعداداتها لا تكشف الأرق�
   const owner=await create('ba-primary'),other=await create('ba-secondary');
   await api(owner,'users',{username:'worker',name:'Worker',role:'worker',password},201);
   const worker=await api('','login',{tenant:'ba-primary',username:'worker',password});
-  for (const cookie of [owner,other]) await api(cookie,'settings?mode=demo',{name:'Farm',start:date});
-  const post=(path,body,status=201)=>api(owner,path+'?mode=demo',body,status);
+  for (const cookie of [owner,other]) await api(cookie,'settings?mode=live',{name:'Farm',start:date});
+  const post=(path,body,status=201)=>api(owner,path+'?mode=live',body,status);
   const send=(body,status=201)=>post('accounting/bank-account',body,status);
   const save=(account,status=201)=>send({action:'save',account},status);
-  const state=(user=owner)=>api(user,'state?mode=demo&month=2025-01');
+  const state=(user=owner)=>api(user,'state?mode=live&month=2025-01');
   const account=async ref=>(await state()).bankDirectory.accounts.find(a=>a.ref===ref);
   const command=(action,ref,version,status=201)=>send({action,ref,version,reason:'review',confirm:true},status);
   const event=event=>post('event',{event:{date,...event}});
@@ -59,7 +59,7 @@ test('ملفات الحسابات وإعداداتها لا تكشف الأرق�
     await save({...supplier,partyType:'customer'},400);
     await send({action:'import',rows:[base,{...supplier,accountName:'OPERATING'}]},400);
     assert.equal((await state()).bankDirectory.accounts.length,0);
-    await api(worker,'accounting/bank-account?mode=demo',{action:'save',account:base},403);
+    await api(worker,'accounting/bank-account?mode=live',{action:'save',account:base},403);
     await save({...base,...secret,addresses:[{title:'Main',address:'A'}],contacts:[{name:'N',email:'n@example.test'}]});
     await save({...base,accountName:'Other',ref:'DUP'},400);
     await save({...base,ref:'DUP2',cashAccount:'119'},400);
@@ -71,17 +71,17 @@ test('ملفات الحسابات وإعداداتها لا تكشف الأرق�
     assert.equal(record.accountTail,'8997');
     assert.equal(record.hasStatementPassword,true);
     assert(!('privateFields' in record));
-    for (const body of [info,await api(owner,'backup?mode=demo')])
+    for (const body of [info,await api(owner,'backup?mode=live')])
       for (const value of Object.values(secret)) assert(!JSON.stringify(body).includes(value));
     assert.equal((await state(worker)).bankDirectory,undefined);
-    const get='accounting/bank-account?ref=MAIN&version=1&mode=demo';
+    const get='accounting/bank-account?ref=MAIN&version=1&mode=live';
     const pdf=get.replace('account?','account-password?');
     assert.deepEqual(await api(owner,get),{iban:secret.iban,accountNumber:secret.accountNumber});
     assert.deepEqual(await api(owner,pdf),{statementPassword:secret.statementPassword});
     for (const url of [get,pdf]) {
       await api(worker,url,undefined,403);
       await api(other,url,undefined,400);
-      await api(owner,url.replace('demo','live'),undefined,400);
+      await api(owner,url.replace('live','demo'),undefined,400);
     }
     await save({...base,version:1,accountName:'Revised'});
     await save({...base,version:1},400);

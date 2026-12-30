@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { reportViews } from '../public/accounting-menu.js';
 
-// The browser integration test supplies its newly registered owner and isolated
-// server. Leave its live books untouched and return to the original workspace.
+// Use the integration test's second farm so these postings stay separate
+// from the first owner's opening balances and inventory.
 export async function checkAccounting(owner, origin) {
   const desktop = owner.viewportSize();
   const action = (name, value) => owner.locator(`[data-action="${name}"]` +
@@ -14,7 +14,6 @@ export async function checkAccounting(owner, origin) {
   const field = (name) => owner.locator(`#dialog [name="${name}"]`);
 
   async function submit(values, endpoint = 'event') {
-    assert.equal(await owner.locator('#mode').inputValue(), 'demo');
     const form = owner.locator('#dialog[open] form');
     for (const [name, value] of Object.entries(values)) {
       const control = field(name);
@@ -25,14 +24,14 @@ export async function checkAccounting(owner, origin) {
       owner.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/' + endpoint),
       form.locator('button[type=submit]').click(),
     ]);
-    assert.equal(new URL(response.url()).searchParams.get('mode'), 'demo');
+    assert.equal(new URL(response.url()).searchParams.get('mode'), null);
     assert(response.ok(), endpoint + ' ' + response.status());
     // Closing the dialog precedes the asynchronous ledger refresh. Wait for
     // the old form to be removed before interacting with the next view.
     await owner.locator('#dialog form').waitFor({ state: 'detached' });
   }
 
-  await owner.goto(origin + '/accounts?mode=demo', { waitUntil: 'domcontentloaded' });
+  await owner.goto(origin + '/accounts', { waitUntil: 'domcontentloaded' });
   const professional = owner.locator('.acc-professional-link');
   await professional.waitFor();
   assert.equal(await owner.locator('.acc-groups, #acc-search, [data-action=acc-journal]').count(),0);
@@ -56,31 +55,31 @@ export async function checkAccounting(owner, origin) {
   assert.equal(await owner.locator('.acc-group a:visible').count(), reportViews.size);
   await view('bank-accounts').click();
   await action('acc-account', 'cash').click();
-  await submit({ code: '1108', name: 'بنك التدريب' }, 'master');
-  await owner.locator('.accounting tr').filter({ hasText: 'بنك التدريب' }).waitFor();
+  await submit({ code: '1108', name: 'بنك الاختبار' }, 'master');
+  await owner.locator('.accounting tr').filter({ hasText: 'بنك الاختبار' }).waitFor();
 
   await jump('journal-entry');
   await action('acc-journal').click();
-  await submit({ ref: 'ACCT-DEMO', account0: '1108', debit0: '175.25', account1: '301',
-    credit1: '175.25', note: 'تمويل للتدريب' }, 'accounting/journal-entry');
+  await submit({ ref: 'ACCT-OPENING', account0: '1108', debit0: '175.25', account1: '301',
+    credit1: '175.25', note: 'تمويل للاختبار' }, 'accounting/journal-entry');
   await jump('general-ledger');
   await owner.locator('[data-acc-filter=account]').selectOption('1108');
   await owner.reload({ waitUntil: 'domcontentloaded' });
-  await row('ACCT-DEMO').waitFor();
+  await row('ACCT-OPENING').waitFor();
   assert.equal(await owner.locator('[data-acc-filter=account]').inputValue(), '1108');
-  assert.equal(await row('ACCT-DEMO').locator('td').nth(7).innerText(), '175.25');
+  assert.equal(await row('ACCT-OPENING').locator('td').nth(7).innerText(), '175.25');
 
   await jump('bank-reconciliation');
   await owner.locator('[data-acc-filter=account]').selectOption('1108');
-  await row('ACCT-DEMO').locator('[data-action=acc-clear]').click();
+  await row('ACCT-OPENING').locator('[data-action=acc-clear]').click();
   await submit({ ref: 'ACCT-CLEAR' });
   await action('void', 'ACCT-CLEAR').waitFor();
   await owner.locator('#f-statement').fill('175.25');
   assert.equal(await owner.locator('[data-acc-difference]').innerText(), '0.00');
 
   await jump('journal-entry');
-  await action('acc-reverse', 'ACCT-DEMO').click();
-  await submit({ ref: 'ACCT-REV', note: 'عكس تمويل التدريب' });
+  await action('acc-reverse', 'ACCT-OPENING').click();
+  await submit({ ref: 'ACCT-REV', note: 'عكس تمويل الاختبار' });
   await jump('general-ledger');
   await owner.locator('[data-acc-filter=account]').selectOption('1108');
   assert.deepEqual(await row('ACCT-REV').locator('td .num').allInnerTexts(), ['0.00', '175.25', '0.00', '0.00']);
@@ -93,7 +92,7 @@ export async function checkAccounting(owner, origin) {
   await statement.locator('input[type=file]').setInputFiles({
     name: 'statement.csv', mimeType: 'text/csv',
     buffer: Buffer.from(['date,transactionRef,amount', clearanceDate + ',ACCT-REV,-175.25',
-      clearanceDate + ',ACCT-DEMO,175.25', clearanceDate + ',UNMATCHED,1.00'].join('\r\n')),
+      clearanceDate + ',ACCT-OPENING,175.25', clearanceDate + ',UNMATCHED,1.00'].join('\r\n')),
   });
   const match = statement.locator('input[type=checkbox]');
   await match.waitFor();
@@ -127,10 +126,10 @@ export async function checkAccounting(owner, origin) {
   assert.equal(Number(await field('taxRate').inputValue()), 15);
   assert.equal(Date.parse(await field('dueDate').inputValue()) - Date.parse(await field('date').inputValue()), 30 * 86400000);
   await submit({ ref: 'ACCT-PO', item: 'F01', location: 'MAIN', qty: '3', price: '20',
-    party: 'مورد التدريب' });
+    party: 'مورد الاختبار' });
   await action('acc-invoice', 'ACCT-PO').click();
   const preview = owner.locator('#dialog .acc-invoice');
-  assert.match(await preview.innerText(), /مورد التدريب/);
+  assert.match(await preview.innerText(), /مورد الاختبار/);
   assert.deepEqual(await preview.locator('.summary-list .num').allInnerTexts(), ['60.00', '9.00', '69.00', '0.00', '0.00']);
   await owner.locator('#dialog .dialog-head [data-action=close-dialog]').click();
   await action('acc-return', 'ACCT-PO').click();
@@ -148,7 +147,7 @@ export async function checkAccounting(owner, origin) {
   }
 
   await jump('share-transfer');
-  await enter('acc-shares-holder', { ref: 'SH-H', code: 'AA', name: 'مساهم التدريب' });
+  await enter('acc-shares-holder', { ref: 'SH-H', code: 'AA', name: 'مساهم الاختبار' });
   await enter('acc-shares-type', { ref: 'SH-T', code: 'ST', name: 'عادي', price: '10' });
   await enter('acc-shares-issue', { ref: 'SH-I', shareType: 'ST', toHolder: 'AA', firstShare: '1',
     count: '10', cashAccount: '111' });
@@ -165,7 +164,7 @@ export async function checkAccounting(owner, origin) {
 
   await jump('deferred-accounting');
   await action('acc-accruals-contract').click();
-  await submit({ ref: 'ACCT-DEF', name: 'خدمة التدريب', flow: 'income', amount: '20', party: 'عميل التدريب',
+  await submit({ ref: 'ACCT-DEF', name: 'خدمة الاختبار', flow: 'income', amount: '20', party: 'عميل الاختبار',
     serviceEnd: await field('serviceStart').inputValue(), basis: 'months', cashAccount: '111' });
   await jump('recognition-schedule');
   assert.deepEqual(await row('ACCT-DEF').locator('.num').allInnerTexts(), ['20.00', '0.00']);
@@ -189,9 +188,9 @@ export async function checkAccounting(owner, origin) {
 
   await jump('purchase-invoices');
   await enter('event', { ref: 'ACCT-PO2', item: 'F01', location: 'MAIN', qty: '1', price: '100',
-    party: 'مورد التدريب' }, 'purchase');
+    party: 'مورد الاختبار' }, 'purchase');
   await jump('payment-reconciliation');
-  await enter('acc-collections-advance', { ref: 'ACCT-ADV', direction: 'ap', party: 'مورد التدريب',
+  await enter('acc-collections-advance', { ref: 'ACCT-ADV', direction: 'ap', party: 'مورد الاختبار',
     amount: '15', cashAccount: '111' });
   await enter('acc-collections-allocate_advance', { ref: 'ACCT-MATCH', invoice: 'ACCT-PO2',
     amount: '15' }, 'ACCT-ADV');
@@ -205,10 +204,10 @@ export async function checkAccounting(owner, origin) {
 
   // A cheque represents the existing net payment after withholding.
   await jump('bank-profiles');
-  await enter('acc-banking-profile', { ref: 'ACCT-BANK', cashAccount: '111', name: 'مصرف التدريب',
+  await enter('acc-banking-profile', { ref: 'ACCT-BANK', cashAccount: '111', name: 'مصرف الاختبار',
     accountType: 'جاري', accountTail: '0123' });
   await jump('cheque-templates');
-  await enter('acc-banking-template', { ref: 'ACCT-TPL', name: 'قالب التدريب' });
+  await enter('acc-banking-template', { ref: 'ACCT-TPL', name: 'قالب الاختبار' });
   await jump('cheque-register');
   await enter('acc-banking-issue', { ref: 'ACCT-CHQ', chequeNo: '00071' }, 'ACCT-PAY2');
   await action('acc-banking-print', 'ACCT-CHQ').click();
@@ -232,39 +231,38 @@ export async function checkAccounting(owner, origin) {
   await jump('receivables');
   assert.match(await row('ACCT-OPEN').innerText(), /19\.25/);
 
-  // Feed the local consolidation tool an independent demo snapshot. No other
-  // farm or live account is needed for this round trip.
+  // Import a local copy of the snapshot under a separate branch identifier.
   await jump('consolidated-trial-balance');
   const [download] = await Promise.all([
     owner.waitForEvent('download'), action('acc-consolidation-export').click(),
   ]);
   const file = JSON.parse(await readFile(await download.path(), 'utf8'));
-  assert.equal(file.mode, 'demo');
+  assert.equal(file.mode, 'live');
   assert.equal(file.rows.find(r => r.account === 'SH1').credit, 10000);
-  assert.doesNotMatch(JSON.stringify(file), /مورد التدريب|ACCT-PAY2/);
+  assert.doesNotMatch(JSON.stringify(file), /مورد الاختبار|ACCT-PAY2/);
   await action('acc-consolidation-import').click();
   await owner.locator('#consolidation-files').setInputFiles({
     name: 'peer.json', mimeType: 'application/json',
-    buffer: Buffer.from(JSON.stringify({ ...file, tenant: 'demo-peer', name: 'مزرعة الفرع' })),
+    buffer: Buffer.from(JSON.stringify({ ...file, tenant: 'test-peer', name: 'مزرعة الفرع' })),
   });
   await owner.locator('#consolidation-editor [data-approve]').click();
-  await action('acc-consolidation-remove', 'demo-peer').waitFor();
+  await action('acc-consolidation-remove', 'test-peer').waitFor();
   await jump('consolidated-report');
-  assert.match(await owner.locator('.accounting').innerText(), /demo-peer/);
+  assert.match(await owner.locator('.accounting').innerText(), /test-peer/);
   await action('acc-consolidation-clear').click();
-  assert.doesNotMatch(await owner.locator('.accounting').innerText(), /demo-peer/);
+  assert.doesNotMatch(await owner.locator('.accounting').innerText(), /test-peer/);
 
   // Verify the common book, all books and then the selected book separately.
   await jump('cost-centers');
-  await enter('acc-setup-cost_center', { ref: 'ACCT-CC', name: 'مركز التدريب' });
+  await enter('acc-setup-cost_center', { ref: 'ACCT-CC', name: 'مركز الاختبار' });
   await jump('finance-books');
-  await enter('acc-setup-finance_book', { ref: 'ACCT-BOOK', name: 'دفتر التدريب' });
+  await enter('acc-setup-finance_book', { ref: 'ACCT-BOOK', name: 'دفتر الاختبار' });
   await jump('journal-templates');
-  await enter('acc-journal', { ref: 'ACCT-JT', name: 'قالب مصروفات', note: 'مصروف التدريب',
+  await enter('acc-journal', { ref: 'ACCT-JT', name: 'قالب مصروفات', note: 'مصروف الاختبار',
     account0: '513', debit0: '13.25', account1: '111', credit1: '13.25' }, 'template');
   await action('acc-journal', 'use:ACCT-JT').click();
   for (const [name, value] of Object.entries({ account0: '513', debit0: '13.25', account1: '111',
-    credit1: '13.25', note: 'مصروف التدريب' })) assert.equal(await field(name).inputValue(), value);
+    credit1: '13.25', note: 'مصروف الاختبار' })) assert.equal(await field(name).inputValue(), value);
   await submit({ ref: 'ACCT-CENTER', center: 'ACCT-CC' });
   await enter('acc-journal', { ref: 'ACCT-BOTH', center: 'ACCT-CC', book: 'ACCT-BOOK',
     debit0: '2.50', credit1: '2.50' }, 'use:ACCT-JT');
@@ -315,7 +313,7 @@ export async function checkAccounting(owner, origin) {
   assert.equal(await action('acc-feed-sync').count(), 0);
   await jump('e-invoicing');
   await action('acc-tax-simplified','ACCT-ZSALE').click();
-  await submit({paymentCode:'10', unitCode:'PCE', description:'عبوة تدريب', sellername:'مزرعة التدريب',
+  await submit({paymentCode:'10', unitCode:'PCE', description:'عبوة اختبار', sellername:'مزرعة الاختبار',
     sellervat:'310000000000003', sellercrn:'1234512345', sellerstreet:'طريق المزرعة', sellerbuilding:'1234',
     sellerdistrict:'السلام', sellercity:'الرياض', sellerpostalCode:'13200'}, 'accounting/tax-draft');
   await jump('zatca-archive');
@@ -354,13 +352,9 @@ export async function checkAccounting(owner, origin) {
   }), [...reportViews]);
   for (const route of routes) {
     assert.equal(route.path, '/accounts/' + route.name);
-    assert.equal(route.mode, 'demo');
+    assert.equal(route.mode, null);
     assert(route.visible && !route.invalid, route.name);
     assert(!route.overflow, route.name + ' overflows on mobile');
   }
   await owner.setViewportSize(desktop);
-  await owner.goto(origin + '/accounts', { waitUntil: 'domcontentloaded' });
-  await owner.locator('.acc-figure[href^="/accounts/payments"]').waitFor();
-  assert.equal(await owner.locator('#mode').inputValue(), 'live');
-  assert.doesNotMatch(await owner.locator('.accounting').innerText(), /ACCT-/);
 }

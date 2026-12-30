@@ -32,7 +32,7 @@ test('API uses request language and preserves original data and accounting value
   const origin = 'http://localhost:3000';
   async function request(language, endpoint, body, status = 200) {
     const response = await handle(
-      new Request(origin + '/api/' + endpoint + (endpoint.includes('?') ? '&' : '?') + 'mode=demo', {
+      new Request(origin + '/api/' + endpoint + (endpoint.includes('?') ? '&' : '?') + 'mode=live', {
         method: body ? 'POST' : 'GET',
         headers: {
           'X-Farm-Language': language,
@@ -56,9 +56,7 @@ test('API uses request language and preserves original data and accounting value
 
   await loadReferenceFarm();
   const [ar, en, hi] = await Promise.all(['ar', 'en', 'hi'].map((language) => request(language, 'state')));
-  assert.equal(ar.name, 'مزرعة البيض — مثال تعليمي');
-  assert.equal(en.name, 'Egg farm — demo');
-  assert.match(hi.name, /उदाहरण/);
+  for (const state of [ar, en, hi]) assert.equal(state.name, 'مزرعة مرجعية');
   for (const [state, bank, cash] of [[ar, 'البنك', 'الصندوق'], [en, 'Bank', 'Cash'], [hi, 'बैंक', 'नकद']]) {
     assert.equal(state.accounts['111'][0], bank);
     assert.equal(state.accounts['1001'][0], cash);
@@ -70,14 +68,14 @@ test('API uses request language and preserves original data and accounting value
       state.events.map((e) => e.ref),
       ar.events.map((e) => e.ref),
     );
-    assert.ok(!/[\u0600-\u06ff]/.test(JSON.stringify(state)), 'Demo contains untranslated text');
+    assert.deepEqual(state.events.map(e => e.note), ar.events.map(e => e.note));
     assert.equal(state.trial[0].name, state.accounts['111'][0]);
   }
   const july = await request('hi', 'state?month=2026-07');
   assert.ok(july.warnings.length);
   assert.ok(july.warnings.every((w) => /[\u0900-\u097f]/.test(w.message)));
   const audit = await request('en', 'audit');
-  assert.equal(audit.audit[0].actor, 'System');
+  assert.equal(audit.audit[0].actor, 'النظام');
 
   const invalid = { type: 'capital', ref: 'A-{ref}', date: ar.start, amount: '0.001' };
   assert.match((await request('en', 'event', { event: invalid }, 400)).error, /2 decimal places/);

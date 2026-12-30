@@ -72,7 +72,7 @@ export async function payableAction(ui,action,button) {
   const refs=selected(visibleBoxes(report));
   const {tr}=ui.i18n;
   if (!refs.length || refs.length>100) return ui.widgets.toast(tr('حدد من فاتورة واحدة إلى 100 فاتورة شراء.'),true);
-  const date=ui.model.mode==='live'?ui.format.today():ui.fields.defaultDate('pay');
+  const date=ui.format.today();
   const finish=buttonProgress(button,tr('جارٍ التحديث…'),ui.signal);
   try {
     const plan=await ui.http.api(endpoint,{method:'POST',body:{action:'previewPayables',refs,date}});

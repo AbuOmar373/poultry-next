@@ -46,8 +46,8 @@ test('All occurrences of duplicate references are excluded, as are invalid and o
   for (const date of ['2026-06-04', '2026-06-23', '2026-06-31', '2026-05-31', '2026-6-6', ''])
     assert.ok(read(date + ',PAY-2,-100.25')[0].error);
   assert.ok(read('2026-05-31,OLD,0.01')[0].error);
-  const demo = { ...ctx, state: { ...state, mode: 'demo' } };
-  const preview = (date) => previewStatement(header + date + ',PAY-2,-100.25', demo, '111')[0];
+  const monthEnd = { ...ctx, today: () => '2026-06-30' };
+  const preview = (date) => previewStatement(header + date + ',PAY-2,-100.25', monthEnd, '111')[0];
   assert.equal(preview('2026-06-30').error, '');
   assert.ok(preview('2026-07-01').error);
   assert.ok(preview('2026-06-31').error);

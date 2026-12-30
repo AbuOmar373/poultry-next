@@ -14,7 +14,7 @@ export function customerControls(ctx,f) {
     choices.map(([id,name])=>'<option value="'+E(id)+'"'+(id===value?' selected':'')+'>'+E(name)+'</option>').join('')+
     '</select>',css);
   const date=(key,title,value)=>field(title,'<input type="date" required name="'+key+'" min="'+E(state.start)+
-    '" max="'+E(state.mode==='live'?f.today:'2099-12-31')+'" value="'+E(value)+'">');
+    '" max="'+E(f.today)+'" value="'+E(value)+'">');
   function list(key,title) {
     const selected=new Set(f.multi[key]);
     const choices=key==='party'?f.options[key]:[['',tr('دون تحديد')],...f.options[key]];

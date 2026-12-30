@@ -1,4 +1,3 @@
-import { loadReferenceFarm } from './fixtures/reference-farm.mjs';
 import assert from 'node:assert/strict';
 import { isolate } from './fixtures/isolate.mjs';
 import test from 'node:test';
@@ -46,15 +45,14 @@ test('إدارة ترجمات المدخلات من الإعدادات', async (
     await request('users', { ...login, role, name: 'سعيد', language: 'hi' }, { status: 201 });
     await request('login', login);
   }
+  await request('settings', { start: '2025-01-01', name: 'مزرعتي' });
   const { start } = await request('state');
-  await loadReferenceFarm();
   await request('input-text', { kind: 'barn', key: 'H01', fields: { name: 'الحظيرة الشمالية' } });
   for (const [kind, value] of [
     ['item', { code: 'PACK', name: 'أطباق البيض', group: 'packing', unit: 'صندوق' }],
     ['item', { code: 'FEED', name: 'علف', group: 'feed', unit: 'kg' }],
   ])
     await request('master', { kind, value }, { status: 201 });
-  const demo = { mode: 'demo' };
   const accountant = { as: 'accountant' };
 
   await t.test('الصلاحيات وفصل أسماء العرض العامة عن إعدادات المزرعة', async () => {
@@ -71,7 +69,7 @@ test('إدارة ترجمات المدخلات من الإعدادات', async (
     assert.ok(!subset.some((r) => ['user', 'farm'].includes(r.kind)));
     for (const row of [farm, user]) await edit(row, { en: 'Denied' }, { ...accountant, status: 403 });
     assert.equal((await edit(user, { hi: 'शेड कर्मचारी' })).ok, true);
-    assert.equal(find(await list(demo), 'user', 'worker').translations.hi.origin, 'manual');
+    assert.equal(find(await list(), 'user', 'worker').translations.hi.origin, 'manual');
     const { user: current } = await request('session', undefined, { as: 'worker', lang: 'hi' });
     assert.equal(current.name, 'शेड कर्मचारी');
     assert.equal(current.language, 'hi');
@@ -79,7 +77,7 @@ test('إدارة ترجمات المدخلات من الإعدادات', async (
     const state = await request('state', undefined, { lang: 'en' });
     assert.equal(state.name, 'Green Valley');
     assert.equal(state.start, start);
-    assert.notEqual(find(await list(demo), 'farm', 'demo').translations.en.value, state.name);
+    assert.equal(find(await list(), 'farm', 'live').translations.en.value, state.name);
   });
 
   await t.test('تمييز الأصل والترجمة الآلية والمدمجة واليدوية وحفظ أكثر من لغة في طلب واحد', async () => {
@@ -101,11 +99,11 @@ test('إدارة ترجمات المدخلات من الإعدادات', async (
     assert.deepEqual(updated.translations.hi, { value: 'पश्चिमी शेड', origin: 'auto' });
     await edit(updated, { ar: 'الحظيرة الجنوبية' });
     assert.equal((await request('state', undefined, { lang: 'en' })).barns[0].name, 'West house');
-    const seeded = find(await list(demo), 'barn', 'H01');
-    assert.deepEqual(seeded.translations.en, { value: 'Poultry house 1', origin: 'builtin' });
-    await edit(seeded, { hi: 'पहला शेड' }, demo);
-    const translated = find(await list(demo), 'barn', 'H01').translations;
-    assert.deepEqual(translated.hi, { value: 'पहला शेड', origin: 'manual' });
+    const seeded = find(await list(), 'location', 'MAIN');
+    assert.deepEqual(seeded.translations.en, { value: 'Main warehouse', origin: 'builtin' });
+    await edit(seeded, { hi: 'प्रथम गोदाम' });
+    const translated = find(await list(), 'location', 'MAIN').translations;
+    assert.deepEqual(translated.hi, { value: 'प्रथम गोदाम', origin: 'manual' });
     assert.deepEqual(translated.ar, seeded.translations.ar);
     assert.deepEqual(translated.en, seeded.translations.en);
   });
@@ -159,10 +157,11 @@ test('إدارة ترجمات المدخلات من الإعدادات', async (
     assert.equal((await request('backup')).dataset.events[0].note, event.note);
     await request('void', { ref: event.ref, reason: 'اختبار' });
     assert.ok(!(await list()).some((row) => row.kind === 'event' && row.key === event.ref));
-    await request('close', { month: '2026-06', confirmed: true }, demo);
-    const locked = find(await list(demo), 'event', 'AS-001');
+    await request('event', { event: { ...event, ref: 'E2' } }, { status: 201 });
+    await request('close', { month: start.slice(0, 7), confirmed: true });
+    const locked = find(await list(), 'event', 'E2', 'note');
     assert.equal(locked.locked, true);
-    await edit(locked, { en: 'Blocked' }, { ...demo, status: 400 });
-    assert.deepEqual(find(await list(demo), 'event', 'AS-001'), locked);
+    await edit(locked, { en: 'Blocked' }, { status: 400 });
+    assert.deepEqual(find(await list(), 'event', 'E2', 'note'), locked);
   });
 });

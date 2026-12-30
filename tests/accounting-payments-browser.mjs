@@ -7,12 +7,12 @@ const customer = 'عميل المزرعة';
 const purchase = {type:'purchase',party:supplier,item:'F01',qty:'2',price:'5',location:'MAIN',date:'2025-02-03'};
 
 async function payments({page,origin,post},seed,hold) {
-  const period = 'mode=demo&month=2025-02';
-  await post('settings?mode=demo',{start:'2025-01-01',name:'مزرعة بيّاض'});
-  await post('master?mode=demo',{kind:'account',value:{code:'119',group:'asset',cash:true,name:'مصرف المزرعة'}});
+  const period = 'month=2025-02';
+  await post('settings',{start:'2025-01-01',name:'مزرعة بيّاض'});
+  await post('master',{kind:'account',value:{code:'119',group:'asset',cash:true,name:'مصرف المزرعة'}});
   for (const event of [{type:'capital',date:'2025-01-01',ref:'OPEN',amount:'500',cashAccount:'111'},...seed])
-    await post('event?mode=demo',{event});
-  if (hold) await post('accounting/purchase-hold?mode=demo',{action:'hold',invoices:[hold],reason:'تدقيق الكمية'});
+    await post('event',{event});
+  if (hold) await post('accounting/purchase-hold',{action:'hold',invoices:[hold],reason:'تدقيق الكمية'});
 
   const state = async ()=>{
     const response = await page.request.get(origin+'/api/state?'+period);
@@ -48,7 +48,7 @@ async function payments({page,origin,post},seed,hold) {
         new URL(r.url()).pathname==='/api/accounting/payment-entry'),
       control.click(),
     ]);
-    assert.equal(new URL(response.url()).searchParams.get('mode'),'demo');
+    assert.equal(new URL(response.url()).searchParams.get('mode'),null);
     if (!response.ok()) assert.fail(response.status()+' '+await response.text());
     const data = response.request().postDataJSON();
     assert.equal(data.action,action);

@@ -5,13 +5,13 @@ import {itemBrowserTest} from './fixtures/item-browser.mjs';
 itemBrowserTest('ملخص المطابقة يعرض صافي السند وتاريخ اكتماله اللاحق ويفصل بنود القيد والمحفظة',
   'clearance-summary',async({page,origin,post})=>{
     const start='2025-01-01',paid='2025-01-12',posting='2025-02-07',later='2025-03-05';
-    await post('settings?mode=demo',{name:'مزرعة النخيل',start});
-    const add=event=>post('event?mode=demo',{event:{date:start,...event}});
+    await post('settings',{name:'مزرعة النخيل',start});
+    const add=event=>post('event',{event:{date:start,...event}});
     await add({type:'open_cash',ref:'OPENING',amount:'1000'});
     const party='مورد الأعلاف';
     const entries=[{invoice:'BILL-A',amount:'70'},{invoice:'BILL-B',amount:'30'}];
     for (const {invoice,amount} of entries) await add({type:'open_due',ref:invoice,direction:'ap',party,amount});
-    await post('accounting/payment-entry?mode=demo',{action:'submit',version:0,event:{
+    await post('accounting/payment-entry',{action:'submit',version:0,event:{
       type:'pay',date:paid,ref:'PAY-NET',cashAccount:'111',amount:'100',withholdingRate:'10',
       party,entries,referenceNo:'00042',referenceDate:paid}});
     await add({type:'clearance',ref:'FIRST',date:paid,cashAccount:'111',transactionRef:'PAY-NET'});
@@ -24,7 +24,7 @@ itemBrowserTest('ملخص المطابقة يعرض صافي السند وتار
     await add({type:'clearance',ref:'FINAL',date:later,cashAccount:'111',transactionRef:'PAY-NET-2'});
     await add({type:'capital',ref:'LATER-DEPOSIT',date:later,cashAccount:'111',amount:'75'});
 
-    const path=origin+'/accounts/bank-clearance-summary?mode=demo&month=2025-02&desk=professional';
+    const path=origin+'/accounts/bank-clearance-summary?month=2025-02&desk=professional';
     const desk=page.locator('.bc-desk'),form=desk.locator('#acc-bc-filters');
     const field=name=>form.locator('[name="'+name+'"]');
     const apply=async(key,value)=>{

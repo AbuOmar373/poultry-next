@@ -8,7 +8,7 @@ const start = '2026-01-01';
 const date = month => '2026-0' + month + '-01';
 const event = (type, ref, values, month = 1) => ({ type, ref, date:date(month), ...values });
 const report = (events, month = 5) => compute({
-  events, start, mode:'demo', name:'Test', barns:[], locations:[{code:'MAIN',name:'Store'}],
+  events, start, mode:'live', name:'Test', barns:[], locations:[{code:'MAIN',name:'Store'}],
   items:[{code:'F',group:'feed',name:'Feed',unit:'kg'}],
 }, date(month).slice(0,7));
 const rate = (month, fxRate) => event('fx_rate', 'Q' + month, {currency:'USD',purpose:'market',fxRate}, month);

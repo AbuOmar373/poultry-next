@@ -90,7 +90,7 @@ export function openAccountEditor(ctx,account,copy=false) {
   const company=account?.isCompanyAccount ?? count>0;
   const firstOpen=state.closedThrough?new Date(Date.parse(state.closedThrough)+86400000).toISOString().slice(0,10):state.start;
   const earliest=[firstOpen,state.start].sort().at(-1);
-  const max=state.mode==='live'?ctx.today():undefined;
+  const max=ctx.today();
   const fields=[
     {...tf('accountName',tr('اسم الحساب'),copy?'':account?.accountName),maxLength:160},
     {...tf('bank',tr('اسم البنك'),account?.bank),list:'ba-banks'},

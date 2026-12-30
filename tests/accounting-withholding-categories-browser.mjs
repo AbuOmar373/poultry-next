@@ -4,9 +4,9 @@ import {itemBrowserTest} from './fixtures/item-browser.mjs';
 
 itemBrowserTest('فئات الاستقطاع حسب المجموعة والفترة والحدود ومعاينة الاستقطاع واستيراد الفئات',
   'withholding-category-browser',async({page,origin,post,submit})=>{
-    const path=origin+'/accounts/tax-templates?section=tax-withholding-category&mode=demo&month=2025-02';
+    const path=origin+'/accounts/tax-templates?section=tax-withholding-category&month=2025-02';
     const setup='accounting/professional';
-    await post('settings?mode=demo',{start:'2025-01-01',name:'مزرعة النخيل'});
+    await post('settings',{start:'2025-01-01',name:'مزرعة النخيل'});
     await page.setViewportSize({width:1380,height:960});
     await page.goto(path,{waitUntil:'domcontentloaded'});
     const desk=page.locator('.wh-desk'),form=page.locator('#acc-wh-save');
@@ -113,10 +113,10 @@ itemBrowserTest('فئات الاستقطاع حسب المجموعة والفت�
 
 itemBrowserTest('استقطاع المورد في الإدخال السريع والفاتورة متعددة البنود يطابق الطباعة',
   'withholding-invoice',async({page,origin,post,submit})=>{
-    const query='mode=demo&month=2025-02&desk=professional',party='توريد المزرعة';
+    const query='month=2025-02&desk=professional',party='توريد المزرعة';
     const date='2025-01-01';
-    await post('settings?mode=demo',{start:date,name:'مزرعة النخيل'});
-    await post('accounting/professional?mode=demo',{kind:'tax-withholding-category',code:'FEED',version:0,values:{
+    await post('settings',{start:date,name:'مزرعة النخيل'});
+    await post('accounting/professional',{kind:'tax-withholding-category',code:'FEED',version:0,values:{
       name:'استقطاع الأعلاف',account:'WH1',basis:'net',disableTransactionThreshold:true,
       rates:[{fromDate:date,toDate:'2025-12-31',group:'محلي',rate:'5',cumulativeThreshold:'150'}],
       associations:[{party,side:'supplier',group:'محلي'}],

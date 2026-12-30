@@ -22,11 +22,11 @@ function context(month) {
     ]},
     {type:'reverse_journal', ref:'UNDO', journalRef:'CLOSING', date:'2025-02-01', note:'Reverse'},
   ];
-  const data = {mode:'demo', name:'Farm', events, start:date, barns:[], items:[], locations:[],
+  const data = {mode:'live', name:'Farm', events, start:date, barns:[], items:[], locations:[],
     budgets:[{code:month, lines:[{account:'513',amount:700}]}]};
   const state = {...data, ...compute(data, month)};
   for (const row of state.chartOfAccounts) if (['406','513'].includes(row.code)) row.includeInGross = true;
-  return {state, month, today:()=>date, tenant:'farm-a', tr:String, params:new URLSearchParams({from:month}),
+  return {state, month, today:()=>'2025-02-28', tenant:'farm-a', tr:String, params:new URLSearchParams({from:month}),
     periodRows:rows=>rows.filter(row=>row.date.startsWith(month)), csv:(_,heads,rows)=>rows};
 }
 

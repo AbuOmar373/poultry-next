@@ -62,6 +62,9 @@ export function farmRoute(candidate) {
   const page = farmPage(path);
   if (!page) return null;
   const input = new URLSearchParams(search);
+  // Never open an old dataset's record or form against the current farm.
+  if (input.getAll('mode').some(value => value !== 'live'))
+    return { page: 'dashboard', url: '/', params: new URLSearchParams() };
   const section = page === 'accounts' ? path.split('/')[2] : '';
   const params = new URLSearchParams();
   // The public section link also works when copied without the desk flag.
@@ -177,7 +180,6 @@ export function farmRoute(candidate) {
     if (key.startsWith(dimensionPrefix) && validDimensionCode(key.slice(dimensionPrefix.length)) &&
         validDimensionValue(value) && !params.has(key)) params.set(key, value);
   }
-  if (input.get('mode') === 'demo') params.set('mode', 'demo');
   if (/^20\d\d-(0[1-9]|1[0-2])$/.test(input.get('month'))) params.set('month', input.get('month'));
   const fragment = page === 'items' && hash && /^[a-z-]+$/.test(hash) ? '#' + hash : '';
   const url = pagePath(page) + (section ? '/' + section : '') + (params.size ? '?' + params : '') + fragment;
@@ -188,18 +190,18 @@ export function workspaceURL(href, context = new URLSearchParams(location.search
   const [address, hash] = href.split('#', 2);
   const [path, search] = address.split('?', 2);
   const params = new URLSearchParams(search);
-  for (const key of ['mode', 'month']) {
-    if (context.has(key)) params.set(key, context.get(key));
-    else params.delete(key);
-  }
+  if (params.getAll('mode').some(value => value !== 'live')) return '/';
+  params.delete('mode');
+  if (context.has('month')) params.set('month', context.get('month'));
+  else params.delete('month');
   return path + (params.size ? '?' + params : '') + (hash ? '#' + hash : '');
 }
 
 // Search and pagination rebuild result rows without redrawing the workspace.
-// Their copyable links must still open the selected dataset in a new tab.
+// Their copyable links must still open the selected month in a new tab.
 export function syncWorkspaceLinks(container) {
   const context = new URLSearchParams(location.search);
-  if (!context.has('mode') && !context.has('month')) return;
+  if (!context.has('month')) return;
   for (const link of container.querySelectorAll('a[href^="/"]')) {
     if (farmPage(link.pathname)) link.setAttribute('href', workspaceURL(link.getAttribute('href'), context));
   }

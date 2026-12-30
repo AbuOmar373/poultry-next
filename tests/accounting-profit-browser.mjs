@@ -5,8 +5,8 @@ import { itemBrowserTest } from './fixtures/item-browser.mjs';
 itemBrowserTest('تعرض الأرباح والخسائر نتائج الفترات والنمو والهامش وتربط المراكز والتصدير بالأستاذ',
   'profit-periods', async ({ page, origin, post }) => {
     const start = '2025-01-01';
-    await post('settings?mode=demo', { start, name: 'مزرعة بيّاض' });
-    const event = event => post('event?mode=demo', { event });
+    await post('settings', { start, name: 'مزرعة بيّاض' });
+    const event = event => post('event', { event });
     for (const ref of ['A1', 'B2'])
       await event({ type: 'cost_center', ref, name: 'مركز ' + ref, date: start });
     for (const [ref, date, center, revenue, cost] of [
@@ -21,7 +21,7 @@ itemBrowserTest('تعرض الأرباح والخسائر نتائج الفتر�
     ] });
 
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto(origin + '/accounts/profit-and-loss?desk=professional&mode=demo&month=2025-02',
+    await page.goto(origin + '/accounts/profit-and-loss?desk=professional&month=2025-02',
       { waitUntil: 'domcontentloaded' });
     const report = page.locator('.pl-report');
     const form = report.locator('#acc-profit-filters');
@@ -112,7 +112,7 @@ itemBrowserTest('تعرض الأرباح والخسائر نتائج الفتر�
     const ledger = page.locator('.gl-report');
     await ledger.waitFor();
     for (const [key, value] of Object.entries({
-      desk: 'professional', mode: 'demo', account: '406', glFrom: '2025-01-10', glTo: '2025-02-20',
+      desk: 'professional', mode: null, account: '406', glFrom: '2025-01-10', glTo: '2025-02-20',
     })) assert.equal(params().get(key), value, key);
     const entry = ref => ledger.locator('tbody [data-action=detail][data-value="' + ref + '"]');
     await entry('JAN').waitFor();
@@ -124,13 +124,13 @@ itemBrowserTest('تعرض الأرباح والخسائر نتائج الفتر�
 itemBrowserTest('تتفاعل شجرة الأرباح والبحث والقوالب وتُطبع الفترات الواسعة دون فقد الحسابات',
   'profit-tree', async ({ page, origin, post }) => {
     const date='2025-01-01';
-    await post('settings?mode=demo',{start:date,name:'مزرعة بيّاض'});
-    const add=event=>post('event?mode=demo',{event});
+    await post('settings',{start:date,name:'مزرعة بيّاض'});
+    const add=event=>post('event',{event});
     await add({date,type:'journal',ref:'REV',note:'مبيعات ومصروفات',lines:[
       {account:'111',debit:'30'},{account:'519',debit:'10'},{account:'406',credit:'40'},
     ]});
     await add({date,type:'statement_template',ref:'ST',name:'دخل المزرعة',accounts:['111','406']});
-    await page.goto(origin+'/accounts/profit-and-loss?mode=demo&month=2025-12&plFreq=monthly',
+    await page.goto(origin+'/accounts/profit-and-loss?month=2025-12&plFreq=monthly',
       {waitUntil:'domcontentloaded'});
     const report=page.locator('.pl-report');
     const row=code=>report.locator('tr[data-pl-code="'+code+'"]');

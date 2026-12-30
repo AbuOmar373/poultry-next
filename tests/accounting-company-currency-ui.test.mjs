@@ -17,7 +17,7 @@ function screen() {
     {type:'purchase',ref:'PO',qty:'1',price:'100',invoiceRateRef:'QUOTE',item:'F',location:'MAIN',party:'Supplier'},
     {type:'advance',ref:'ADV',amount:'25',direction:'ap',cashAccount:'111',party:'Supplier'},
   ].map(event=>({...event,date}));
-  const data = {start:date,mode:'demo',events,name:'Example',barns:[],
+  const data = {start:date,mode:'live',events,name:'Example',barns:[],
     items:[{code:'F',name:'Feed',unit:'kg',group:'feed'}],locations:[{code:'MAIN',name:'Store'}],
     professional:[{kind:'company',currency:'USD'}]};
   const state = {...data,...compute(data,month),closedThrough:''};
@@ -81,7 +81,7 @@ test('A prior bank schedule cannot silently resume when the same cash account us
   const ctx = screen();
   const {state} = ctx;
   ctx.view='bank-feed';
-  const cash = {cashAccount:'111',sandbox:true,provider:'plaid'};
+  const cash = {cashAccount:'111',sandbox:false,provider:'plaid'};
   state.bankFeed = {
     connections:[{...cash,id:'C',baseCurrency:'USD'}],
     schedules:[{...cash,connectionId:'C',time:'06:00',enabled:true,lookback:7}],

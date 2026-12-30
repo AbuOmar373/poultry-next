@@ -86,7 +86,7 @@ export function createShell(ui) {
   function periodPicker() {
     const year = Number(model.month.slice(0, 4));
     const first = model.state.start.slice(0, 7);
-    const last = model.mode === 'live' ? today().slice(0, 7) : '2099-12';
+    const last = today().slice(0, 7);
     const names = new Intl.DateTimeFormat(locale(), { month: 'long', timeZone: 'UTC' });
     const months = Array.from({ length: 12 }, (_, i) => {
       const value = year + '-' + String(i + 1).padStart(2, '0');
@@ -121,10 +121,7 @@ export function createShell(ui) {
     const decision = model.page !== 'subscription' && owner() ? ui.subscription.latestRenewal(model.state.subscription, false) : '';
     const sectionView = ui.masters.masterDesks[model.page] ?? ui[model.page];
     const body = decision + sectionView.render();
-    const farmControls =
-      model.page === 'subscription'
-        ? ''
-        : `<div class="farm-controls"><label class="screen-reader-only" for="mode">${tr('وضع العمل')}</label><select id="mode" class="select-top"><option value="demo" ${model.mode === 'demo' ? 'selected' : ''}>${tr('وضع التدريب')}</option><option value="live" ${model.mode === 'live' ? 'selected' : ''}>${tr('مزرعتي الفعلية')}</option></select>${periodPicker()}</div>`;
+    const farmControls = model.page === 'subscription' ? '' : periodPicker();
     root.querySelector('.mobile-drawer[open]')?.close();
     ui.render({
       kind: 'workspace',

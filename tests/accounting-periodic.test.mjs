@@ -7,7 +7,7 @@ import {stockAtDate,periodicEntries} from '../public/periodic-inventory.js';
 test('يساوي رصيد الجرد الدوري بعد التسوية تكلفة الجرد المستمر مع الافتتاح والبيع والمرتجع',()=>{
   const start = '2025-01-01';
   const feed = {item:'F01',location:'MAIN'};
-  const data = {mode:'demo',start,barns:[],locations:[{code:'MAIN'}],
+  const data = {mode:'live',start,barns:[],locations:[{code:'MAIN'}],
     items:[{code:'F01',group:'feed',name:'علف',unit:'kg'}],closedThrough:'',
     events:[
       {...feed,date:start,type:'open_stock',ref:'OPEN',qty:'2',amount:'20'},

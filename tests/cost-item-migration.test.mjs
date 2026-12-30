@@ -6,7 +6,7 @@ import { ormOptions, runMigrations } from '../lib/database.mjs';
 import { CostItems1798329600000 } from '../lib/migrations.mjs';
 import { buildMonthlyReport } from '../lib/monthly-report.mjs';
 import { withStore } from '../lib/store.mjs';
-import demo from './fixtures/demo.json' with { type: 'json' };
+import reference from './fixtures/reference-ledger.json' with { type: 'json' };
 import { isolate } from './fixtures/isolate.mjs';
 import { loadReferenceFarm } from './fixtures/reference-farm.mjs';
 
@@ -19,21 +19,19 @@ test('ترحيل بنود التكلفة يحفظ المستندات وإقفا�
   t.after(() => old.destroy());
   await runMigrations(old);
   for (const tenant_id of ['main', 'north']) {
-    await old.getRepository('tenants').insert({ id: tenant_id, created: demo.start });
-    for (const mode of ['live', 'demo']) {
-      await old.getRepository('datasets').insert({
-        tenant_id, mode, name: mode === 'demo' ? demo.name : 'مزرعتي', start: demo.start, closed_through: '2026-02-28',
-      });
-    }
+    await old.getRepository('tenants').insert({ id: tenant_id, created: reference.start });
+    await old.getRepository('datasets').insert({
+      tenant_id, mode: 'live', name: 'مزرعتي', start: reference.start, closed_through: '2026-02-28',
+    });
   }
   await loadReferenceFarm();
   const months = ['2026-01', '2026-02'];
   const reports = old.getRepository('monthly_reports');
   for (const month of months) {
     await reports.insert({
-      tenant_id: 'main', mode: 'demo', month, version: 1, farm: demo.name,
+      tenant_id: 'main', mode: 'live', month, version: 1, farm: reference.name,
       created_at: '2026-03-01', closed_at: '2026-03-01', closed_by: 'owner', reconstructed: 0,
-      snapshot: JSON.stringify(buildMonthlyReport(demo, month)), status: 'current',
+      snapshot: JSON.stringify(buildMonthlyReport(reference, month)), status: 'current',
       pdf_status: 'ready', pdf_base64: 'JVBERi0xLjQ=',
     });
   }
@@ -55,13 +53,12 @@ test('ترحيل بنود التكلفة يحفظ المستندات وإقفا�
     // Check retry safety independently of TypeORM's migration ledger.
     await new CostItems1798329600000().up(runner);
   });
-  const load = (signInTenant, mode) => withStore(store => store.load(mode, true), false, undefined, { signInTenant });
-  const data = await load('main', 'demo');
+  const load = signInTenant => withStore(store => store.load('live', true), false, undefined, { signInTenant });
+  const data = await load('main');
   assert.equal(new Set(defaults.map(item => item.id)).size, defaults.length);
   assert.equal(new Set(defaults.map(item => item.code)).size, defaults.length);
   assert.deepEqual(data.costItems, defaults);
-  assert.deepEqual((await load('north', 'demo')).costItems, defaults);
-  assert.deepEqual((await load('north', 'live')).costItems, defaults.map(item => item.id === wages.id ? modified : item));
+  assert.deepEqual((await load('north')).costItems, defaults.map(item => item.id === wages.id ? modified : item));
   assert.deepEqual(await history(), before);
   assert.equal(data.closedThrough, '2026-02-28');
   assert.deepEqual(months.map(month => buildMonthlyReport(data, month).summary.rearingCost), [1304855, 1808853]);

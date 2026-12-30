@@ -8,7 +8,7 @@ const form = entries => ({ id:'acc-sales-receivable', dataset:{}, salesRows:entr
 
 test('يحتفظ حفظ بيانات الذمم بمسار التقرير وفلاتره ويحدّث بيانات المزرعة فقط', async () => {
   const path='/accounts/receivables?desk=professional&party=client&account=112&status=partial';
-  const model={page:'accounts',month:'2025-02',mode:'demo',accountingPath:path};
+  const model={page:'accounts',month:'2025-02',mode:'live',accountingPath:path};
   const calls=[];
   const accounts=createAccounts({model,i18n:{tr:String},format:{},widgets:{},fields:{},permissions:{},http:{},
     shell:{},routing:{},workspace:{refresh:async()=>calls.push('refresh')}});

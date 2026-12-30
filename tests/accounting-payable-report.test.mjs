@@ -14,7 +14,7 @@ const a=event('purchase','A',{item:'F',location:'MAIN',party:'Farm',qty:'1',pric
 const b=event('purchase','B',{item:'F',location:'MAIN',party:'Farm',qty:'1',price:'20',
   dueDate:'2025-02-20'},'2025-01-04');
 function farm(events,extra={}) {
-  const data={mode:'demo',start,events:[cash,...events],barns:[],items:[{code:'F',group:'feed'}],locations:[{code:'MAIN'}],...extra};
+  const data={mode:'live',start,events:[cash,...events],barns:[],items:[{code:'F',group:'feed'}],locations:[{code:'MAIN'}],...extra};
   return {...data,...compute(data,'2025-03')};
 }
 const context=(state,params={},summary=false)=>({state,tr:String,today:()=>'2025-03-15',
@@ -122,7 +122,7 @@ test('يحافظ الملخص على دقة الدينار ويطابق السد
   assert.deepEqual(refs(report(state,{apMulti:'{"termRef":["T",""]}'})),['A','B']);
 });
 
-test('تُحفظ حدود الأعمار في إعدادات المزرعة حسب وضع التشغيل وتُرفض القيم المتراجعة',async t=>{
+test('تُحفظ حدود الأعمار للمزرعة وتُرفض القيم المتراجعة وطلبات التدريب القديمة',async t=>{
   await isolate(t);
   const {handle}=await import('../lib/server.mjs');
   const origin='http://localhost:3000';
@@ -141,7 +141,8 @@ test('تُحفظ حدود الأعمار في إعدادات المزرعة حس
   const save=(patch,status)=>request('accounting/settings',{...defaults,...patch},status);
   await save({ageingRange:'20,10'},400);
   assert.equal((await save({ageingRange:'٧، ١٥، ٣٠'})).ageingRange,'7, 15, 30');
-  assert.equal((await request('state?mode=demo')).accountingSettings.ageingRange,undefined);
+  await request('accounting/settings?mode=demo',{...defaults,version:1,ageingRange:'1,2'},400);
+  assert.equal((await request('state?mode=live')).accountingSettings.ageingRange,'7, 15, 30');
   assert.equal((await save({version:1})).ageingRange,'7, 15, 30');
   assert.equal((await save({version:2,ageingRange:''})).ageingRange,undefined);
 });

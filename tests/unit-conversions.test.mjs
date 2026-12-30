@@ -49,8 +49,8 @@ test('معاملات وحدات القياس العامة وأولويّة مع�
   const { handle } = await import('../lib/server.mjs');
   const origin = 'http://localhost:3000';
   const sessions = new Map();
-  const send = (path, body, { as = 'owner', mode = 'live', lang = 'ar' } = {}) =>
-    handle(new Request(origin + '/api/' + path + '?mode=' + mode, {
+  const send = (path, body, { as = 'owner', lang = 'ar' } = {}) =>
+    handle(new Request(origin + '/api/' + path, {
       method: body ? 'POST' : 'GET',
       headers: {
         Cookie: sessions.get(as) ?? '', Origin: origin, 'Content-Type': 'application/json', 'X-Farm-Language': lang,
@@ -77,7 +77,11 @@ test('معاملات وحدات القياس العامة وأولويّة مع�
   const edit = (kind, value, opts) => request('master', { kind, originalCode: value.code, value }, opts);
   const unit = async (code, opts) => (await state(opts)).units.find((row) => row.code === code);
   const invalid = { status: 400 }, stale = { status: 409 }, denied = { as: 'warehouse', status: 403 };
-  const demo = { mode: 'demo' };
+  const other = { as: 'other' };
+  await request('register', {
+    tenant: 'conversion-test', farmName: 'مزرعة أخرى', username: 'owner', name: 'مالك',
+    email: 'conversion-test@example.test', password,
+  }, { ...other, status: 201 });
   const kind = 'unitConversion';
   const { start: date, unitConversions: defaults } = await state();
   const [seed] = defaults;
@@ -103,8 +107,8 @@ test('معاملات وحدات القياس العامة وأولويّة مع�
     assert.equal(added.code, 'MAT-UOM-CNV-00002');
     assert.equal(added.created, added.modified);
     assert.equal(conversionFactor(await state({ as: 'warehouse' }), ton.code, 'gram'), '1000000');
-    assert.deepEqual((await state(demo)).unitConversions, defaults);
-    await edit(kind, added, { ...demo, ...invalid });
+    assert.deepEqual((await state(other)).unitConversions, defaults);
+    await edit(kind, added, { ...other, ...invalid });
     await edit('unit', { ...ton, categoryCode: 'count' }, invalid);
     await create(kind, { ...pair, fromCode: 'kg', toCode: ton.code }, invalid);
     const updates = await Promise.all(['999.1', '998.9'].map((value) =>
@@ -254,18 +258,13 @@ test('معاملات وحدات القياس العامة وأولويّة مع�
   await t.test('استثناء الفئات القديمة غير المتطابقة وعزل التحويلات بين المزارع', async () => {
     const gram = { code: 'gram', name: 'جرام', category: 'أخرى', enabled: true, builtIn: true };
     await transact((db) => db.prepare(
-      "INSERT INTO masters(tenant_id,mode,kind,code,payload) VALUES('main','demo','unit',?,?)",
+      "INSERT INTO masters(tenant_id,mode,kind,code,payload) VALUES('conversion-test','live','unit',?,?)",
     ).run(gram.code, JSON.stringify(gram)));
-    assert.deepEqual((await state(demo)).unitConversions,
+    assert.deepEqual((await state(other)).unitConversions,
       defaults.filter((row) => row.fromCode !== 'gram' && row.toCode !== 'gram'));
-    await edit('unit', { ...await unit('gram', demo), categoryCode: 'mass' }, demo);
-    assert.deepEqual((await state(demo)).unitConversions, defaults);
-    await request('register', {
-      tenant: 'conversion-test', farmName: 'مزرعة أخرى', username: 'owner', name: 'مالك',
-      email: 'conversion-test@example.test', password,
-    }, { as: 'other', status: 201 });
-    assert.deepEqual((await state({ as: 'other' })).unitConversions, defaults);
-    await create(kind, pair, { as: 'other', ...invalid });
+    await edit('unit', { ...await unit('gram', other), categoryCode: 'mass' }, other);
+    assert.deepEqual((await state(other)).unitConversions, defaults);
+    await create(kind, pair, { ...other, ...invalid });
   });
 
   await t.test('إنشاء الوحدة ومعاملها معًا من حقل مرتبط دون ترك وحدة غير قابلة للتحويل عند الفشل', async () => {

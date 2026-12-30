@@ -4,15 +4,15 @@ import {itemBrowserTest} from './fixtures/item-browser.mjs';
 
 itemBrowserTest('قالب المشتريات يميّز رسوم المخزون عن مستحقات المورد ويحفظ أثرها على الفاتورة بعد تعديل القالب',
   'purchase-tax-browser',async({page,origin,post,submit})=>{
-    const query='mode=demo&month=2025-02';
+    const query='month=2025-02';
     const path=origin+'/accounts/tax-templates?section=purchase-tax-template&'+query;
     const state=async()=>(await page.request.get(origin+'/api/state?'+query)).json();
     const setup='accounting/professional';
     const date='2025-01-01';
-    await post('settings?mode=demo',{start:date,name:'مزرعة النخيل'});
-    await post('event?mode=demo',{event:{type:'tax_template',date,ref:'INPUT-5',name:'مشتريات بنسبة مخفضة',
+    await post('settings',{start:date,name:'مزرعة النخيل'});
+    await post('event',{event:{type:'tax_template',date,ref:'INPUT-5',name:'مشتريات بنسبة مخفضة',
       appliesTo:'purchase',percent:'5'}});
-    await post('event?mode=demo',{event:{type:'tax_template',date,ref:'OUTPUT-5',name:'مبيعات بنسبة مخفضة',
+    await post('event',{event:{type:'tax_template',date,ref:'OUTPUT-5',name:'مبيعات بنسبة مخفضة',
       appliesTo:'sale',percent:'5'}});
     await page.setViewportSize({width:1380,height:960});
     await page.goto(path,{waitUntil:'domcontentloaded'});
@@ -162,7 +162,7 @@ itemBrowserTest('قالب المشتريات يميّز رسوم المخزون 
     assert.match(printed,/238/);
     assert.doesNotMatch(printed,/undefined|NaN/);
     await page.keyboard.press('Escape');
-    await post('accounting/purchase-receipt?mode=demo',{ref:'GR-LOCAL',date:bill.date,invoices:[bill.ref],note:'تم الاستلام'});
+    await post('accounting/purchase-receipt',{ref:'GR-LOCAL',date:bill.date,invoices:[bill.ref],note:'تم الاستلام'});
     await page.goto(path,{waitUntil:'domcontentloaded'});
     await action(card,'documents').click();
     assert.match(await page.locator('#dialog').innerText(),/ORDER-LOCAL/);

@@ -11,7 +11,7 @@ const quote=(currency,fxRate,extra={})=>event('fx_rate','R'+currency,{currency,f
 const purchase=event('purchase','PO',{party:'المورد',supplierBill:'AP-5',invoiceRateRef:'RKWD',lines:[item('1.203',5)]});
 const opening=[event('open_cash','CAP',{amount:2000}),account('KWD',3),quote('KWD','12.5')];
 function actual(...items) {
-  const data={events:[...opening,...items],start,mode:'demo',barns:[],locations:[{code:'MAIN'}],
+  const data={events:[...opening,...items],start,mode:'live',barns:[],locations:[{code:'MAIN'}],
     items:[{code:'A',group:'feed',name:'A',unit:'kg'}]};
   return {...data,...compute(data,'2026-03')};
 }

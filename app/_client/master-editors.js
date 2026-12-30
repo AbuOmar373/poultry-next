@@ -27,13 +27,13 @@ export function createMasters(ui) {
   const editingChoice = () => itemDialogBusy() || root.querySelector('#action-confirm, #item-default-editor[open], .item-add details[open]') ||
     document.querySelector('#choice-advanced[open], #choice-popup');
   async function importItem() {
-    const account = model.user, dataset = model.mode;
+    const account = model.user;
     const { openItemImport } = await import('../items/_components/item-import.js');
-    if (model.user !== account || model.mode !== dataset || model.page !== 'items') return;
+    if (model.user !== account || model.page !== 'items') return;
     openItemImport({
       dialog, tr, E, btn, groups: Object.fromEntries(groupDesk.options()), data: model.state, csv, toast,
       save(value) {
-        if (model.user !== account || model.mode !== dataset) throw Error(tr('تغيّرت الجلسة. سجّل الدخول من جديد.'));
+        if (model.user !== account) throw Error(tr('تغيّرت الجلسة. سجّل الدخول من جديد.'));
         return itemDesk.importRow(api, value);
       },
       refresh() {
@@ -71,17 +71,17 @@ export function createMasters(ui) {
       window.scrollTo(0, 0);
     },
     async importUnits() {
-      const account = model.user, dataset = model.mode;
+      const account = model.user;
       const { openUnitImport } = await import('../units/_components/unit-import.js');
-      if (model.user !== account || model.mode !== dataset || model.page !== 'units') return;
+      if (model.user !== account || model.page !== 'units') return;
       openUnitImport({
         dialog, tr, E, btn, csv, toast,
         save(value) {
-          if (model.user !== account || model.mode !== dataset) throw Error(tr('تغيّرت الجلسة. سجّل الدخول من جديد.'));
+          if (model.user !== account) throw Error(tr('تغيّرت الجلسة. سجّل الدخول من جديد.'));
           return unitDesk.importRow(api, value);
         },
         done(count) {
-          if (!count || model.user !== account || model.mode !== dataset) return;
+          if (!count || model.user !== account) return;
           unitDesk.reset(count);
           history.replaceState(null, '', '/units');
           return refresh();

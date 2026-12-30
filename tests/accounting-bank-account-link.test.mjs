@@ -13,7 +13,7 @@ test('إنشاء حساب شركة مربوط وفصله وإعادة ربطه �
     else process.env.FARM_BANK_CONNECTIONS=previous;
   });
   const tenant='bank-account-link',cashAccount='111',ref='BA';
-  const connection={tenant,mode:'demo',provider:'plaid',cashAccount,clientId:'private-client',
+  const connection={tenant,mode:'live',provider:'plaid',cashAccount,clientId:'private-client',
     clientSecret:'private-secret',accountId:'private-bank-id',accessToken:'private-access'};
   process.env.FARM_BANK_CONNECTIONS=JSON.stringify([connection]);
   const {handle}=await import('../lib/server.mjs');
@@ -32,7 +32,7 @@ test('إنشاء حساب شركة مربوط وفصله وإعادة ربطه �
   const calls=[],transactions=[];
   let beforeReply;
   t.mock.method(globalThis,'fetch',async (url,init)=>{
-    assert.equal(url,'https://sandbox.plaid.com/transactions/get');
+    assert.equal(url,'https://production.plaid.com/transactions/get');
     const request=JSON.parse(init.body);
     assert.deepEqual(request.options.account_ids,[connection.accountId]);
     calls.push([request.start_date,request.end_date]);
@@ -44,19 +44,19 @@ test('إنشاء حساب شركة مربوط وفصله وإعادة ربطه �
     pending:false,amount:-12.5,iso_currency_code:'SAR',name:'Deposit'});
   await api('register',{tenant,username:'owner',name:'Owner',farmName:'Farm',
     email:'account-link@example.test',password:'Temporary-owner-123'});
-  await api('settings?mode=demo',{name:'Farm',start},200);
-  const state=()=>api('state?mode=demo&month=2025-01');
+  await api('settings?mode=live',{name:'Farm',start},200);
+  const state=()=>api('state?mode=live&month=2025-01');
   const profile=async()=>(await state()).bankDirectory.accounts.find(a=>a.ref===ref);
-  const path='accounting/bank-account?mode=demo';
+  const path='accounting/bank-account?mode=live';
   const update=(action,version,status=201)=>api(path,{action,ref,version,confirm:true},status);
   const account={ref,accountName:'One',bank:'Bank',isCompanyAccount:true,cashAccount,date:start,version:0};
   assert.deepEqual(await api(path,{action:'save',account}),{ref,version:1});
   assert.equal((await profile()).configured,true);
   assert.equal((await profile()).linked,true);
   await api(path,{action:'unlink',ref,version:1},400);
-  const sync=(status=201)=>api('accounting/bank-sync?mode=demo',{cashAccount,from:start,to:day},status);
+  const sync=(status=201)=>api('accounting/bank-sync?mode=live',{cashAccount,from:start,to:day},status);
   const connectionId=(await state()).bankFeed.connections[0].id;
-  const schedule=(status=201)=>api('accounting/bank-schedule?mode=demo',
+  const schedule=(status=201)=>api('accounting/bank-schedule?mode=live',
     {connectionId,cashAccount,enabled:true,time:'06:00',lookback:7},status);
   await schedule();
   transactions.push(deposit(depositDay,'first'));

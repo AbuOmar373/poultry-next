@@ -94,7 +94,7 @@ test('يفتح رابط الأجور حساب الطرف الآخر بمعرّف
 });
 
 test('يتبع مرجع الشيك سطر السداد ويحافظ على مرجع فاتورة المورد وتاريخها',()=>{
-  const data={mode:'demo',start:from,barns:[],items:[{code:'F',group:'feed'}],locations:[{code:'MAIN'}],events:[
+  const data={mode:'live',start:from,barns:[],items:[{code:'F',group:'feed'}],locations:[{code:'MAIN'}],events:[
     {type:'open_cash',ref:'CAP',date:from,amount:'1000'},
     {type:'purchase',date:from,ref:'PO',item:'F',location:'MAIN',qty:'1',price:'80',party:'Farm',
       supplierBill:'SUP-31',billDate:'2024-12-29'},
@@ -118,7 +118,7 @@ test('يتبع مرجع الشيك سطر السداد ويحافظ على مر�
 
 test('تُحفظ فواتير المورد الموقوفة ومدد الأعمار والدفعات اللاحقة في العرض والتصدير',()=>{
   const purchase={date:from,type:'purchase',item:'F',location:'MAIN',qty:'1',price:'80',party:'Farm'};
-  const data={mode:'demo',start:from,barns:[],items:[{code:'F',group:'feed'}],locations:[{code:'MAIN'}],events:[
+  const data={mode:'live',start:from,barns:[],items:[{code:'F',group:'feed'}],locations:[{code:'MAIN'}],events:[
     {type:'open_cash',ref:'CAP',date:from,amount:'1000'},
     {...purchase,ref:'A',supplierBill:'INV-A',billDate:'2024-12-29',purchaseOrder:'O1'},
     {...purchase,ref:'B',price:'20'},

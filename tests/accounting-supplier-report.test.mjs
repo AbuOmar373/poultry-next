@@ -21,7 +21,7 @@ const later=event('pay','REST',{invoice:'OLD',amount:'60'},'2025-02-05');
 const multi=values=>({csMulti:JSON.stringify(values)});
 const route=(query,view='suppliers')=>farmRoute('/accounts/'+view+'?'+new URLSearchParams(query));
 function farm(events,extra={}) {
-  const data={mode:'demo',start,events:[event('open_cash','CAP',{amount:'1000'}),...events],
+  const data={mode:'live',start,events:[event('open_cash','CAP',{amount:'1000'}),...events],
     barns:[],items:[{code:'F',group:'feed'}],locations:[{code:'MAIN'}],...extra};
   return {...data,...compute(data,'2025-03')};
 }
@@ -201,9 +201,9 @@ test('يستعيد نموذج كشف المورد الفترة عند فشل ج�
     arRanges:'٣٠، ٦٠',csFlags:'future',party:'Alpha',supplierGroup:'Feed'})) data.set(key,value);
   t.mock.method(globalThis,'FormData',function(){return data;});
   const form={querySelectorAll:()=>['party','supplierGroup'].map(tbMulti=>({dataset:{tbMulti}}))};
-  const model={month:'2025-01',mode:'demo',accountingPath:'/accounts/suppliers?desk=professional',
+  const model={month:'2025-01',mode:'live',accountingPath:'/accounts/suppliers?desk=professional',
     state:{start,lastPostingMonth:'2025-03'}};
-  const ui={model,i18n:{tr:String},workspace:{refresh:async()=>{throw new Error('offline');}}};
+  const ui={model,format:{today:()=>'2025-03-15'},i18n:{tr:String},workspace:{refresh:async()=>{throw new Error('offline');}}};
   await assert.rejects(submitCustomers(ui,assert.fail,form),/offline/);
   assert.equal(model.month,'2025-01');
   ui.workspace.refresh=async()=>{};

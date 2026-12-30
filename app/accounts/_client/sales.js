@@ -11,17 +11,16 @@ export function createSales(ui,context,openAccounting) {
   const {root,model} = ui;
   const {tr} = ui.i18n;
   const {toast} = ui.widgets;
-  let session,mode,month,settings,identity,path;
+  let session,month,settings,identity,path;
   function current() {
     const address = model.page==='accounts' && model.accountingPath.split('?')[0];
     if (!registerPaths.has(address)) return;
-    if (!settings || path!==address || session!==model.user || mode!==model.mode || month!==model.month) {
+    if (!settings || path!==address || session!==model.user || month!==model.month) {
       path = address;
       settings = salesPreferences(path===purchasePath);
       session = model.user;
-      mode = model.mode;
       month = model.month;
-      identity = (settings.purchase?'bayyad.purchases.':'bayyad.sales.')+JSON.stringify([session.tenant,session.username,mode]);
+      identity = (settings.purchase?'bayyad.purchases.':'bayyad.sales.')+JSON.stringify([session.tenant,session.username,'live']);
       try {
         const prefs = JSON.parse(localStorage.getItem(identity));
         if (prefs) {

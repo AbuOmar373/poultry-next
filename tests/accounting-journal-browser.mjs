@@ -3,15 +3,15 @@ import { readFile } from 'node:fs/promises';
 import { itemBrowserTest } from './fixtures/item-browser.mjs';
 
 const date = '2025-02-07';
-const period = 'mode=demo&month=2025-02';
+const period = 'month=2025-02';
 const path = '/api/accounting/journal-entry';
 
 async function journals({page,origin,post},events=[],accounts=[]) {
-  await post('settings?mode=demo',{start:'2025-01-01',name:'مزرعة بيّاض'});
+  await post('settings',{start:'2025-01-01',name:'مزرعة بيّاض'});
   for (const value of [{code:'119',group:'asset',cash:true,name:'مصرف المزرعة'},...accounts])
-    await post('master?mode=demo',{kind:'account',value});
+    await post('master',{kind:'account',value});
   for (const event of [{ref:'START',type:'capital',cashAccount:'111',amount:'500'},...events])
-    await post('event?mode=demo',{event:{date:'2025-02-01',...event}});
+    await post('event',{event:{date:'2025-02-01',...event}});
   const state = async ()=>{
     const response = await page.request.get(origin+'/api/state?'+period);
     assert(response.ok(),await response.text());
@@ -44,7 +44,7 @@ async function journals({page,origin,post},events=[],accounts=[]) {
         new URL(r.url()).pathname===(action==='reverse'?'/api/event':path)),
       button.click(),
     ]);
-    assert.equal(new URL(response.url()).searchParams.get('mode'),'demo');
+    assert.equal(new URL(response.url()).searchParams.get('mode'),null);
     if (!response.ok()) assert.fail(response.status()+' '+await response.text());
     const body = response.request().postDataJSON();
     if (action==='reverse') assert.equal(body.event.type,'reverse_journal');
@@ -432,7 +432,7 @@ itemBrowserTest('إعداد تكرار شهري وإيقافه وتفويض مز
       };
       await post('register',{tenant:'journal-sender',username:'owner',name:'Sender',farmName:'Other',
         email:'sender@example.test',password:'Temporary-owner-123'});
-      await post('settings?mode=demo',{start:'2025-01-01',name:'المرسل'});
+      await post('settings',{start:'2025-01-01',name:'المرسل'});
       const {state,desk,dialog,row,click,create,submit,save}=await journals(fixture);
       await create('RENT',{account0:'519',debit0:'15',account1:'111',credit1:'15'});
       await submit();
@@ -490,8 +490,8 @@ itemBrowserTest('معاينة فرق مخزون المواد وترحيله مر
     const {page,post} = fixture;
     const {state,desk,form,field,create,submit} = await journals(fixture);
     const {accountingSettings} = await state();
-    await post('accounting/settings?mode=demo',{...accountingSettings,periodicFrom:'2025-02-01'});
-    await post('event?mode=demo',{event:{type:'purchase',ref:'FEED',date:'2025-02-02',
+    await post('accounting/settings',{...accountingSettings,periodicFrom:'2025-02-01'});
+    await post('event',{event:{type:'purchase',ref:'FEED',date:'2025-02-02',
       item:'F01',location:'MAIN',qty:'3',price:'4.25',party:'مورد الأعلاف'}});
     await page.reload({waitUntil:'domcontentloaded'});
     await desk.waitFor();

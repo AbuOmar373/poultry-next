@@ -59,7 +59,6 @@ test('تحصيل فواتير العميل وإصدار مذكرات التسل�
   assert.equal(active.salesDeliveries[0].party,sale.party);
   assert.equal((await state(warehouse)).salesDeliveries,undefined);
   assert.deepEqual((await api(other,'state')).salesDeliveries,[]);
-  assert.deepEqual((await api(owner,'state?mode=demo')).salesDeliveries,[]);
   assert.deepEqual((await api(owner,'state?month=2025-01')).salesDeliveries,[]);
   await cancel(['A','C'],400);
   await api(owner,'void',{ref:'A',reason:'تصحيح'},400);

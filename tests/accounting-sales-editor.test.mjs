@@ -14,7 +14,7 @@ const sale = {type:'sale',ref:'SI',date:start,party:'Customer',contactName:'<tes
     {...stock,...salePrice('10.75','12.5')},{...stock,...salePrice('4.9','20')},
   ]};
 const state = events => {
-  const seed = {mode:'demo',start,events:[purchase,...events],barns:[],locations:[{code:'MAIN'}],
+  const seed = {mode:'live',start,events:[purchase,...events],barns:[],locations:[{code:'MAIN'}],
     items:[{code:'F',group:'feed',name:'Feed',unit:'kg'}]};
   return {...seed,...compute(seed,month)};
 };

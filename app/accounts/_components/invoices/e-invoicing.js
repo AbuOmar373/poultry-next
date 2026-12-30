@@ -19,8 +19,6 @@ const parties = tr => ({
   building:tr('رقم المبنى'),district:tr('الحي'),city:tr('المدينة'),postalCode:tr('الرمز البريدي'),
 });
 const methods = tr => ({'1':tr('أخرى'),'10':tr('نقدًا'),'30':tr('تحويل ائتماني'),'42':tr('حساب بنكي'),'48':tr('بطاقة')});
-const live = ctx => ctx.state.mode === 'live';
-const env = ctx => live(ctx) ? ctx.tr('بيئة الإنتاج') : ctx.tr('بيئة الاختبار');
 const archive = 'zatca-archive';
 const documentName = (title,row) => (row.debit ? title.debit+' · ' : row.credit ? title.credit+' · ' : '') + title[row.kind];
 const sourceRows = state => {
@@ -53,7 +51,7 @@ export function render(ctx,exporting) {
   const {rows,configured,issuer} = state.taxDocuments;
   const title = labels(tr);
   const show = row => btn(tr('معاينة'),'acc-tax-view',row.uuid,'small');
-  const settings = panel(env(ctx),configured ? issuer.name+' · '+issuer.vat :
+  const settings = panel(tr('بيئة الإنتاج'),configured ? issuer.name+' · '+issuer.vat :
     tr('يمكنك إعداد مسودة XML. يتطلب التوقيع والإرسال تهيئة أداة الهيئة وشهادة الجهاز على الخادم.'),
     '',view===archive ? link('e-invoicing',tr('إعداد الفواتير والإشعارات الدائنة والمدينة'),{},'btn') :
     link(archive,tr('سجل الاعتماد والإبلاغ'),{},'btn'));
@@ -82,7 +80,7 @@ export function render(ctx,exporting) {
   const actions = r => {
     let buttons = show(r);
     if (r.status==='draft') buttons += btn(tr('حذف المسودة'),'acc-tax-discard',r.uuid,'small danger');
-    if (configured && ctx.isOwner) {
+    if (configured && ctx.isOwner && state.taxDocuments.environment==='core') {
       if (r.status==='draft' || (r.status==='signing' && r.stale))
         buttons += btn(tr('توقيع'),'acc-tax-sign',r.uuid,'small primary');
       if (['ready','unknown'].includes(r.status) || (r.status==='sending' && r.stale))
@@ -168,8 +166,7 @@ async function preview(ctx,uuid) {
   const details = (party,heading) => list([[heading,E(party.name)],
     ...(party.vat ? [[tr('الرقم الضريبي'),E(party.vat)]] : []), ...(party.crn ? [[tr('السجل التجاري'),E(party.crn)]] : []),
     ...(party.street ? [[tr('العنوان الوطني'),E(address(party))]] : [])]);
-  const valid = live(ctx) && (d.status==='cleared' || (d.kind==='simplified' && d.qr));
-  const notice = !live(ctx) ? tr('وضع التدريب') : tr('للمراجعة فقط');
+  const valid = ctx.state.taxDocuments.environment==='core' && (d.status==='cleared' || (d.kind==='simplified' && d.qr));
   const message = d.response.messages?.length ? `<div class="callout">${d.response.messages.map(E).join('<br>')}</div>` : '';
   const label = documentName(title,{kind:d.kind,debit:d.noteType==='debit_note',credit:!!d.originalRef});
   const rows = [[tr('رقم المستند'),E(d.ref)],[tr('وقت الإصدار'),E(d.issuedAt.replace('T',' ').replace('Z',' UTC'))],
@@ -190,7 +187,7 @@ async function preview(ctx,uuid) {
   const file = 'bayyad-'+uuid+(d.status==='draft'?'-draft':'');
   dialog(label,d.ref,`<article class="acc-invoice acc-tax-copy" lang="ar" dir="rtl">
     <div class="rowline"><b>${E(label)}</b>${E(title[d.status])}</div>
-    ${valid ? '' : '<p class="callout warning">'+E(notice)+'</p>'}
+    ${valid ? '' : '<p class="callout warning">'+E(tr('للمراجعة فقط'))+'</p>'}
     ${list(rows)}<div class="acc-tax-parties">${details(d.issuer,tr('البائع'))}${details(d.buyer,tr('المشتري'))}</div>
     ${table([tr('وصف التوريد'),tr('الكمية'),tr('سعر الوحدة'),tr('قبل الضريبة'),tr('نسبة الضريبة'),tr('الضريبة'),tr('الإجمالي')],items)}
     ${list(totals)}
@@ -209,18 +206,18 @@ export function open(ctx,action,ref) {
   if (['acc-tax-standard','acc-tax-simplified','acc-tax-credit','acc-tax-debit'].includes(action)) return draft(ctx,action,ref);
   const {tr,state,E,dialog,formHTML} = ctx;
   const row = state.taxDocuments.rows.find(r=>r.uuid===ref);
-  if (!row) return;
+  if (!row || state.taxDocuments.environment!=='core') return;
   const remove = action==='acc-tax-discard';
   const title = remove ? tr('حذف المسودة') : action==='acc-tax-sign' ? tr('توقيع المستند') :
     row.kind==='standard' ? tr('الإرسال للاعتماد') : tr('الإرسال للإبلاغ');
   const message = remove ? tr('تُحذف المسودة فقط وتبقى حركة المبيعات.') :
     action==='acc-tax-sign' ? tr('سيُحجز رقم تسلسلي وتصبح الفاتورة غير قابلة للحذف بعد توقيعها.') :
     row.status!=='ready' ? tr('تحقق من نتيجة المحاولة السابقة قبل إعادة إرسال المستند نفسه.') :
-    live(ctx) ? tr('سيُرسل المستند الموقّع إلى منصة فاتورة في بيئة الإنتاج.') : tr('سيُرسل المستند إلى بيئة المحاكاة فقط.');
+    tr('سيُرسل المستند الموقّع إلى منصة فاتورة في بيئة الإنتاج.');
   const detail = `<p class="callout warning">${E(message)}</p>
     <p dir="ltr" class="acc-tax-id">${E(row.uuid)}</p>
     <label class="checkbox-row"><input type="checkbox" name="confirm" required>${E(tr('راجعت المستند وأؤكد العملية'))}</label>`;
-  dialog(title,env(ctx)+' · '+row.ref,formHTML(action,[],detail,`data-uuid="${E(row.uuid)}" data-environment="${E(state.taxDocuments.environment)}" data-hash="${E(row.invoiceHash)}"`));
+  dialog(title,tr('بيئة الإنتاج')+' · '+row.ref,formHTML(action,[],detail,`data-uuid="${E(row.uuid)}" data-environment="${E(state.taxDocuments.environment)}" data-hash="${E(row.invoiceHash)}"`));
 }
 
 export function payload(form, raw) {

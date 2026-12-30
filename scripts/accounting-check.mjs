@@ -20,8 +20,8 @@ async function checkEntries(key,verify) {
     const label = key+' ['+(i+1)+']';
     let message;
     try {
-      if (!entry || typeof entry.tenant !== 'string' || !entry.tenant.trim() || !['demo','live'].includes(entry.mode))
-        message = 'راجع رمز المزرعة ووضع العمل.';
+      if (!entry || typeof entry.tenant !== 'string' || !entry.tenant.trim() || entry.mode !== 'live')
+        message = 'راجع رمز المزرعة وتأكد من أن قيمة mode هي live.';
       else message = await verify(entry);
     } catch {
       message = 'تعذّر فحص الإعدادات.';

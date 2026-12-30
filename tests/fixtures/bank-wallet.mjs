@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import { isolate } from './isolate.mjs';
 
 const tenant = 'wallet-bank';
-const account = {tenant,mode:'demo',provider:'plaid',clientId:'private-client',clientSecret:'private-secret',
+const account = {tenant,mode:'live',provider:'plaid',clientId:'private-client',clientSecret:'private-secret',
   accessToken:'private-access',accountId:'private-dollar-account',fxAccount:'111',currency:'USD',precision:2};
 const otherWallet = {...account,accountId:'private-account-b',fxAccount:'DOLLAR-B'};
 const cash = {...account,accountId:'private-riyal-account',cashAccount:'111',fxAccount:undefined,currency:undefined,precision:undefined};
 const period = {fxAccount:account.fxAccount,from:'2024-03-01',to:'2024-03-31'};
 const day = '2024-03-05', due = '2024-03-06', later = '2024-03-07';
-const sync = 'accounting/bank-sync?mode=demo', match = 'accounting/bank-match?mode=demo';
-const auto = 'accounting/bank-auto?mode=demo', statePath = 'state?month=2024-03&mode=demo';
+const sync = 'accounting/bank-sync?mode=live', match = 'accounting/bank-match?mode=live';
+const auto = 'accounting/bank-auto?mode=live', statePath = 'state?month=2024-03&mode=live';
 
 async function setup(t) {
   await isolate(t);
@@ -34,7 +34,7 @@ async function setup(t) {
   const bank = {rows:[],requests:0};
   t.mock.method(globalThis,'fetch',async (url,init)=>{
     bank.requests++;
-    assert.equal(url,'https://sandbox.plaid.com/transactions/get');
+    assert.equal(url,'https://production.plaid.com/transactions/get');
     const request = JSON.parse(init.body);
     assert.deepEqual(request.options.account_ids,[account.accountId]);
     assert.equal(request.access_token,account.accessToken);
@@ -47,14 +47,14 @@ async function setup(t) {
   const owner = await register(tenant), other = await register('wallet-other');
   await api(owner,'users',{role:'worker',name:'عامل',username:'worker',password:'Temporary-worker-123'},201);
   const worker = await api('','login',{tenant,username:'worker',password:'Temporary-worker-123'});
-  await api(owner,'settings?mode=demo',{start:period.from,name:'اختبار'});
-  await api(other,'settings?mode=demo',{start:period.from,name:'مزرعة أخرى'});
-  await api(other,'event?mode=demo',{event:{type:'fx_account',ref:'111',date:day,
+  await api(owner,'settings?mode=live',{start:period.from,name:'اختبار'});
+  await api(other,'settings?mode=live',{start:period.from,name:'مزرعة أخرى'});
+  await api(other,'event?mode=live',{event:{type:'fx_account',ref:'111',date:day,
     fxName:'Other tenant wallet',currency:'USD',precision:2}},201);
   const state = () => api(owner,statePath);
   const post = (path,body,status=201) => api(owner,path,body,status);
-  const add = (type,ref,values) => post('event?mode=demo',{event:{date:day,type,ref,...values}});
-  const undo = (ref,status=200) => post('void?mode=demo',{ref,reason:'تصحيح'},status);
+  const add = (type,ref,values) => post('event?mode=live',{event:{date:day,type,ref,...values}});
+  const undo = (ref,status=200) => post('void?mode=live',{ref,reason:'تصحيح'},status);
   return {owner,other,worker,api,post,state,add,undo,bank,configure,
     login:()=>api('','login',{tenant,...credentials})};
 }

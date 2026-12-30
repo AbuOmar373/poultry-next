@@ -194,7 +194,7 @@ function ledger(ctx, exporting) {
         ? btn(tr('إلغاء المطابقة'),'void',clearance.ref,'small danger') : '') + '</div>';
     if (!row.units) return '—';
     const cheque = cheques.get(row.ref);
-    if (cheque && state.mode === 'live' && ctx.today?.() < cheque.chequeDate) return E(tr('قيد المطابقة'));
+    if (cheque && ctx.today?.() < cheque.chequeDate) return E(tr('قيد المطابقة'));
     return cheque ? btn(tr('مطابقة'),'acc-banking-clear',cheque.ref,'small')
       : btn(tr('مطابقة'),'acc-fx-clear',row.ref,'small');
   }
@@ -403,7 +403,7 @@ export function open(ctx, action, value) {
     const total = Math.abs(movement.units) / 10 ** (3 - wallet.precision);
     const first = [movement.date,chequeDates(state).get(value) || ''].sort().at(-1);
     fields[0] = { ...df('date',tr('تاريخ المطابقة'),date < first ? first : date),
-      min:first, max:state.mode === 'live' ? ctx.today() : undefined };
+      min:first, max:ctx.today() };
     fields.push({ ...tf('transactionRef', tr('مرجع الحركة'), value), readOnly:true },
       { ...tf('fxAccount', tr('حساب العملة'), wallet.ref), readOnly:true });
     const attrs = allocationField(ctx, fields, movement, total, wallet.precision, wallet.currency);

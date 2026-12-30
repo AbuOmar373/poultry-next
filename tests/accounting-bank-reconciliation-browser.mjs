@@ -4,17 +4,17 @@ import {itemBrowserTest} from './fixtures/item-browser.mjs';
 itemBrowserTest('التسوية من حساب بعملة أجنبية وتصفّح الأقدم ومطابقة حركة عكسية وفكها دون تغيير الدفتر',
   'br-wallet',async ({page,origin,post,submit})=>{
     const start='2025-01-01',day='2025-02-04';
-    const state=async()=>await (await page.request.get(origin+'/api/state?mode=demo&month=2025-02&bankFrom=all')).json();
-    await post('settings?mode=demo',{name:'Demo Farm',start});
-    await post('event?mode=demo',{event:{type:'fx_account',ref:'111',currency:'KWD',precision:3,fxName:'Wallet',date:start}});
+    const state=async()=>await (await page.request.get(origin+'/api/state?month=2025-02&bankFrom=all')).json();
+    await post('settings',{name:'Test Farm',start});
+    await post('event',{event:{type:'fx_account',ref:'111',currency:'KWD',precision:3,fxName:'Wallet',date:start}});
     const wallet={fxAccount:'111',currency:'KWD',precision:3};
-    await post('accounting/bank-account?mode=demo',{action:'save',account:{ref:'BANK-KW',date:start,accountName:'Operating',
-      bank:'Demo',isCompanyAccount:true,fxAccount:'111',isDefault:true,version:0}});
-    await post('accounting/bank-statement?mode=demo',{...wallet,rows:[
+    await post('accounting/bank-account',{action:'save',account:{ref:'BANK-KW',date:start,accountName:'Operating',
+      bank:'Test',isCompanyAccount:true,fxAccount:'111',isDefault:true,version:0}});
+    await post('accounting/bank-statement',{...wallet,rows:[
       {date:start,reference:'OLD',amount:2},{date:day,reference:'REV',amount:-1501},
       {date:day,reference:'DEPOSIT',amount:2000}]});
     const initial=await state();
-    const url=origin+'/accounts/bank-reconciliation?mode=demo&month=2025-02&desk=professional';
+    const url=origin+'/accounts/bank-reconciliation?month=2025-02&desk=professional';
     await page.goto(url,{waitUntil:'domcontentloaded'});
     const desk=page.locator('.br-desk');
     const control=name=>page.locator('[data-action="acc-br-'+name+'"]');

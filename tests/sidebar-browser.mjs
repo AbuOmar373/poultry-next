@@ -104,7 +104,7 @@ itemBrowserTest('سحب الحافة يفتح قائمة الجوال والسح
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const cdp = await page.context().newCDPSession(page);
     await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
-    await page.goto(origin + '/?mode=demo', { waitUntil: 'domcontentloaded' });
+    await page.goto(origin + '/', { waitUntil: 'domcontentloaded' });
     const drawer = page.locator('#mobile-navigation');
     const toggle = page.locator('.mobile-menu-toggle');
     await toggle.waitFor();
@@ -159,7 +159,7 @@ itemBrowserTest('رجوع الجوال يغلق القائمة ويحفظ الم
   'sidebar-back', async ({ page, origin }) => {
     await page.setViewportSize({ width: 390, height: 700 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.goto(origin + '/?mode=demo', { waitUntil: 'domcontentloaded' });
+    await page.goto(origin + '/', { waitUntil: 'domcontentloaded' });
     const trigger = page.locator('.mobile-menu-toggle');
     const drawer = page.locator('#mobile-navigation');
     await trigger.waitFor();

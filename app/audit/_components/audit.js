@@ -84,7 +84,6 @@ export function createAudit(ui) {
                 reconstruct: tr('إنشاء تقرير لفترة مقفلة سابقًا'),
                 master: tr('تعريف'),
                 translation: tr('تعديل النص'),
-                seed: tr('تهيئة مثال'),
                 settings: tr('إعدادات'),
                 user: tr('مستخدم'),
               }[x.action] ?? x.action,

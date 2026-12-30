@@ -47,7 +47,7 @@ function chequeValue(ctx,cheque,lang) {
 function face(ctx,t,cheque,lang) {
   const {state,E,tr} = ctx;
   const money = chequeValue(ctx,cheque,lang);
-  const draft = !cheque || state.mode!=='live';
+  const draft = !cheque;
   const text = {
     date:cheque ? cheque.chequeDate : ctx.today?.() || tr('التاريخ'),payee:cheque?.payee || tr('المستفيد من الشيك'),
     amount:money.amount || ctx.F(1000,currencyPrecision(state)),words:money.words || tr('المبلغ بالحروف'),

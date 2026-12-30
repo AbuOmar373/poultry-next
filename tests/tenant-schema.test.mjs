@@ -96,8 +96,8 @@ test('ترحيل الجداول القديمة إلى مستأجر مستقل م
   assert.deepEqual(await transact(initializeSchema), { legacy: false });
   assert.deepEqual(await rows(true), before);
 
-  // An existing farm can already use 1001 for an unrelated ledger. Only
-  // the missing training dataset should receive the new payment accounts.
+  // An existing farm can already use 1001 for an unrelated ledger. Reopening
+  // the farm must not replace this account or initialize a second dataset.
   const existing = { code: '1001', name: 'معدات قديمة', group: 'asset', cash: false };
   await transact(async db => {
     const masters = db.manager.getRepository('masters');
@@ -108,12 +108,8 @@ test('ترحيل الجداول القديمة إلى مستأجر مستقل م
     const periods = await db.manager.getRepository('datasets').find({
       where: { tenant_id: 'main' }, order: { mode: 'ASC' }, select: { mode: true, closed_through: true },
     });
-    assert.deepEqual(periods, [
-      { mode: 'demo', closed_through: '' },
-      { mode: 'live', closed_through: '2026-01-31' },
-    ]);
-    const accounts = async mode => (await masters.find({ where: { ...key, mode } })).map(row => JSON.parse(row.payload));
-    assert.deepEqual(await accounts('live'), [existing]);
-    assert.deepEqual((await accounts('demo')).map(a => a.code).sort(), ['1001', '111']);
+    assert.deepEqual(periods, [{ mode: 'live', closed_through: '2026-01-31' }]);
+    const accounts = await masters.find({ where: key });
+    assert.deepEqual(accounts.map(row => JSON.parse(row.payload)), [existing]);
   });
 });

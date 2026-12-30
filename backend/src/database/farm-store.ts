@@ -20,7 +20,6 @@ export interface FarmStore extends FinanceStore {
   logout(token: string): Promise<void>;
   displayUser(user: FarmUser, lang: string): Promise<FarmUser>;
   needsSetup(): Promise<boolean>;
-  legacyDemo(): Promise<boolean>;
   recoverySmtp(): Promise<unknown>;
   requestReset(email: string, lang: string): Promise<object | undefined>;
   beginEmail(smtp: unknown, message: object): Promise<unknown>;

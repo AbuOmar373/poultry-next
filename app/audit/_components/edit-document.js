@@ -47,7 +47,7 @@ export function createDocumentEditor(ui) {
     function input(name, row = event, key = name) {
       const value = row[key] ?? '';
       switch (key) {
-        case 'date': return { ...df(name, tr('تاريخ الحركة'), value), min, max: model.mode === 'live' ? today() : undefined };
+        case 'date': return { ...df(name, tr('تاريخ الحركة'), value), min, max: today() };
         case 'dueDate': return df(name, tr('تاريخ الاستحقاق'), value, false);
         case 'lastDay': return df(name, tr('آخر يوم إنتاج مقدر'), value);
         case 'location': case 'to':

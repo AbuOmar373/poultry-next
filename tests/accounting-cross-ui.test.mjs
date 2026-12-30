@@ -28,7 +28,7 @@ const remittance = event('remit_tax','TAX',{transactionRef:'OUT',amount:'2',fxAc
 const posted = [...initial,incoming,outgoing,remittance];
 
 function context(events,view) {
-  const source = {start,events,mode:'demo',name:'Test',barns:[],
+  const source = {start,events,mode:'live',name:'Test',barns:[],
     locations:[{code:'MAIN',name:'Store'}],items:[{code:'F',group:'feed',name:'Feed',unit:'kg'}]};
   const state = {...source,...compute(source,'2026-03'),accountingSettings:{cashAccount:'111'}};
   const E = s => String(s).replaceAll('<','&lt;');

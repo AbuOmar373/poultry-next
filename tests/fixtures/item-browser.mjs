@@ -34,6 +34,11 @@ async function withItemBrowser(t, tenant, run) {
     page.setDefaultTimeout(12000);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
+    page.on('request', request => {
+      const url = new URL(request.url());
+      if (url.origin === origin && url.pathname.startsWith('/api/') && url.searchParams.has('mode'))
+        errors.push('Unexpected mode parameter on ' + url.pathname);
+    });
     const post = async (path, data) => {
       const response = await page.request.post(origin + '/api/' + path, { headers: { Origin: origin }, data });
       if (!response.ok()) assert.fail(path + ' ' + response.status() + ' ' + await response.text());

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {itemBrowserTest} from './fixtures/item-browser.mjs';
 
-const start='2025-01-01',cutoff='2025-01-31',period='mode=demo&month=2025-02';
+const start='2025-01-01',cutoff='2025-01-31',period='month=2025-02';
 const purchase=(ref,party,price,extra={})=>({
   type:'purchase',ref,party,price,item:'F01',location:'MAIN',qty:'1',supplierBill:'BILL-'+ref,
   date:'2025-01-09',billDate:'2025-01-02',dueDate:'2025-02-10',...extra,
@@ -14,10 +14,10 @@ async function reveal(control) {
 }
 
 async function payables({page,post,origin},events,commands=[]) {
-  await post('settings?mode=demo',{start,name:'مزرعة بيّاض'});
+  await post('settings',{start,name:'مزرعة بيّاض'});
   const capital={type:'capital',date:start,ref:'OPEN',cashAccount:'111',amount:'500'};
-  for (const event of [capital,...events]) await post('event?mode=demo',{event});
-  for (const [path,body] of commands) await post('accounting/purchase-'+path+'?mode=demo',body);
+  for (const event of [capital,...events]) await post('event',{event});
+  for (const [path,body] of commands) await post('accounting/purchase-'+path,body);
   const state=async()=>{
     const response=await page.request.get(origin+'/api/state?'+period,{headers:{Origin:origin}});
     assert(response.ok());

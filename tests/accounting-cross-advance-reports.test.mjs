@@ -21,7 +21,7 @@ const local = event('advance','SAR-A',{direction:'ar',party:'Client',amount:'100
 const match = (ref,transactionRef,amount,fields={}) => event('allocate_advance',ref,{transactionRef,invoice:'S',amount,...fields});
 const undo = (invoice,transactionRef) => event('unlink_payment','UNDO',{invoice,transactionRef,note:'Reassign'});
 const stateOf = events => {
-  const data = {events,start,mode:'demo',name:'Test',barns:[],locations:[{code:'MAIN',name:'Main'}],
+  const data = {events,start,mode:'live',name:'Test',barns:[],locations:[{code:'MAIN',name:'Main'}],
     items:[{code:'F',group:'feed',name:'Feed',unit:'kg'}]};
   return {...data,...compute(data,'2026-01')};
 };

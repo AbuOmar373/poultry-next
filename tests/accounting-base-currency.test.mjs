@@ -52,7 +52,7 @@ test('تغيير العملة قبل الحركة فقط ومنع الترحيل
   await company(0,'USD');
   await company(1,'AED');
   await company(1,'USD',409);
-  assert.equal((await api('state?mode=demo')).baseCurrency,'SAR');
+  await api('state?mode=demo',undefined,400);
   await api('event',{event},409,'USD');
   assert.equal((await state()).events.length,0);
   await api('event',{event},201,'AED');

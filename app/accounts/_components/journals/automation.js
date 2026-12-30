@@ -103,7 +103,7 @@ export function openAutomation(ctx,name,ref,row) {
   if (name!=='repeat') return show(name==='pause'?tr('إيقاف التكرار'):tr('استئناف التكرار'),ref,[],command,
     name==='pause'?tr('تبقى القيود السابقة دون تغيير.'):tr('تُنفّذ المواعيد الفائتة بدءًا من الموعد التالي.')+' '+rule.next);
   const doc=state.events.find(e=>e.ref===ref);
-  const min=[later(rule?.lastDate || doc?.date || state.start),state.mode==='live'?today():''].sort().at(-1);
+  const min=[later(rule?.lastDate || doc?.date || state.start),today()].sort().at(-1);
   const start=rule?.next && rule.next>=min?rule.next:min;
   const form=show(tr('التكرار المجدول'),ref,[
     sf('frequency',tr('التكرار'),Object.entries(frequency(tr)),rule?.frequency || 'monthly'),

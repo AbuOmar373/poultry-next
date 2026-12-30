@@ -12,7 +12,7 @@ const start = '2026-01-01', feb = '2026-02-01';
 const event = (type,ref,data = {}) => ({type, ref, date:start, ...data});
 const report = (events, month = '2026-02') => {
   const data = {
-    events, start, mode:'demo', name:'Test', barns:[], locations:[{code:'MAIN',name:'Store'}],
+    events, start, mode:'live', name:'Test', barns:[], locations:[{code:'MAIN',name:'Store'}],
     items:[{code:'F',group:'feed',name:'Feed',unit:'kg'}],
   };
   return { ...data, ...compute(data,month) };

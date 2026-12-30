@@ -4,7 +4,7 @@ import { itemBrowserTest } from './fixtures/item-browser.mjs';
 
 itemBrowserTest('فاتورة بيض القطيع تستخدم وحدات الصنف وسعره وتخصم البيض من القطيع فقط',
   'egg-sale-browser', async ({ page, origin, post, submit }) => {
-    const state = async () => (await page.request.get(origin + '/api/state?mode=live')).json();
+    const state = async () => (await page.request.get(origin + '/api/state')).json();
     const { start: date, barns, locations } = await state();
     const item = {
       code: 'EGG24', name: 'بيض المزرعة', group: 'other', unit: 'حبة', wholeUnit: true,

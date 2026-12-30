@@ -32,7 +32,7 @@ export function createAssets(ui) {
     const rows = model.state.assets ?? [];
     const active = rows.filter(a=>!a.disposed);
     const editable = finance() && !(model.state.closedThrough >= endMonth(model.month)) &&
-      (model.mode === 'demo' || model.month <= today().slice(0, 7));
+      model.month <= today().slice(0, 7);
     const byHouse = new Map();
     for (const asset of rows) {
       for (const { barn, periodDepreciation } of allAssetShares(asset))

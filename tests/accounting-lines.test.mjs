@@ -12,7 +12,7 @@ const purchase = event('purchase','PO',{party:'المورد',lines:[
   stock('A','5','2','15',{freight:'1'}),stock('B','2','3','5'),stock('A','5','2','15',{location:'BR'})]});
 const sale = event('sale','SO',{party:'العميل',lines:[stock('A',2,4),stock('A',1,6,'15',{location:'BR'}),stock('B',1,7,'5')]});
 const note = (ref,type,invoice,lineNo,amount) => event(type,ref,{invoice,lineNo,amount,note:'تصحيح سعر',date:feb});
-const data = events => ({mode:'demo',start,events,barns:[],locations:[{code:'MAIN'},{code:'BR'}],
+const data = events => ({mode:'live',start,events,barns:[],locations:[{code:'MAIN'},{code:'BR'}],
   items:[{code:'A',group:'feed',name:'A',unit:'kg'},{code:'B',group:'medicine',name:'B',unit:'kg'}]});
 function report(events,month='2026-02') {
   const d = data(events);
@@ -118,10 +118,10 @@ test('Whole document is rolled back on a bad line, converted once, retried safel
   const owner = await register(tenant), other = await register('other-ledger');
   await api(owner,'users',{role:'warehouse',name:'المستودع',username:'warehouse',password},201);
   const warehouse = await api('','login',{tenant,username:'warehouse',password});
-  const state = cookie=>api(cookie,'state?mode=demo&month=2026-01');
-  const post = (event,status=201,cookie=owner)=>api(cookie,'event?mode=demo',{event},status);
-  await api(owner,'settings?mode=demo',{start,name:'دفتر'});
-  await api(other,'settings?mode=demo',{start,name:'مستقل'});
+  const state = cookie=>api(cookie,'state?mode=live&month=2026-01');
+  const post = (event,status=201,cookie=owner)=>api(cookie,'event?mode=live',{event},status);
+  await api(owner,'settings?mode=live',{start,name:'دفتر'});
+  await api(other,'settings?mode=live',{start,name:'مستقل'});
   const po = event('purchase','P',{party:'PRIVATE-SUPPLIER',lines:[stock('F01','2','7'),stock('F01','4','3')]});
   await post(po,403,warehouse);
   await post({...po,lines:[po.lines[0],stock('UNKNOWN',1,4)]},400);
@@ -152,8 +152,8 @@ test('Whole document is rolled back on a bad line, converted once, retried safel
   assert.equal((await post(returned)).alreadySaved,true);
   assert.equal((await state(owner)).notes[0].total,115);
   assert.equal((await state(other)).notes.length,0);
-  await api(owner,'void?mode=demo',{ref:'S',reason:'تجربة'},400);
-  await api(owner,'void?mode=demo',{ref:'C',reason:'تجربة'});
+  await api(owner,'void?mode=live',{ref:'S',reason:'تجربة'},400);
+  await api(owner,'void?mode=live',{ref:'C',reason:'تجربة'});
   assert.equal((await state(owner)).notes.length,0);
   // Two 0.10 credits on the same 0.20 at 15% distribute 0.03 of VAT.
   // Removing the first credit must not silently reprice the second one.
@@ -163,6 +163,6 @@ test('Whole document is rolled back on a bad line, converted once, retried safel
   await post({...adjustment,ref:'TINY-2'});
   const issued = (await state(owner)).notes;
   assert.deepEqual(issued.map(n=>n.tax),[2,1]);
-  await api(owner,'void?mode=demo',{ref:'TINY-1',reason:'إلغاء جزء أقدم'},400);
+  await api(owner,'void?mode=live',{ref:'TINY-1',reason:'إلغاء جزء أقدم'},400);
   assert.deepEqual((await state(owner)).notes,issued);
 });

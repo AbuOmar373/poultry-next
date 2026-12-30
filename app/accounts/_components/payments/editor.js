@@ -88,7 +88,7 @@ export function paymentEditor(ctx,action,row) {
   const label = draft ? tr('مسودة') : action==='amend' ? tr('تعديل سند ملغى') :
     action==='copy' ? tr('نسخة من') : tr('إضافة سند دفع');
   dialog(label+(source.ref ? ' · '+source.ref : ''),
-    state.name+' · '+(state.mode==='demo'?tr('وضع التدريب'):tr('بيانات المزرعة الفعلية')),
+    state.name,
     entryForm(ctx,type,source,party,action));
   const form = document.getElementById('acc-payments-entry');
   if (draft) {

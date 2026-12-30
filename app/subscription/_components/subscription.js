@@ -136,7 +136,7 @@ export function createSubscription(ui) {
           [tr('الخطة الحالية'), `<bdi>${E(planName(sub))}</bdi>`],
           [tr('تاريخ الانتهاء'), E(subscriptionDate(sub.end))],
         ])}
-        <p class="callout">${tr('يراجع مدير النظام طلبك قبل تفعيل الاشتراك. يُرسل الطلب فعليًا حتى في وضع التدريب.')}</p>
+        <p class="callout">${tr('يراجع مدير النظام طلبك قبل تفعيل الاشتراك.')}</p>
         ${planField(sub, sub.plan === 'trial')}
         <div class="plan-actions">
           <div class="form-error" role="alert"></div>

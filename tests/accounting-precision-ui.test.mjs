@@ -9,7 +9,7 @@ import { renderFinancialTable } from '../app/accounts/_components/reports/financ
 import { render as notes } from '../app/accounts/_components/invoices/lines.js';
 
 function screen(baseCurrency) {
-  const state = { name:'Farm', mode:'demo', start:'2026-01-01', baseCurrency, events:[], closedThrough:'', invoices:[] };
+  const state = { name:'Farm', mode:'live', start:'2026-01-01', baseCurrency, events:[], closedThrough:'', invoices:[] };
   const ui = { model:{state}, i18n:{tr:String, locale:()=>'en-GB'}, widgets:{} };
   ui.format = createFormat(ui);
   return { state, model:ui.model, tr:String, ...ui.format, ...createFields(ui),

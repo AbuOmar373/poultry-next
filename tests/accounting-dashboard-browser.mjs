@@ -4,14 +4,14 @@ import { itemBrowserTest } from './fixtures/item-browser.mjs';
 
 itemBrowserTest('لوحة الحسابات الاحترافية تعرض صافي الفواتير وتفتح تفاصيل السنة وتصدّر الرسم المحدد',
   'dashboard-browser', async ({ page, origin, post }) => {
-    const period = '?mode=demo&month=2025-02';
+    const period = '?month=2025-02';
     const dashboard = page.locator('.acc-dashboard');
     const card = id => dashboard.locator('a[data-dashboard-card="'+id+'"]');
     const filter = key => dashboard.locator('[data-acc-filter="'+key+'"]');
     const chart = id => dashboard.locator('.panel[data-dashboard-chart="'+id+'"]');
-    const postEvent = event => post('event?mode=demo',{event});
-    await post('settings?mode=demo',{start:'2024-12-01',name:'مزرعة بيّاض'});
-    await post('master?mode=demo',{kind:'account',value:{code:'119',group:'asset',cash:true,name:'البنك الآخر'}});
+    const postEvent = event => post('event',{event});
+    await post('settings',{start:'2024-12-01',name:'مزرعة بيّاض'});
+    await post('master',{kind:'account',value:{code:'119',group:'asset',cash:true,name:'البنك الآخر'}});
 
     // The previous year's purchase must be absent from both the card and
     // the list it opens. Net invoice amounts differ from tax-inclusive ones.

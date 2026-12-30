@@ -7,7 +7,7 @@ import {isolate} from './fixtures/isolate.mjs';
 
 const start = '2026-01-01';
 const event = (type,ref,fields,month=1) => ({type,ref,date:'2026-0'+month+'-01',...fields});
-const run = (events,month='2026-05') => compute({events,start,mode:'demo',barns:[],
+const run = (events,month='2026-05') => compute({events,start,mode:'live',barns:[],
   items:[{code:'F',group:'feed'}],locations:[{code:'MAIN'}]},month);
 const wallet = (currency,precision=2) => event('fx_account',currency,{fxName:currency,currency,precision});
 const rate = (ref,fxRate,currency='USD',purpose='market') => event('fx_rate',ref,{currency,purpose,fxRate});
@@ -113,11 +113,11 @@ test('Batched advances validate the proposed currency and precision under lock, 
     cookie = response.headers.get('set-cookie')?.split(';')[0] ?? cookie;
     return data;
   }
-  await api('register',{tenant:'advance-fx',farmName:'Demo',username:'owner',name:'Owner',
+  await api('register',{tenant:'advance-fx',farmName:'Advances',username:'owner',name:'Owner',
     email:'advance@example.test',password:'Temporary-owner-123'},201);
-  await api('settings?mode=demo',{start,name:'Demo'});
-  const state = ()=>api('state?mode=demo&month=2026-01');
-  const submit = (event,code=201)=>api('event?mode=demo',{event},code);
+  await api('settings?mode=live',{start,name:'Advances'});
+  const state = ()=>api('state?mode=live&month=2026-01');
+  const submit = (event,code=201)=>api('event?mode=live',{event},code);
   for (const currency of ['KWD','JPY']) {
     const r = currency+'1', price = currency==='KWD' ? '1.234' : '40';
     await submit(wallet(currency,currency==='KWD' ? 3 : 0));
@@ -129,7 +129,7 @@ test('Batched advances validate the proposed currency and precision under lock, 
   }
   const entries = proposedMatches(await state()).map((r,i)=>({...r,ref:'MATCH'+i}));
   assert.deepEqual(entries.map(r=>[r.currency,r.precision,r.amount]),[['JPY',0,40],['KWD',3,1234]]);
-  const post = (entries,code)=>api('accounting/reconcile?mode=demo',{date:start,entries},code);
+  const post = (entries,code)=>api('accounting/reconcile?mode=live',{date:start,entries},code);
   for (const altered of [{precision:2},{currency:'USD'},{amount:1233}]) {
     await post([entries[0],{...entries[1],...altered}],400);
     assert.equal((await state()).collections.allocations.length,0);
@@ -173,5 +173,5 @@ test('Batched advances validate the proposed currency and precision under lock, 
   assert.deepEqual(reversed.balances,original.balances);
   assert.deepEqual(reversed.fx.movements,original.fx.movements);
   assert.equal(reversed.collections.advances.find(a=>a.ref==='AY2').foreign.balance,500);
-  assert.equal((await api('state?mode=live')).collections.advances.length,0);
+  await api('state?mode=demo',undefined,400);
 });

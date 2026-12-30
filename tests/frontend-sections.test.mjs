@@ -15,7 +15,7 @@ import { financeEvents } from '../app/accounts/_api/events.js';
 const capture = (path, body) => ({ path, body });
 
 test('تسجيل المزرعة وإضافة موظف عمليتان مستقلتان ولا تُرسل لغة فارغة لحساب الموظف', () => {
-  const owner = { name: 'مالك', username: 'owner', tenant: 'demo-farm', farmName: 'المزرعة' };
+  const owner = { name: 'مالك', username: 'owner', tenant: 'sample-farm', farmName: 'المزرعة' };
   const staff = { name: 'عامل', username: 'worker', role: 'worker' };
   const settings = settingsApi();
   assert.deepEqual(authApi().register(capture, owner), { path: 'register', body: owner });

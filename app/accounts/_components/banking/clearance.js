@@ -28,7 +28,7 @@ export function render(ctx,f,exporting) {
     rows.map(r=>[r.postingDate,type(r),rowName(tr,r),r.party,r.number,r.referenceDate,
       Math.max(0,r.amount)/10**c.precision,Math.max(0,-r.amount)/10**c.precision,r.previousDate || '',c.currency,r.clearanceRef || '']));
   const closed=state.closedThrough || '';
-  const limit=state.mode==='live'?ctx.today():'2099-12-31';
+  const limit=ctx.today();
   let editable=0;
   const lines=rows.map((r,i)=>{
     const locked=c.disabled?tr('معطّل'):r.allocated?tr('افصل المطابقات أولًا'):
@@ -61,7 +61,7 @@ export function open(ctx,key,source) {
   if (!rows.length || rows.length>100) return ctx.toast(tr('اختر من حركة واحدة إلى 100 حركة للمطابقة.'),true);
   const scope=JSON.parse(document.querySelector('[data-br-dates]').dataset.brDates);
   const after=state.closedThrough?new Date(Date.parse(state.closedThrough)+86400000).toISOString().slice(0,10):state.start;
-  const limit=state.mode==='live'?ctx.today():'2099-12-31';
+  const limit=ctx.today();
   const common=rows.map(r=>r.earliest).concat(after,scope.to).sort().at(-1);
   const fields=[{...df('date',tr('تاريخ موحّد'),common>limit?limit:common,false),min:after,max:limit},
     {...tf('reason',tr('سبب التعديل أو الإلغاء'),'',false),maxLength:500}];

@@ -4,7 +4,7 @@ export function createDashboard(ui) {
   const { endMonth, I, E, monthName, F, N, M, SR } = ui.format;
   const { tr } = ui.i18n;
   const {
-    refText, btn, eventBtn, panel, resultClass, header, pill, currentStatus, demoNote,
+    refText, btn, eventBtn, panel, resultClass, header, pill, currentStatus,
     metrics, trend, costBars, table, barnName, list,
   } = ui.widgets;
   const { finance } = ui.permissions;
@@ -89,7 +89,7 @@ export function createDashboard(ui) {
         [tr('مخزون بيض القطيع'), F(r.eggQty), tr('بيضة متبقية'), 'stock'],
         [tr('أيام الإنتاج المسجلة'), F(rows.reduce((s, r) => s + r.daysRecorded, 0)), tr('سجلات يومية'), 'daily'],
       );
-    const first = model.mode === 'live' && !model.state.events.length && finance();
+    const first = !model.state.events.length && finance();
     return (
       header(
         tr('لوحة متابعة المزرعة'),
@@ -98,7 +98,7 @@ export function createDashboard(ui) {
           ? pill(tr('رمز المزرعة') + ' · ' + model.user.tenant)
           : currentStatus() + eventBtn('daily', tr('تسجيل اليوم'), 'primary', 'plus'),
       ) +
-      (first ? gettingStarted() : demoNote()) +
+      (first ? gettingStarted() : '') +
       metrics(k) +
       `<div class="grid-wide">${panel(tr('اتجاه إنتاج البيض'), tr('الإنتاج الصالح بحسب اليوم'), trend(), btn(tr('سجل الإنتاج'), 'nav', 'daily', 'small', 'arrow'))}${finance() ? panel(tr('ممّ تتكون تكلفة البيض؟'), tr('تكاليف جميع القطعان خلال الشهر'), costBars(rows)) : panel(tr('مراجعة التسجيل'), tr('تنبيهات الفترة'), alerts())}</div>` +
       panel(

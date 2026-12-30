@@ -18,7 +18,7 @@ const receive=event('receive','R',{invoice:'A',amount:'2'},'2025-01-20');
 const future=event('receive','LATER',{invoice:'A',amount:'10'},'2025-02-01');
 const sales={ref:'A',salesPartner:'Partner',salesPerson:'Sale',territory:'North',customerGroup:'Retail'};
 function farm(events,extra={}) {
-  const data={start,events,mode:'demo',barns:[],items:[{code:'F',group:'feed'}],locations:[{code:'MAIN'}],...extra};
+  const data={start,events,mode:'live',barns:[],items:[{code:'F',group:'feed'}],locations:[{code:'MAIN'}],...extra};
   return {...data,...compute(data,'2025-03')};
 }
 function context(state,params={},summary=false) {
@@ -131,9 +131,9 @@ test('يبقى ملخص عملات الطرف منفصلًا ويحترم الح
 
 test('يحمّل خيار الدفعات اللاحقة آخر شهر مرحل ويحافظ على تاريخ القطع ويستعيد الشهر عند تعذّر التحديث',async t=>{
   const calls=[];
-  const model={mode:'demo',month:'2025-01',accountingPath:'/accounts/receivables?desk=professional&status=credit',
+  const model={mode:'live',month:'2025-01',accountingPath:'/accounts/receivables?desk=professional&status=credit',
     state:{start,lastPostingMonth:'2025-03'}};
-  const ui={model,i18n:{tr:String},workspace:{refresh:async()=>calls.push(model.month)}};
+  const ui={model,format:{today:()=>'2025-04-01'},i18n:{tr:String},workspace:{refresh:async()=>calls.push(model.month)}};
   const data=new FormData();
   data.set('arDate',cutoff);
   data.set('arFlags','future');

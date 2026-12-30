@@ -7,7 +7,7 @@ test('القيد البنكي وسند الصرف يشتركان في دفتر �
   const {add,post,state}=await setup(t);
   await add('capital','CASH',{amount:'100'});
   await add('payment_mode','BOOK',{name:'Bank book',modeType:'bank',isCheque:true});
-  const submit=(event,status=201)=>post('accounting/'+(event.type==='journal'?'journal':'payment')+'-entry?mode=demo',
+  const submit=(event,status=201)=>post('accounting/'+(event.type==='journal'?'journal':'payment')+'-entry?mode=live',
     {action:'submit',version:0,event:{...event,date:day,paymentMode:'BOOK',referenceDate:due}},status);
   const journal=(ref,referenceNo)=>({ref,referenceNo,type:'journal',voucherType:'bank',party:'Vendor',
     lines:[{account:'111',credit:'1'},{account:'513',debit:'3'},{account:'111',credit:'2'}]});
@@ -18,7 +18,7 @@ test('القيد البنكي وسند الصرف يشتركان في دفتر �
   await submit(journal('J-DUP','038'),400);
   await submit(payment('P','39'));
   await submit(journal('J-OTHER','٠٣٩'),400);
-  const clear=(ref,date,status)=>post('event?mode=demo',{event:{type:'clearance',cashAccount:'111',ref,date,
+  const clear=(ref,date,status)=>post('event?mode=live',{event:{type:'clearance',cashAccount:'111',ref,date,
     transactionRef:'J',lineNo:3}},status);
   await clear('EARLY',day,400);
   await clear('OK',due,201);

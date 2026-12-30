@@ -12,7 +12,7 @@ export function createAllocation(ui) {
     const asset = model.state.assets.find((row) => row.code === code);
     if (!asset || asset.disposed || !finance()) return;
     const first = [model.month + '-01', model.state.start, asset.versionDate].sort().at(-1);
-    const last = model.mode === 'live' && endMonth(model.month) > today() ? today() : endMonth(model.month);
+    const last = endMonth(model.month) > today() ? today() : endMonth(model.month);
     if (first <= model.state.closedThrough || first > last) return toast(tr('اختر شهرًا مفتوحًا لتعديل الأصول.'), true);
     ui.events.eventDialog('asset_edit', {
       date: first,

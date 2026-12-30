@@ -8,7 +8,7 @@ import {exportAccountingReport} from '../app/accounts/_components/reports/financ
 const trial=[['111','asset'],['405','income'],['406','income'],['519','expense']]
   .map(([account,group])=>({account,group,name:'Account '+account}));
 function farm(journal,extras={}) {
-  return {mode:'demo',month:'2025-03',start:'2025-01-01',history:[{month:'2025-01'},{month:'2025-02'},{month:'2025-03'}],
+  return {mode:'live',month:'2025-03',start:'2025-01-01',history:[{month:'2025-01'},{month:'2025-02'},{month:'2025-03'}],
     chartOfAccounts:[{code:'450',number:'40',name:'Revenue',group:'income',isGroup:true},
       ...trial.map(t=>({...t,code:t.account,number:t.account==='405'?'9405':t.account,parent:t.group==='income'?'450':''}))],
     trial,journal,events:journal.map(({date,ref})=>({date,ref,type:'journal'})),...extras};

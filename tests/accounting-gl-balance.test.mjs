@@ -18,7 +18,7 @@ const journal=[
   entry('2025-01-08','A','119',1),entry('2025-02-02','B','111',3),
   entry('2025-03-23','B','111',100),
 ];
-const state={start:'2024-12-01',month:'2025-03',mode:'demo',trial,
+const state={start:'2024-12-01',month:'2025-03',mode:'live',trial,
   chartOfAccounts:trial.map(a=>({...a,code:a.account})),journal,
   events:journal.map(({date,ref})=>({date,ref,type:'journal',opening:date===first})),
   setup:['A','B'].map(ref=>({type:'cost_center',ref})),

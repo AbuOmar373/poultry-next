@@ -2,9 +2,9 @@
 // only the bounded, re-encoded canvas can be stored, never the source file.
 export function chequeScanKey({tenant,sessionKey,state,isCurrent},ref) {
   if (!ref || !tenant || sessionKey?.tenant!==tenant || !sessionKey.username ||
-      !['live','demo'].includes(state.mode) || !isCurrent?.() ||
+      state.mode!=='live' || !isCurrent?.() ||
       !state.banking.templates.some(t=>t.ref===ref)) return null;
-  return [tenant,sessionKey.username,state.mode,ref];
+  return [tenant,sessionKey.username,'live',ref];
 }
 
 function record(key,action,value) {

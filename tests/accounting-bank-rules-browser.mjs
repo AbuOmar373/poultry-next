@@ -4,10 +4,10 @@ import {itemBrowserTest} from './fixtures/item-browser.mjs';
 itemBrowserTest('تُطبّق قواعد البنك حسب الأولوية وتعرض القيد المقترح للمراجعة فقط',
   'bank-rules',async ({page,origin,post,submit})=>{
     const date='2025-01-05',target='accounting/bank-rules';
-    await post('settings?mode=demo',{name:'الاختبار',start:'2025-01-01'});
-    await post('accounting/bank-statement?mode=demo',{cashAccount:'111',currency:'SAR',precision:2,
+    await post('settings',{name:'الاختبار',start:'2025-01-01'});
+    await post('accounting/bank-statement',{cashAccount:'111',currency:'SAR',precision:2,
       rows:[{date,reference:'BANK-0101',amount:-10500,memo:'Bank fee'}]});
-    const url=origin+'/accounts/bank-feed?desk=professional&mode=demo&month=2025-01&account=111';
+    const url=origin+'/accounts/bank-feed?desk=professional&month=2025-01&account=111';
     await page.goto(url,{waitUntil:'domcontentloaded'});
     const panel=page.locator('.br-rules'),dialog=page.locator('dialog[open]');
     const show=async action=>{
@@ -73,7 +73,7 @@ itemBrowserTest('تُطبّق قواعد البنك حسب الأولوية وت
     await show('remove');
     await dialog.locator('input[type=checkbox]').check();
     await save(dialog.locator('#acc-feed-rule-remove'));
-    const snapshot=await (await page.request.get(origin+'/api/state?mode=demo&month=2025-01')).json();
+    const snapshot=await (await page.request.get(origin+'/api/state?month=2025-01')).json();
     assert.deepEqual(snapshot.bankFeed.rules.items,[]);
     assert.equal(snapshot.bankFeed.rows[0].amount,-10500);
     assert(!snapshot.bankFeed.rows[0].clearanceRef);

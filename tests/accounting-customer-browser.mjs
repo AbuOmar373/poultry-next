@@ -13,7 +13,7 @@ itemBrowserTest('تطابق كشوف العملاء أرصدة الفترة وت
     const stock={item:'F01',location:'MAIN'};
     const sale={...stock,type:'sale',product:'item',qty:'1',party:'Alpha'};
     const receipt={type:'receive',invoice:'CS-OLD',cashAccount:'111'};
-    await post('settings?mode=demo',{start,name:'مزرعة بيّاض'});
+    await post('settings',{start,name:'مزرعة بيّاض'});
     for (const event of [
       {...stock,type:'purchase',ref:'FEED',date:start,price:'10',qty:'4',party:'Vendor'},
       {...sale,ref:'CS-OLD',date:'2025-01-03',price:'120'},
@@ -21,9 +21,9 @@ itemBrowserTest('تطابق كشوف العملاء أرصدة الفترة وت
       {...sale,ref:'CS-B',date:'2025-01-15',price:'55.25',party:'Beta'},
       {...receipt,ref:'PART',date:'2025-01-20',amount:'30'},
       {...receipt,ref:'LATER',date:'2025-02-02',amount:'90'},
-    ]) await post('event?mode=demo',{event});
+    ]) await post('event',{event});
 
-    const url=origin+'/accounts/customers?desk=professional&mode=demo&month=2025-02';
+    const url=origin+'/accounts/customers?desk=professional&month=2025-02';
     await page.setViewportSize({width:1440,height:900});
     await page.goto(url,{waitUntil:'domcontentloaded'});
     const desk=page.locator('.cs-desk'),form=desk.locator('#acc-cs-filters');

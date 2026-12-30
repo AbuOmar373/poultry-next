@@ -96,7 +96,7 @@ test('عزل المزارع في قاعدة بيانات مشتركة', { timeou
     });
   }
 
-  await t.test('تبدأ المزرعة في الوضعين بالبنك والصندوق وثمانية أصناف و14 بند تكلفة بلا عمليات أو أرصدة', async () => {
+  await t.test('تبدأ المزرعة بالبنك والصندوق وثمانية أصناف و14 بند تكلفة بلا عمليات أو أرصدة', async () => {
     const starterItems = [
       ['F01', 'علف بادئ', 'feed', 'كجم'],
       ['F02', 'علف نامي', 'feed', 'كجم'],
@@ -120,51 +120,50 @@ test('عزل المزارع في قاعدة بيانات مشتركة', { timeou
       );
       const live = await request(as, 'state', undefined, 200, { tenant: null });
       assert.equal(live.mode, 'live');
+      await request(as, 'state?mode=demo', undefined, 400);
       assert.equal(live.name, farm.farmName);
-      for (const initial of [live, await request(as, 'state?mode=demo')]) {
-        assert.deepEqual(
-          initial.barns.map((x) => x.code),
-          ['H01'],
-        );
-        assert.deepEqual(
-          initial.locations.map((x) => x.code),
-          ['MAIN'],
-        );
-        assert.deepEqual(initial.chartOfAccounts.filter(row => row.cash).map(
-          ({ code, number, name, accountType }) => [code, number, name, accountType],
-        ), [['111', '111', 'البنك', 'Bank'], ['1001', '1001', 'الصندوق', 'Cash']]);
-        assert.equal(initial.accountingSettings.cashAccount, '111');
-        assert.equal(initial.balances['111'], 0);
-        assert.equal(initial.balances['1001'], 0);
-        assert.equal(initial.trialTotal, 0);
-        assert.equal(initial.closedThrough, '');
-        assert.ok(Object.values(initial.balances).every((value) => value === 0));
-        assert.deepEqual(initial.items.map(labels), starterItems);
-        assert.deepEqual(initial.inventory.map(labels), starterItems);
-        assert.deepEqual(initial.costItems.map(item => item.id), [
-          'chicks', 'transport', 'feed', 'medicine', 'packing', 'other', 'wages',
-          'electricity', 'water', 'veterinary', 'maintenance', 'services', 'depreciation', 'flockLoad',
-        ]);
-        assert.equal(new Set(initial.costItems.map(item => item.code)).size, 14);
-        assert.ok(initial.costItems.every(item => item.active && item.builtIn));
-        for (const item of initial.items) {
-          assert.equal(item.used, false);
-          assert.ok(!item.disabled && initial.units.some((unit) => unit.code === item.unitCode && unit.enabled));
-        }
-        for (const { qty, value, locations } of initial.inventory) {
-          assert.equal(qty, 0);
-          assert.equal(value, 0);
-          assert.deepEqual(locations, { MAIN: 0 });
-        }
-        for (const key of ['events', 'flocks', 'costCards', 'journal', 'assets', 'invoices'])
-          assert.deepEqual(initial[key], []);
+      assert.deepEqual(
+        live.barns.map((x) => x.code),
+        ['H01'],
+      );
+      assert.deepEqual(
+        live.locations.map((x) => x.code),
+        ['MAIN'],
+      );
+      assert.deepEqual(live.chartOfAccounts.filter(row => row.cash).map(
+        ({ code, number, name, accountType }) => [code, number, name, accountType],
+      ), [['111', '111', 'البنك', 'Bank'], ['1001', '1001', 'الصندوق', 'Cash']]);
+      assert.equal(live.accountingSettings.cashAccount, '111');
+      assert.equal(live.balances['111'], 0);
+      assert.equal(live.balances['1001'], 0);
+      assert.equal(live.trialTotal, 0);
+      assert.equal(live.closedThrough, '');
+      assert.ok(Object.values(live.balances).every((value) => value === 0));
+      assert.deepEqual(live.items.map(labels), starterItems);
+      assert.deepEqual(live.inventory.map(labels), starterItems);
+      assert.deepEqual(live.costItems.map(item => item.id), [
+        'chicks', 'transport', 'feed', 'medicine', 'packing', 'other', 'wages',
+        'electricity', 'water', 'veterinary', 'maintenance', 'services', 'depreciation', 'flockLoad',
+      ]);
+      assert.equal(new Set(live.costItems.map(item => item.code)).size, 14);
+      assert.ok(live.costItems.every(item => item.active && item.builtIn));
+      for (const item of live.items) {
+        assert.equal(item.used, false);
+        assert.ok(!item.disabled && live.units.some((unit) => unit.code === item.unitCode && unit.enabled));
       }
+      for (const { qty, value, locations } of live.inventory) {
+        assert.equal(qty, 0);
+        assert.equal(value, 0);
+        assert.deepEqual(locations, { MAIN: 0 });
+      }
+      for (const key of ['events', 'flocks', 'costCards', 'journal', 'assets', 'invoices'])
+        assert.deepEqual(live[key], []);
     }
     assert.equal((await state(again, 'en')).name, 'Al Nakheel Farm');
     assert.equal((await state(b, 'en')).name, 'Al Salam Farm');
   });
 
-  await t.test('تعديل صنف مبدئي يخص المزرعة والوضع المحددين فقط', async () => {
+  await t.test('تعديل صنف مبدئي يخص المزرعة المحددة فقط', async () => {
     const feed = (data) => data.items.find((item) => item.code === 'F01');
     const original = feed(await state(a));
     await request(a, 'master', {
@@ -173,7 +172,6 @@ test('عزل المزارع في قاعدة بيانات مشتركة', { timeou
       value: { ...original, name: 'علف بادئ خاص' },
     });
     assert.equal(feed(await state(again)).name, 'علف بادئ خاص');
-    assert.equal(feed(await request(a, 'state?mode=demo')).name, 'علف بادئ');
     assert.equal(feed(await state(b)).name, 'علف بادئ');
     assert.equal(feed(await state(b, 'en')).name, 'Starter feed');
     assert.equal(feed(await state(b, 'hi')).name, 'स्टार्टर दाना');
@@ -195,7 +193,6 @@ test('عزل المزارع في قاعدة بيانات مشتركة', { timeou
   await request(b, 'master', { kind: 'costItem', originalCode: wages.code, value: { ...wages, active: false } });
   const existingCostItems = (await state(b)).costItems;
   assert.equal(existingCostItems.find(item => item.id === 'wages').active, false);
-  assert.ok((await request(b, 'state?mode=demo')).costItems.every(item => item.active));
   assert.ok((await state(a)).costItems.every(item => item.active));
   await request(a, 'users', { ...staff, name: 'سعيد', role: 'worker', language: 'ar' }, 201);
   await request(b, 'users', { ...staff, name: 'علي', role: 'accountant', language: 'en' }, 201);
@@ -318,7 +315,6 @@ test('عزل المزارع في قاعدة بيانات مشتركة', { timeou
         backup.inputTexts.filter((x) => x.record_key === 'B02' && x.language === 'en').map((x) => x.value),
         [translation],
       );
-      assert.deepEqual((await request(as, 'state?mode=demo')).events, []);
     }
     assert.doesNotMatch(JSON.stringify(backupA), /ONLY-FARM-TWO|Second farm shed/);
     assert.doesNotMatch(JSON.stringify(backupB), /PRIVATE|North barn/);

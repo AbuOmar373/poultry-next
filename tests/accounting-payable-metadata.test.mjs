@@ -11,7 +11,7 @@ const organize = 'accounting/purchase-organize';
 
 test('يحفظ تقرير الذمم الدائنة مجموعة الموردين دون الانتقال من التقرير أو فقدان الفلاتر',async()=>{
   const path='/accounts/payables?desk=professional&account=211&status=partial';
-  const model={page:'accounts',mode:'demo',month:'2025-02',accountingPath:path};
+  const model={page:'accounts',mode:'live',month:'2025-02',accountingPath:path};
   const calls=[];
   const accounts=createAccounts({model,i18n:{tr:String},format:{},widgets:{},fields:{},permissions:{},http:{},
     shell:{},routing:{},workspace:{refresh:async()=>calls.push('refresh')}});

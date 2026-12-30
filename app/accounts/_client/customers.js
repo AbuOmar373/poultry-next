@@ -12,7 +12,7 @@ export async function submitCustomers(ui,open,form) {
   if (new URLSearchParams(model.accountingPath.split('?')[1]).get('desk')==='professional')
     params.set('desk','professional');
   const from=data.get('glFrom'),to=data.get('glTo');
-  if (!ledgerDate(from) || !ledgerDate(to) || from>to || from<model.state.start || model.mode==='live' && to>ui.format.today())
+  if (!ledgerDate(from) || !ledgerDate(to) || from>to || from<model.state.start || to>ui.format.today())
     return warn(tr('اختر فترة صحيحة ضمن تواريخ الدفتر.'));
   const mode=data.get('csMode');
   for (const key of ['glFrom','glTo','csMode','book','account']) if (data.get(key)) params.set(key,data.get(key));

@@ -63,7 +63,7 @@ test('ترتيب الاقتراحات يعتمد على رقم السند وال
   assert.equal(row.remainingAmount,240);
 });
 
-test('حفظ رصيد البنك واستيراد الكشف عبر شهرين مستقلان عن الدفتر ومعزولان بالمزرعة والوضع والصلاحيات',async t=>{
+test('حفظ رصيد البنك واستيراد الكشف عبر شهرين مستقلان عن الدفتر ومعزولان بالمزرعة والصلاحيات',async t=>{
   await isolate(t);
   const {handle}=await import('../lib/server.mjs');
   const origin='http://localhost:3000',password='Temporary-owner-123';
@@ -79,10 +79,9 @@ test('حفظ رصيد البنك واستيراد الكشف عبر شهرين �
   const owner=await create('bf-review'),other=await create('bf-review2');
   await api(owner,'users',{username:'user',role:'worker',name:'عامل',password},201);
   const worker=await api('','login',{tenant:'bf-review',username:'user',password});
-  const save=(body,status=201,cookie=owner)=>api(cookie,'accounting/bank-balance?mode=demo',body,status);
-  const state=(cookie=owner,mode='demo')=>api(cookie,'state?mode='+mode+'&month=2025-02&bankFrom='+start);
-  for (const cookie of [owner,other]) await api(cookie,'settings?mode=demo',{start,name:'Farm'});
-  await api(owner,'settings?mode=live',{start,name:'Farm'});
+  const save=(body,status=201,cookie=owner)=>api(cookie,'accounting/bank-balance?mode=live',body,status);
+  const state=(cookie=owner)=>api(cookie,'state?month=2025-02&bankFrom='+start);
+  for (const cookie of [owner,other]) await api(cookie,'settings?mode=live',{start,name:'Farm'});
   const input={cashAccount:'111',currency:'SAR',precision:2,version:0,date:end,amount:0};
   const original=await state();
   await save(input,403,worker);
@@ -95,11 +94,11 @@ test('حفظ رصيد البنك واستيراد الكشف عبر شهرين �
   await save({...input,version:1,amount:-1111});
   const data={cashAccount:'111',currency:'SAR',precision:2,rows:[{date:first,reference:'P1',memo:'Test memo',amount:100},
     {date:next,reference:'P2',amount:-25}]};
-  const post=body=>api(owner,'accounting/bank-statement?mode=demo',body,201);
-  await api(owner,'accounting/bank-statement?mode=demo',{...data,rows:[{...data.rows[0],memo:'a'.repeat(251)}]},400);
+  const post=body=>api(owner,'accounting/bank-statement?mode=live',body,201);
+  await api(owner,'accounting/bank-statement?mode=live',{...data,rows:[{...data.rows[0],memo:'a'.repeat(251)}]},400);
   assert.equal((await post(data)).count,2);
   assert.equal((await post(data)).count,0);
-  assert.equal((await api(owner,'state?mode=demo&month=2025-02')).bankFeed.rows.length,1);
+  assert.equal((await api(owner,'state?mode=live&month=2025-02')).bankFeed.rows.length,1);
   const after=await state(),feed=after.bankFeed;
   assert.equal(feed.rows.length,2);
   assert.equal(feed.rows.find(row=>row.date===first).memo,'Test memo');
@@ -110,8 +109,8 @@ test('حفظ رصيد البنك واستيراد الكشف عبر شهرين �
   assert.deepEqual(after.journal,original.journal);
   assert.equal((await state(worker)).bankFeed,undefined);
   assert.equal((await state(other)).bankFeed.balances,undefined);
-  assert.equal((await state(owner,'live')).bankFeed.imports,undefined);
-  assert.equal((await api(owner,'backup?mode=demo')).bankReview.length,2);
+  assert.equal((await state(other)).bankFeed.imports,undefined);
+  assert.equal((await api(owner,'backup?mode=live')).bankReview.length,2);
   await save({...input,amount:null,version:2});
   assert.equal((await state()).bankFeed.balances[0].amount,null);
   await save({...input,version:2},400);
@@ -119,7 +118,7 @@ test('حفظ رصيد البنك واستيراد الكشف عبر شهرين �
   const entry={kind:'journal',manual:true,cashAccount:'111',currency:'SAR',precision:2,ref:'DOC',
     rows:[{id,date,amount,remainingAmount:amount}],lines:[{account:'406',credit:'1'}]};
   const file={name:'statement.pdf',data:Buffer.from('%PDF-1.4\n%%EOF').toString('base64')};
-  const attach=(attachments,status=400)=>api(owner,'accounting/bank-entry?mode=demo',{...entry,attachments},status);
+  const attach=(attachments,status=400)=>api(owner,'accounting/bank-entry?mode=live',{...entry,attachments},status);
   await attach([{...file,name:'../x.pdf'}]);
   await attach([{...file,name:'x.jpg'}]);
   await attach(Array(5).fill(file));
@@ -130,8 +129,8 @@ test('حفظ رصيد البنك واستيراد الكشف عبر شهرين �
   assert.equal(receipt.ref,'DOC');
   assert(!('data' in receipt));
   const download='accounting/bank-attachment?id='+receipt.id;
-  assert.deepEqual(await api(owner,download+'&mode=demo'),file);
-  await api(other,download+'&mode=demo',undefined,400);
-  await api(worker,download+'&mode=demo',undefined,403);
-  await api(owner,download+'&mode=live',undefined,400);
+  assert.deepEqual(await api(owner,download+'&mode=live'),file);
+  await api(other,download+'&mode=live',undefined,400);
+  await api(worker,download+'&mode=live',undefined,403);
+  await api(owner,download+'&mode=demo',undefined,400);
 });

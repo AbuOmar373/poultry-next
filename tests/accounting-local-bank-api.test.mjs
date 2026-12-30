@@ -38,26 +38,26 @@ test('Local bank statements support split and combined reconciliations without a
   const owner = await register(tenant), other = await register('other-statement-farm');
   await api(owner,'users',{username:'worker',role:'worker',name:'عامل',password},201);
   const worker = await api('','login',{tenant,username:'worker',password});
-  const post = (path,body,status=201,cookie=owner) => api(cookie,path+'?mode=demo',body,status);
-  const state = (cookie=owner,mode='demo') => api(cookie,'state?mode='+mode+'&month=2025-06');
+  const post = (path,body,status=201,cookie=owner) => api(cookie,path+'?mode=live',body,status);
+  const state = (cookie=owner) => api(cookie,'state?month=2025-06');
   const add = (account,rows,status,cookie) => post(local,{...account,rows},status,cookie);
   const remove = (account,removeId,status,cookie) => post(local,{...account,removeId,reason:'تصحيح'},status,cookie);
   const batch = (account,allocations,status) => post(match,{...account,manual:true,allocations},status);
   const undo = ref => post('void',{ref,reason:'تصحيح'},200);
-  // Give the other farm and the live dataset the same currency and voucher
-  // so an attempted cross-scope match cannot fail only on missing ledger data.
+  // Give both farms the same currency and voucher so a cross-farm match
+  // cannot fail only on missing ledger data.
   const capital = {type:'capital',date:start,ref:'CAP',amount:'0.200'};
-  for (const [cookie,mode] of [[owner,'demo'],[owner,'live'],[other,'demo']]) {
-    await api(cookie,'settings?mode='+mode,{start,name:'بيّاض'});
-    await api(cookie,'accounting/professional?mode='+mode,{kind:'company',code:'company',version:0,
+  for (const cookie of [owner,other]) {
+    await api(cookie,'settings',{start,name:'بيّاض'});
+    await api(cookie,'accounting/professional',{kind:'company',code:'company',version:0,
       values:{name:'بيّاض',abbr:'HQ',currency:'KWD'}});
-    if (cookie===owner && mode==='demo') {
+    if (cookie===owner) {
       await add(cash,[{...deposit,reference:'UNMATCHED'}]);
       await post('settings',{name:'بيّاض',start:later},400);
       const [unmatched] = (await state()).bankFeed.rows;
       await remove(cash,unmatched.id);
     }
-    await api(cookie,'event?mode='+mode,{event:capital},201);
+    await api(cookie,'event',{event:capital},201);
   }
   await post('master',{kind:'account',value:{code:'119',group:'asset',cash:true,name:'بنك آخر'}});
   for (const event of [
@@ -97,7 +97,7 @@ test('Local bank statements support split and combined reconciliations without a
   const imported = await state();
   assert.equal(imported.bankFeed.rows.length,5);
   assert.deepEqual((await state(other)).bankFeed.rows,[]);
-  assert.deepEqual((await state(owner,'live')).bankFeed.rows,[]);
+  await api(owner,'state?mode=demo&month=2025-06',undefined,400);
   assert.equal(new Set(imported.bankFeed.rows.map(r=>r.id)).size,5);
   const idOf = (account,entry) => {
     const row = imported.bankFeed.rows.find(r=>r.description===entry.reference &&
@@ -124,7 +124,7 @@ test('Local bank statements support split and combined reconciliations without a
   const allocate = allocations => ({cashAccount:'111',manual:true,allocations});
   await post(match,allocate([a]),403,worker);
   await post(match,allocate([a]),400,other);
-  await api(owner,match+'?mode=live',allocate([a]),400);
+  await api(owner,match+'?mode=demo',allocate([a]),400);
   await post(match,{...allocate([a]),manual:false},400);
   await post(match,{cashAccount:'111',manual:true,id:first,transactionRef:'JV',lineNo:1,ref:'UNSPLIT'},400);
   await batch({cashAccount:'119'},[a],400);
@@ -186,7 +186,7 @@ test('Local bank statements support split and combined reconciliations without a
   assert.deepEqual(after.balances,before.balances);
   assert.deepEqual(after.journal,before.journal);
   assert.deepEqual(after.fx.accounts,before.fx.accounts);
-  const {audit} = await api(owner,'audit?mode=demo');
+  const {audit} = await api(owner,'audit?mode=live');
   for (const amount of ['1.001 KWD','1.002 KWD','-2.00 USD'])
     assert(audit.some(r=>r.action==='void' && r.actor==='owner' && r.detail.includes('BANK-A') &&
       r.detail.includes(amount) && r.detail.includes('تصحيح')),amount);
@@ -206,7 +206,7 @@ test('Local bank statements support split and combined reconciliations without a
   await remove(cash,locked,400);
   await add(cash,[{...deposit,reference:'LATE'}],400);
   await batch(cash,[{...share,id:locked,allocatedAmount:999,ref:'LOCKED'}],400);
-  const july = () => api(owner,'state?mode=demo&month=2025-07');
+  const july = () => api(owner,'state?mode=live&month=2025-07');
   const carry = s => bankMovements(s).find(m=>m.ref==='CARRY');
   assert.equal(carry(await july()).remainingAmount,999);
   const postedDate = '2025-07-02';

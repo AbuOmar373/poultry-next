@@ -14,7 +14,7 @@ function farm(lines,extra={}) {
   const journal=lines.map(([date,debit,credit,amount,scope={}],i)=>({
     ref:'T'+i,date,...scope,lines:[{account:debit,debit:amount,credit:0},{account:credit,credit:amount,debit:0}],
   }));
-  return {trial,chartOfAccounts:accounts,month:'2025-02',start:'2024-12-01',mode:'demo',journal,
+  return {trial,chartOfAccounts:accounts,month:'2025-02',start:'2024-12-01',mode:'live',journal,
     history:[{month:'2024-12'},{month:'2025-01'},{month:'2025-02'}],
     events:journal.map(({date,ref})=>({ref,date,type:'journal'})),...extra};
 }

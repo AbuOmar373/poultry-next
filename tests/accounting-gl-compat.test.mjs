@@ -18,14 +18,14 @@ test('يحتفظ رابط دفتر الأستاذ بعد إعادة فتحه ب�
     partyType:'supplier', groupBy:'party', glCurrency:'KWD', glMulti:JSON.stringify(multi),
     glFlags:'remarks,transaction,remarks,unknown',
   };
-  const link = workspaceURL(route(filters).url, new URLSearchParams('mode=demo&month=2024-03'));
+  const link = workspaceURL(route(filters).url, new URLSearchParams('mode=live&month=2024-03'));
   const {params,url} = farmRoute(link);
   assert.equal(url, link);
   assert.deepEqual(JSON.parse(params.get('glMulti')), multi);
   assert.deepEqual(params.get('glFlags').split(',').sort(), ['remarks','transaction']);
   for (const [key,value] of Object.entries(filters)) if (key !== 'glFlags') assert.equal(params.get(key), value);
   assert.equal(params.get('month'), '2024-03');
-  assert.equal(params.get('mode'), 'demo');
+  assert.equal(params.has('mode'),false);
 });
 
 test('ترفض روابط دفتر الأستاذ التواريخ غير الفعلية والاختيارات المشوهة وتقتصر على صفحة التقرير', () => {

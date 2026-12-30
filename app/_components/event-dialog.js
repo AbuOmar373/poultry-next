@@ -153,9 +153,7 @@ export function createEvents(ui) {
       <div class="form-grid">${advanced.map(field).join('')}</div></details>` : '';
     dialog(
       model.TYPE[t],
-      entryLanguage() +
-        ' · ' +
-        (model.mode === 'demo' ? tr('وضع التدريب — لا يؤثر على سجلات المزرعة الفعلية') : tr('بيانات المزرعة الفعلية')),
+      entryLanguage(),
       formHTML(
         formId,
         fields,

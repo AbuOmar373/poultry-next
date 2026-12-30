@@ -30,13 +30,12 @@ test('الاستقطاع في معاينة القيد بدقة ثلاثية وا
   assert.equal(rows[1].debit,11230);
 });
 
-async function session(mode='live') {
+async function session(tenant) {
   const {handle} = await import('../lib/server.mjs');
   const origin = 'http://localhost:3000';
   let cookie = '';
   async function api(path,data,status=200) {
     const url = new URL(origin+'/api/'+path);
-    url.searchParams.set('mode',mode);
     const response = await handle(new Request(url,{method:data?'POST':'GET',body:JSON.stringify(data),
       headers:{Cookie:cookie,Origin:origin,'Content-Type':'application/json','X-Farm-Language':'ar'}}));
     const value = await response.json();
@@ -51,8 +50,8 @@ async function session(mode='live') {
   const state = ()=>api('state?month=2025-02');
   const monthly = (state,month)=>creditSummary({state,month,view:'supplier-withholding-summary',
     tr:s=>s,csv:(_view,_heads,rows)=>rows},true);
-  await api('register',{tenant:'journalwh'+mode,username:'owner',farmName:'مزرعة',name:'المالك',
-    email:'journalwh'+mode+'@example.test',password:'Temporary-owner-123'},201);
+  await api('register',{tenant,username:'owner',farmName:'مزرعة',name:'المالك',
+    email:tenant+'@example.test',password:'Temporary-owner-123'},201);
   await api('settings',{start:'2025-01-01',name:'المزرعة'});
   await post({type:'capital',ref:'START',amount:'500',cashAccount:'111'});
   return {api,command,submit,cancel,post,state,monthly};
@@ -65,7 +64,7 @@ test('الاستقطاع في دفتر اليومية',async t=>{
 });
 
 async function domestic() {
-  const {api,command,submit,cancel,post,state,monthly} = await session();
+  const {api,command,submit,cancel,post,state,monthly} = await session('journalwh-domestic');
   const category = {type:'tax_template',ref:'TAX',name:'استقطاع',appliesTo:'pay',percent:'5',journalThreshold:'100'};
   await post(category);
   await post({...category,ref:'LATER',date:'2025-01-11'});
@@ -133,8 +132,9 @@ async function domestic() {
   assert.deepEqual(final.collections.withheld.map(r=>[r.ref,r.tax,r.net]),[['OVERRIDE',120,4880],['CUSTOMER',150,2150]]);
 }
 
-async function recurring() {
-  const {post,submit,command,state,cancel} = await session('demo');
+async function recurring(t) {
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2025-02-01T23:59:00+03:00')});
+  const {post,submit,command,state,cancel} = await session('journalwh-recurring');
   const {runJournalSchedules} = await import('../lib/store.mjs');
   await post({type:'fx_account',ref:'WALLET',fxName:'دينار',currency:'KWD',precision:3});
   await post({type:'fx_rate',ref:'RATE',purpose:'market',currency:'KWD',fxRate:'12.5'});
@@ -143,7 +143,7 @@ async function recurring() {
   ]));
   const rule = await command({action:'repeat',operation:'configure',version:0,originalRef:'FX',frequency:'monthly',
     output:'submit',start:'2025-02-01',end:'2025-02-01'});
-  await runJournalSchedules(undefined,new Date('2025-02-01T12:00:00Z'));
+  await runJournalSchedules(undefined,new Date());
   const repeat = rule.prefix+'-2025-02-01';
   const posted = await state();
   assert.equal(posted.balances.WH1,-1250);
@@ -159,6 +159,7 @@ async function recurring() {
     assert.equal(cash['دائن بعملة الحساب'],'9.500');
     assert.equal(cash['دائن · SAR'],118.75);
   }
+  t.mock.timers.tick(60000);
   await post({type:'reverse_journal',date:'2025-02-02',journalRef:repeat,ref:'REV',note:'إلغاء'});
   const reversed = journalRows({state:await state(),tr:s=>s,TYPE:{}}).find(r=>r.ref==='REV');
   assert.equal(reversed.lines[1].source.debit,'9.500');

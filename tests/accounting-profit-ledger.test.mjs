@@ -8,7 +8,7 @@ import {profitReport} from '../app/accounts/_components/reports/profit-report.js
 import {trialBalance} from '../app/accounts/_components/reports/trial-report.js';
 
 const date='2025-01-01', month='2025-02';
-const farm=()=>({mode:'demo',name:'Farm',start:date,barns:[],professional:[],events:[],
+const farm=()=>({mode:'live',name:'Farm',start:date,barns:[],professional:[],events:[],
   items:[{code:'F',name:'Feed',group:'feed',unit:'kg'}],locations:[{code:'MAIN',name:'Main'}]});
 
 // Compare movements, not ending balances. An income account can be closed

@@ -19,8 +19,8 @@ test('يشمل تاريخ الشيك جميع أرجل السند ويحترم �
 test('مواعيد سندات الشيكات وتفرد الأرقام عند الاعتماد والتسوية',async t=>{
   const {add,post,state,configure,undo}=await setup(t);
   configure();
-  const entry='accounting/payment-entry?mode=demo';
-  const event=(type,ref,body,status=201)=>post('event?mode=demo',{event:{type,ref,date:day,...body}},status);
+  const entry='accounting/payment-entry?mode=live';
+  const event=(type,ref,body,status=201)=>post('event?mode=live',{event:{type,ref,date:day,...body}},status);
   const submit=(event,status=201)=>post(entry,{action:'submit',version:0,event},status);
   const cancel=ref=>post(entry,{action:'cancel',refs:[ref],reason:'تصحيح'},200);
   const payment=(ref,referenceNo,fields={})=>({ref,type:'pay',date:day,party:'Supplier',amount:'2',
@@ -46,7 +46,7 @@ test('مواعيد سندات الشيكات وتفرد الأرقام عند ا
       assert.match((await clear('EARLY',ref,{},400)).error,/الشيك/);
       await clear('EARLY',ref,{allocatedAmount:1},400);
     }
-    await post('accounting/clearances?mode=demo',{cashAccount:'111',entries:[
+    await post('accounting/clearances?mode=live',{cashAccount:'111',entries:[
       {ref:'OK',transactionRef:'R',amount:300,date:due},
       {ref:'BAD',transactionRef:'R-2',amount:300,date:day},
     ]},400);
@@ -90,7 +90,7 @@ test('مواعيد سندات الشيكات وتفرد الأرقام عند ا
     const {transact}=await import('../lib/database.mjs');
     await transact(async db=>{
       const events=db.manager.getRepository('events');
-      const key={tenant_id:tenant,mode:'demo',ref:'PREVIOUS'};
+      const key={tenant_id:tenant,mode:'live',ref:'PREVIOUS'};
       const {payload}=await events.findOneByOrFail(key);
       await events.update(key,{date:day,payload:JSON.stringify({...JSON.parse(payload),date:day})});
     },true,tenant);
@@ -117,7 +117,7 @@ test('مواعيد سندات الشيكات وتفرد الأرقام عند ا
     const [candidate]=bankCandidates(before,{...row,date:due});
     assert.deepEqual([candidate.ref,candidate.due,candidate.chequeNo,candidate.amount],['FX',due,'37',-1005]);
     assert.equal(candidate.chequeRef,undefined);
-    await post('accounting/bank-statement?mode=demo',{...wallet,rows:[
+    await post('accounting/bank-statement?mode=live',{...wallet,rows:[
       {date:day,amount:-1005,reference:'FX'},{date:due,amount:-1005,reference:'DUE'},
     ]});
     const early=bankRow(await state(),'FX');

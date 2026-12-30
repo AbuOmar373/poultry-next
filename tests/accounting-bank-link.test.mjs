@@ -15,14 +15,14 @@ test('فصل الربط يحمي المزامنة والجدولة ويحفظ ا
   await add('fx_rate','USD-R',{currency:'USD',fxRate:'3.75',purpose:'market'});
   await add('fx_buy','BUY',{fxAccount,cashAccount:'111',units:'10',rateRef:'USD-R'});
   await add('bank_profile','BANK',{fxAccount,name:'Bank',accountType:'Current',accountTail:'0017'});
-  const key={tenant_id:tenant,mode:'demo',kind:'bankAccount',code:'BANK'};
+  const key={tenant_id:tenant,mode:'live',kind:'bankAccount',code:'BANK'};
   const wallet={ref:key.code,accountName:'Wallet',bank:'Bank',isCompanyAccount:true,
     fxAccount,date:day,version:1,lastIntegrationDate:due};
   const save=profile=>transact(db=>db.manager.getRepository('masters').upsert({...key,
     payload:JSON.stringify(profile)},['tenant_id','mode','kind','code']),true,tenant);
   const read=()=>transact(async db=>JSON.parse((await db.manager.getRepository('masters').findOneByOrFail(key)).payload),
     false,tenant);
-  const schedule='accounting/bank-schedule?mode=demo';
+  const schedule='accounting/bank-schedule?mode=live';
   const settings={enabled:true,fxAccount,lookback:7,time:'06:15',autoMatch:false,
     connectionId:(await state()).bankFeed.connections.find(c=>c.fxAccount===fxAccount).id};
   await save(wallet);
@@ -30,7 +30,7 @@ test('فصل الربط يحمي المزامنة والجدولة ويحفظ ا
   // A request in flight may not bypass a later edit, even if the bank and
   // profile are both available again by the time the provider responds.
   bank.rows=[entry('Before',2,day),entry('Deposit',10,due),entry('After',5,later)];
-  const manual={...period,autoMatch:false};
+  const manual={...period,to:later,autoMatch:false};
   bank.onRead=()=>save({...wallet,version:2});
   await post(sync,manual,400);
   assert.equal((await state()).bankFeed.rows.length,0);
@@ -44,7 +44,7 @@ test('فصل الربط يحمي المزامنة والجدولة ويحفظ ا
   await post(sync,{...manual,to:day});
   assert.equal((await read()).lastIntegrationDate,later);
   const profile=await read();
-  await withStore(store=>store.bank.stopAccountSchedules('demo',profile,'owner'),true,undefined,{signInTenant:tenant});
+  await withStore(store=>store.bank.stopAccountSchedules('live',profile,'owner'),true,undefined,{signInTenant:tenant});
   assert.equal((await state()).bankFeed.schedules[0].enabled,false);
   const calls=bank.requests;
   for (const flag of ['disabled','unlinked']) {
@@ -66,8 +66,8 @@ test('فصل الربط يحمي المزامنة والجدولة ويحفظ ا
 });
 
 test('تبدأ نافذة المزامنة من تاريخ الربط وتختفي أوامر الاتصال بعد فصله',()=>{
-  const connection={cashAccount:'111',provider:'plaid',sandbox:true,id:'a'.repeat(64),lastIntegrationDate:due};
-  const state={mode:'demo',chartOfAccounts:[{cash:true,code:'111'}],accounts:{111:['Bank']},
+  const connection={cashAccount:'111',provider:'plaid',sandbox:false,id:'a'.repeat(64),lastIntegrationDate:due};
+  const state={mode:'live',chartOfAccounts:[{cash:true,code:'111'}],accounts:{111:['Bank']},
     bankFeed:{connections:[connection],rows:[],schedules:[]},start:period.from};
   const field=(name,label,value)=>({name,label,value});
   const ctx={state,month:'2024-03',today:()=>later,tr:String,E:String,tf:field,df:field,

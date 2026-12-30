@@ -17,6 +17,7 @@ export function createRouting(ui) {
     try {
       const storage = key === 'farmTenant' ? localStorage : sessionStorage;
       const name = key === 'farmTenant' ? key : key + ':' + model.user.tenant + ':' + model.user.username;
+      if (value === null) return storage.removeItem(name);
       if (value === undefined) return storage.getItem(name);
       storage.setItem(name, value);
     } catch {
@@ -24,7 +25,7 @@ export function createRouting(ui) {
     }
   }
   function initialMonth() {
-    return model.mode === 'demo' && model.user.legacyDemo ? '2026-06' : today().slice(0, 7);
+    return today().slice(0, 7);
   }
   const isLoginPath = () => ['/login', '/login/'].includes(window.location.pathname);
   const masterDirty = () => Object.values(ui.masters.masterDesks).some((desk) => desk.dirty());
@@ -49,7 +50,6 @@ export function createRouting(ui) {
   }
   function withPeriod(href) {
     const params = new URLSearchParams();
-    if (model.mode === 'demo') params.set('mode', model.mode);
     if (model.month !== initialMonth()) params.set('month', model.month);
     return workspaceURL(href, params);
   }
@@ -84,13 +84,12 @@ export function createRouting(ui) {
     if (!route || !ui.shell.navItems().some(([id]) => id === route.page)) route = farmRoute('/');
     model.page = route.page;
     model.accountingPath = model.page === 'accounts' ? route.url : '/accounts';
-    model.mode = route.params.get('mode') || 'live';
     model.month = route.params.get('month') || initialMonth();
     const end=route.params.get('bfTo')?.slice(0,7);
     if (clearancePath(route.url) && !route.params.has('bfInvalid') && end>model.month &&
-        (model.mode!=='live' || end<=today().slice(0,7))) model.month=end;
-    if (model.mode === 'live' && model.month > today().slice(0, 7)) model.month = initialMonth();
-    if (model.state?.mode === model.mode && model.month < model.state.start.slice(0, 7)) model.month = model.state.start.slice(0, 7);
+        end<=initialMonth()) model.month=end;
+    if (model.month > initialMonth()) model.month = initialMonth();
+    if (model.state && model.month < model.state.start.slice(0, 7)) model.month = model.state.start.slice(0, 7);
     model.reportTab = route.params.get('tab') || 'cost';
     model.flockFilter = route.params.get('flock') || '';
     model.ledgerAccount = route.params.get('account') || '';

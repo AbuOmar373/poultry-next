@@ -65,7 +65,7 @@ test('تدوينات المدفوعات',async t=>{
     await api(worker,path,{action:'delete',...identity(first)},403);
     const limited = await state(worker);
     for (const key of ['paymentDrafts','paymentEntries','paymentOrganization','cancelledPayments']) assert(!Object.hasOwn(limited,key));
-    assert.deepEqual((await request('state?mode=demo')).paymentDrafts,[]);
+    await request('state?mode=demo',undefined,400);
     assert.equal((await request('backup')).dataset.paymentDrafts[0].ref,'D1');
     await request('accounting/sales-draft',{action:'save',version:0,event:{type:'sale',date,ref:'D1'}},400);
     await request('accounting/purchase-draft',{action:'save',version:0,event:{type:'purchase',date,ref:'D1'}},400);

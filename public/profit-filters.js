@@ -60,7 +60,7 @@ function buckets(anchor,first,last,frequency,monthName,reset=false) {
 
 export function profitPeriod({state,params,tr,today,monthName=String},from,resetOnFiscalYear=false) {
   const start=state.start || (state.history?.[0]?.month || state.month)+'-01';
-  const ceiling=state.mode==='live' && today ? today() : '2099-12-31';
+  const ceiling=today?.() ?? '2099-12-31';
   const limit=min(ceiling,trialEnd(state.month));
   const years=trialYears(state).map(y=>({...y,first:max(start,y.from+'-01'),last:min(ceiling,trialEnd(y.to))}))
     .filter(y=>y.first<=y.last);

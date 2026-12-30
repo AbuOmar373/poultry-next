@@ -5,7 +5,6 @@ export function createFields(ui) {
   const { model } = ui;
   const { E, I, today, endMonth, nextDay } = ui.format;
   const { tr } = ui.i18n;
-  const { periodRows } = ui.widgets;
 
   function field(f) {
     const linkedParty = f.partyType && ui.permissions.finance();
@@ -87,13 +86,6 @@ export function createFields(ui) {
   function defaultDate(t) {
     let d = model.month === today().slice(0, 7) ? today() : endMonth(model.month);
     if (t.startsWith('open_')) return model.state.start;
-    if (
-      t === 'daily' &&
-      model.mode === 'demo' &&
-      periodRows(model.state.dailyRecords).length >= Number(endMonth(model.month).slice(8)) &&
-      model.state.flocks.length === 1
-    )
-      d = nextDay(endMonth(model.month));
     if (model.state.closedThrough && d <= model.state.closedThrough) d = nextDay(model.state.closedThrough);
     return d;
   }

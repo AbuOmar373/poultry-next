@@ -4,8 +4,8 @@ import {itemBrowserTest} from './fixtures/item-browser.mjs';
 itemBrowserTest('كشف التسوية وملخص المطابقة حسب الدفتر وتاريخ القطع مع مقارنة الرصيد والتصدير',
   'bank-report-tabs',async({page,origin,post,submit})=>{
     const start='2025-01-01',first='2025-01-03',cutoff='2025-01-15',end='2025-01-31';
-    await post('settings?mode=demo',{name:'مزرعة الاختبار',start});
-    const add=event=>post('event?mode=demo',{event:{date:start,...event}});
+    await post('settings',{name:'مزرعة الاختبار',start});
+    const add=event=>post('event',{event:{date:start,...event}});
     for (const ref of ['MAIN','ALT']) await add({type:'finance_book',ref,name:ref});
     await add({type:'capital',cashAccount:'111',ref:'DEPOSIT',amount:'100'});
     await add({type:'clearance',ref:'OPEN-CLEAR',date:first,cashAccount:'111',transactionRef:'DEPOSIT'});
@@ -13,7 +13,7 @@ itemBrowserTest('كشف التسوية وملخص المطابقة حسب الد
       lines:[{account:'111',debit:'5'},{account:'301',credit:'8'},{account:'111',debit:'3',book:'ALT'}]});
     await add({type:'clearance',ref:'LATER',date:end,cashAccount:'111',transactionRef:'BANK-REF',lineNo:1});
 
-    const path=origin+'/accounts/bank-reconciliation?mode=demo&month=2025-01&desk=professional&account=111&bfView=';
+    const path=origin+'/accounts/bank-reconciliation?month=2025-01&desk=professional&account=111&bfView=';
     const desk=page.locator('.br-desk'),filters=desk.locator('#acc-br-filters');
     const field=name=>filters.locator('[name="'+name+'"]');
     const lines=desk.locator('tr').filter({hasText:'BANK-REF'});

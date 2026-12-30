@@ -106,7 +106,7 @@ function batchScope(ctx,r) {
 function lineActions(ctx,l,group,batch,i) {
   const {btn,state,tr,E}=ctx;
   const closed=state.closedThrough || '';
-  const future=state.mode==='live' && l.confirmed && l.chequeDate>ctx.today?.();
+  const future=l.confirmed && l.chequeDate>ctx.today?.();
   const disabled=group.account.bank?.disabled;
   let control='';
   if (!l.clearance && l.matched<l.net && !disabled && !future) {

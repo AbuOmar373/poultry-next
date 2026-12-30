@@ -12,7 +12,7 @@ const line = {item:'F',location:'MAIN',qty:'2',freight:'3',taxRate:'15',...saleP
 const purchase = {type:'purchase',ref:'PI',date:'2026-01-18',party:'Feed supplier',lines:[line],
   supplierBill:'SUP-007',billDate:'2026-01-07',purchaseOrder:'PO-17',billingAddress:'<billing>',shippingAddress:'<warehouse>',
   contactName:'supplier rep',contactPhone:'555',terms:'<terms>'};
-const seed = {start,mode:'demo',locations:[{code:'MAIN'}],items:[{code:'F',group:'feed',unit:'kg',name:'Feed'}],
+const seed = {start,mode:'live',locations:[{code:'MAIN'}],items:[{code:'F',group:'feed',unit:'kg',name:'Feed'}],
   barns:[],professional:[]};
 const view = events => ({...seed,events,...compute({...seed,events},month)});
 function printed(state) {

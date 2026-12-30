@@ -80,7 +80,7 @@ test('تنتقل الأبعاد إلى عكس القيد وتُرشح مجتمع
   const events = [entry('J1',10,{P:'A',B:'N'}), entry('J2',20,{P:'A',B:'S'}),
     entry('J3',30,{P:'B',B:'N'}), entry('J4',40,{P:'A',B:'N'}),
     {type:'reverse_journal',date:'2025-01-02',note:'Reverse',ref:'R4',journalRef:'J4'}];
-  const data = {name:'Farm',mode:'demo',start:date,events,professional,customAccounts:[],items:[],barns:[],locations:[]};
+  const data = {name:'Farm',mode:'live',start:date,events,professional,customAccounts:[],items:[],barns:[],locations:[]};
   const state = {...data,...compute(data,month)};
   assert.deepEqual(state.journal.find(j => j.ref === 'R4').dimensions,{P:'A',B:'N'});
   assert.deepEqual(normalizeEvent(events[0]).dimensions, normalizeEvent({...events[0],dimensions:{B:'N',P:'A'}}).dimensions);
@@ -145,5 +145,5 @@ test('يحفظ المخزن قيم الأبعاد الأصلية عند إعاد
   assert.deepEqual(ledger.events.find(e=>e.ref==='PO').dimensions,{P:'A',B:'N'});
   assert.deepEqual(ledger.journal.find(e=>e.ref==='PO2').dimensions,{P:'A',B:'S'});
   assert.equal((await state(worker)).events.find(e=>e.ref==='PO').dimensions,undefined);
-  assert.deepEqual((await api(owner,'state?mode=demo')).professional,[]);
+  await api(owner,'state?mode=demo',undefined,400);
 });

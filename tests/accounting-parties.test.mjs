@@ -8,8 +8,8 @@ import { invoicePrint } from '../public/accounting-invoice.js';
 const escape = (s) => String(s).replaceAll('<', '&lt;').replaceAll('"', '&quot;');
 const html = (...args) => args.join(' ');
 const sum = (rows, key) => rows.reduce((total, row) => total + Math.round(row[key] * 100), 0);
-const demo = JSON.parse(readFileSync(new URL('./fixtures/demo.json', import.meta.url)));
-const data = { ...demo, ...compute(demo, '2026-06'), mode: 'demo' };
+const referenceLedger = JSON.parse(readFileSync(new URL('./fixtures/reference-ledger.json', import.meta.url)));
+const data = { ...referenceLedger, ...compute(referenceLedger, '2026-06'), mode: 'live' };
 
 function context(state, view, params) {
   return {
@@ -52,7 +52,7 @@ test('Party statements, payment filters and opening and closing balances reconci
   assert.equal(report(data, 'sales-invoices', { status: 'paid' }).length, 2);
   assert.equal(report(data, 'sales-invoices', { status: 'partial' })[0]['الفاتورة'], 'SL-002');
   assert.equal(report(data, 'sales-invoices', { status: 'unpaid' })[0]['الفاتورة'], 'SL-003');
-  const html = partyView(context(data, 'receivables', { status: 'overdue' }));
+  const html = partyView({ ...context(data, 'receivables', { status: 'overdue' }), today: () => '2026-06-30' });
   assert.match(html, /settle SL-002/);
   assert.doesNotMatch(html, /settle SL-003/);
 });
@@ -66,7 +66,7 @@ test('Opening dues stay out of statement turnover for both the first month and a
     { type: 'pay', ref: 'P', invoice: 'AP', amount: '10', date: start },
   ];
   for (const [month, period] of [['2026-05', 'month'], ['2026-06', 'all']]) {
-    const state = { start, events, ...compute({ ...demo, start, events }, month) };
+    const state = { start, events, ...compute({ ...referenceLedger, start, events }, month) };
     for (const [view, party, side, closing] of [
       ['customers', 'X', 'مدين', 50.02], ['suppliers', 'Y', 'دائن', 20],
     ]) {
@@ -125,7 +125,7 @@ test('Supplier statements retain dated asset adjustments and separate wages from
     { type: 'sale', ref: 'S', date: '2026-06-14', item: 'F01', location: 'MAIN', product: 'item',
       party: 'X', qty: '1', price: '0' },
   ];
-  const state = { start, events, ...compute({ ...demo, start, events }, '2026-06') };
+  const state = { start, events, ...compute({ ...referenceLedger, start, events }, '2026-06') };
   const statement = report(state, 'suppliers', { party: 'X', period: 'month' });
   assert.equal(statement[0]['الرصيد'], 500);
   assert.equal(statement[1]['مدين'], 10);
@@ -154,7 +154,7 @@ test('Returns reduce outstanding balances without appearing as cash payments on 
     { type: 'purchase', ref: 'PO2', date: start, item: 'F01', location: 'MAIN', party: 'Y', qty: '3', price: '3' },
     { type: 'return_item', ref: 'RETURN2', date: '2026-06-01', invoice: 'PO2', qty: '3', note: 'Damage' },
   ];
-  const state = { ...demo, start, events, mode: 'demo', ...compute({ ...demo, start, events }, '2026-06') };
+  const state = { ...referenceLedger, start, events, mode: 'live', ...compute({ ...referenceLedger, start, events }, '2026-06') };
   const filters = { period: 'all', status: 'returned' };
   const sale = report(state, 'sales-invoices', filters)[0];
   assert.equal(sale['المرتجعات'], 11.5);
@@ -169,7 +169,7 @@ test('Returns reduce outstanding balances without appearing as cash payments on 
   assert.match(partyView(ctx), /acc-return SI/);
   assert.doesNotMatch(partyView(context(state, 'purchase-invoices', filters)), /acc-return/);
   const copy = invoicePrint(ctx, 'SI');
-  assert.match(copy, /وضع التدريب/);
+  assert.doesNotMatch(copy, /وضع التدريب/);
   assert.match(copy, /مسددة جزئيًا/);
   assert.match(copy, /2026-07-01/);
   assert.match(copy, /الضريبة \(15%\) 3\.00/);

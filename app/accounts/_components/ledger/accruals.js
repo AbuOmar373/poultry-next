@@ -25,7 +25,7 @@ export function render(ctx, exporting) {
       <option value="all">${E(tr('جميع الفترات'))}</option>
       <option value="month" ${all ? '' : 'selected'}>${E(ctx.monthName(month))}</option>
     </select></label>`;
-  const today = state.mode === 'live' ? ctx.today() : '2099-12-31';
+  const today = ctx.today();
   const end = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5), 0)).toISOString().slice(0, 10);
   const cutoff = today < end ? today : end;
   const addPlan = btn(tr('إضافة خطة'), 'acc-accruals-plan', '', 'primary', 'plus');

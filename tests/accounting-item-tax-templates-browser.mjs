@@ -4,11 +4,11 @@ import {itemBrowserTest} from './fixtures/item-browser.mjs';
 
 itemBrowserTest('تتطابق معاينة قالب الصنف في الشراء السريع وفاتورة البيع مع الترحيل والطباعة',
   'item-tax-invoices',async({page,origin,post,submit})=>{
-    const query='mode=demo&month=2025-02';
+    const query='month=2025-02';
     const path=origin+'/accounts/tax-templates?section=item-tax-template&'+query;
     const date='2025-01-01';
-    await post('settings?mode=demo',{start:date,name:'مزرعة الوادي'});
-    const save=(kind,code,values)=>post('accounting/professional?mode=demo',{kind,code,values,version:0});
+    await post('settings',{start:date,name:'مزرعة الوادي'});
+    const save=(kind,code,values)=>post('accounting/professional',{kind,code,values,version:0});
     await save('sales-tax-template','OUTPUT',{name:'بيع شامل',isDefault:true,date,rows:[
       {chargeType:'On Net Total',account:'213',rate:'15',includedInPrintRate:true},
       {chargeType:'Actual',account:'513',amount:'10',description:'أجور التوصيل'},
@@ -71,9 +71,9 @@ itemBrowserTest('تتطابق معاينة قالب الصنف في الشراء
 
 itemBrowserTest('قالب ضريبة الصنف يميّز عدم الانطباق عن النسبة الصفرية ويربط الحسابات بالأصناف والمجموعات',
   'item-tax-browser',async({page,origin,post,submit})=>{
-    const path=origin+'/accounts/tax-templates?section=item-tax-template&mode=demo&month=2025-02';
+    const path=origin+'/accounts/tax-templates?section=item-tax-template&month=2025-02';
     const setup='accounting/professional';
-    await post('settings?mode=demo',{start:'2025-01-01',name:'مزرعة النخيل'});
+    await post('settings',{start:'2025-01-01',name:'مزرعة النخيل'});
     await page.setViewportSize({width:1380,height:960});
     await page.goto(path,{waitUntil:'domcontentloaded'});
     const desk=page.locator('.itpl-desk'),form=page.locator('#acc-itpl-save');
@@ -201,11 +201,11 @@ itemBrowserTest('قالب ضريبة الصنف يميّز عدم الانطبا
     await page.keyboard.press('Escape');
     const itemUrl=new URL(await card.locator('a[href*="/items?"]').getAttribute('href'),origin);
     assert.equal(itemUrl.hash,'#tax');
-    assert.equal(itemUrl.searchParams.get('mode'),'demo');
+    assert.equal(itemUrl.searchParams.get('mode'),null);
     await page.goto(itemUrl.href,{waitUntil:'domcontentloaded'});
     const back=page.locator('#item-form a[href*="stRef=GRAIN"]');
     await back.waitFor();
     const backUrl=new URL(await back.getAttribute('href'),origin);
     assert.equal(backUrl.searchParams.get('section'),'item-tax-template');
-    assert.equal(backUrl.searchParams.get('mode'),'demo');
+    assert.equal(backUrl.searchParams.get('mode'),null);
   });

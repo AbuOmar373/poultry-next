@@ -13,7 +13,7 @@ const maxBytes = 1024 * 1024;
 function workspace({ sessionKey, tenant, state, month }) {
   if (!sessions.has(sessionKey)) sessions.set(sessionKey, new Map());
   const scopes = sessions.get(sessionKey);
-  const key = JSON.stringify([tenant, state.mode, month, baseCurrency(state)]);
+  const key = JSON.stringify([tenant, month, baseCurrency(state)]);
   if (!scopes.has(key)) scopes.set(key, { imports: [], entries: [] });
   return scopes.get(key);
 }
@@ -69,7 +69,7 @@ export function snapshot(ctx) {
   }
   for (const row of rows.values()) row.opening = checked(row.opening - (row.debit - row.credit), tr);
   return {
-    format: version, currency: baseCurrency(state), month, mode: state.mode, tenant, name: state.name,
+    format: version, currency: baseCurrency(state), month, mode: 'live', tenant, name: state.name,
     aging: agingTotals(ctx),
     rows: [...rows.values()].filter(r => r.opening || r.debit || r.credit),
   };
@@ -85,8 +85,8 @@ export function readSnapshot(raw, { month, state, tr }) {
   try { doc = JSON.parse(raw.replace(/^\uFEFF/, '')); } catch { throw invalid(); }
   if (doc?.format !== version || typeof doc.tenant !== 'string' || !/^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/.test(doc.tenant) ||
       !validText(doc.name) || !Array.isArray(doc.rows) || doc.rows.length > 5000) throw invalid();
-  if (doc.currency !== baseCurrency(state) || doc.month !== month || doc.mode !== state.mode)
-    throw Error(tr('اختر ملفًا بالريال السعودي للشهر ووضع العمل الحاليين.'));
+  if (doc.currency !== baseCurrency(state) || doc.month !== month || doc.mode !== 'live')
+    throw Error(tr('اختر ملفًا للشهر المحدد وبالعملة الأساسية للمزرعة.'));
   const codes = new Set();
   let initial = 0, dr = 0, cr = 0, transfers = 0;
   const rows = doc.rows.map(row => {
@@ -156,7 +156,7 @@ export function consolidate(sources, entries, tr) {
   const farms = new Set(), accounts = new Map(), available = new Map();
   for (const source of sources) {
     if (source.currency !== sources[0].currency)
-      throw Error(tr('اختر ملفًا بالريال السعودي للشهر ووضع العمل الحاليين.'));
+      throw Error(tr('اختر ملفًا للشهر المحدد وبالعملة الأساسية للمزرعة.'));
     if (farms.has(source.tenant)) throw Error(tr('أُضيفت هذه المزرعة من قبل.'));
     farms.add(source.tenant);
     for (const row of source.rows) {
@@ -329,7 +329,7 @@ export function open(ctx, action, value) {
   if (action === 'acc-consolidation-export') {
     const text = JSON.stringify(current);
     if (new Blob([text]).size > maxBytes || current.rows.length > 5000) throw Error(tr('يتجاوز الملف حد التجميع البالغ ميغابايت واحد و5000 حساب.'));
-    return download(['bayyad', current.tenant, current.mode, current.month].join('-') + '.json', text, 'application/json');
+    return download(['bayyad', current.tenant, current.month].join('-') + '.json', text, 'application/json');
   }
   if (action === 'acc-consolidation-clear') {
     scope.imports = [];
@@ -343,7 +343,7 @@ export function open(ctx, action, value) {
     return editor(ctx, tr('إضافة ملفات المزارع'), `<div class="field">
       <label for="consolidation-files">${E(tr('ملفات الميزان بصيغة JSON'))}</label>
       <input id="consolidation-files" type="file" accept=".json,application/json" multiple>
-      <small>${E(tr('صدّر الميزان من هذه الشاشة لكل مزرعة. اختر ملفات موثوقة للشهر ووضع العمل نفسيهما.'))}</small>
+      <small>${E(tr('صدّر الميزان من هذه الشاشة لكل مزرعة. اختر ملفات موثوقة للشهر نفسه وبالعملة الأساسية نفسها.'))}</small>
     </div>`, async el => {
       const files = [...el.querySelector('input').files];
       if (!files.length || files.length + scope.imports.length > 10)

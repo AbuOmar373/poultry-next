@@ -5,10 +5,10 @@ import { itemBrowserTest } from './fixtures/item-browser.mjs';
 const start = '2025-02-01';
 
 async function ledger({ page, origin, post }, setup) {
-  await post('settings?mode=demo', { start, name:'مزرعة بيّاض' });
-  await setup(event => post('event?mode=demo', { event:{date:start, ...event} }));
+  await post('settings', { start, name:'مزرعة بيّاض' });
+  await setup(event => post('event', { event:{date:start, ...event} }));
   await page.setViewportSize({width:1440, height:900});
-  await page.goto(origin + '/accounts/general-ledger?desk=professional&mode=demo&month=2025-02',
+  await page.goto(origin + '/accounts/general-ledger?desk=professional&month=2025-02',
     {waitUntil:'domcontentloaded'});
   const report = page.locator('.gl-report');
   await report.waitFor();
@@ -48,10 +48,10 @@ itemBrowserTest('الأستاذ العام يحتفظ بنطاق الأيام و
     const {page, post} = fixture;
     const {report, field, flag, action, links, rows, visible, params, expand, options, apply, download, layout} =
       await ledger(fixture, async event => {
-        await post('master?mode=demo', {kind:'account', value:{code:'119', group:'asset', cash:true, name:'بنك ثانٍ'}});
+        await post('master', {kind:'account', value:{code:'119', group:'asset', cash:true, name:'بنك ثانٍ'}});
         await event({type:'fx_account', ref:'KWD', currency:'KWD', precision:'3', fxName:'دينار'});
         await event({type:'fx_rate', ref:'RATE', currency:'KWD', purpose:'market', fxRate:'12.5'});
-        const command = body => post('accounting/journal-entry?mode=demo', body);
+        const command = body => post('accounting/journal-entry', body);
         const submit = (ref, day, lines) => command({action:'submit', version:0,
           event:{type:'journal', date:'2025-02-' + day, ref, note:'تمويل', lines}});
         await event({type:'capital', ref:'PRIOR', date:'2025-02-09', amount:'200'});
@@ -191,7 +191,7 @@ itemBrowserTest('تصنيف دفتر الأستاذ يفصل العميل عن �
     await visible('GOT');
     assert.equal(params().get('against'), null);
     assert.equal(params().get('desk'), 'professional');
-    assert.equal(params().get('mode'), 'demo');
+    assert.equal(params().get('mode'), null);
   });
 
 itemBrowserTest('عرض محفظة الأستاذ بوحداتها أو بقيمتها الدفترية وسعر الإقفال دون خلطهما',

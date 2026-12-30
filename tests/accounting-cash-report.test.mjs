@@ -12,7 +12,7 @@ function farm(lines,extra={}) {
     .map(([account,group])=>({account,group,name:account}));
   const journal=lines.map(([date,debit,credit,value,scope],i)=>({date,ref:'V'+i,...scope,
     lines:[{account:debit,debit:value,credit:0},{account:credit,debit:0,credit:value}]}));
-  return {trial,journal,start:'2024-12-01',month:'2025-02',mode:'demo',
+  return {trial,journal,start:'2024-12-01',month:'2025-02',mode:'live',
     chartOfAccounts:trial.map(t=>({...t,code:t.account,cash:t.account==='111'})),
     events:journal.map(({ref,date})=>({ref,date,type:'journal'})),
     history:['2024-12','2025-01','2025-02'].map(month=>({month})),...extra};

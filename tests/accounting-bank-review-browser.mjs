@@ -4,13 +4,13 @@ import {itemBrowserTest} from './fixtures/item-browser.mjs';
 itemBrowserTest('مراجعة كشف شهرين وحفظ الرصيد ومطابقة الإيداع وتصدير السجل وفك المطابقة',
   'bank-review',async ({page,origin,post,submit})=>{
     const start='2025-01-01',month='2025-02';
-    await post('settings?mode=demo',{name:'مزرعة الاختبار',start});
-    await post('event?mode=demo',{event:{type:'capital',date:'2025-01-02',cashAccount:'111',ref:'CAP',amount:'100'}});
-    await post('accounting/bank-statement?mode=demo',{cashAccount:'111',precision:2,currency:'SAR',rows:[
+    await post('settings',{name:'مزرعة الاختبار',start});
+    await post('event',{event:{type:'capital',date:'2025-01-02',cashAccount:'111',ref:'CAP',amount:'100'}});
+    await post('accounting/bank-statement',{cashAccount:'111',precision:2,currency:'SAR',rows:[
       {reference:'CAP',date:'2025-01-07',amount:10000,memo:'credit one'},
       {reference:'FEE',date:'2025-02-01',amount:-55},
     ]});
-    await page.goto(origin+'/accounts/bank-feed?mode=demo&month='+month+'&account=111&desk=professional',
+    await page.goto(origin+'/accounts/bank-feed?month='+month+'&account=111&desk=professional',
       {waitUntil:'domcontentloaded'});
     const desk=page.locator('.bf-desk'),filters=desk.locator('#acc-bf-filters');
     const tab=async key=>{

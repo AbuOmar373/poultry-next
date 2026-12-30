@@ -24,10 +24,10 @@ const events = [
   event('2026-02-05','fx_revalue','MARK',{fxAccount:'111',rateRef:'Q2'}),
 ];
 function context(view,params={}) {
-  const data = {start,events,mode:'demo',items:[],locations:[],barns:[]};
+  const data = {start,events,mode:'live',items:[],locations:[],barns:[]};
   const state = {...data,...compute(data,month),closedThrough:'2026-01-31'};
   state.bankFeed = {
-    connections:[{...account,sandbox:true,provider:'lean'},{...cash,sandbox:true,provider:'plaid'}],
+    connections:[{...account,sandbox:false,provider:'lean'},{...cash,sandbox:false,provider:'plaid'}],
     rows:[
       {...account,id:'done',amount:5000,date:'2026-02-03',description:'Incoming',clearanceRef:'OPEN'},
       {...account,id:'fx',amount:-1123,date:'2026-02-05',description:'Payment <B>'},
@@ -72,7 +72,7 @@ test('Feed separates an FX wallet from a SAR ledger with the same code and displ
   ctx.params = new URLSearchParams({account:'111'});
   assert.deepEqual(feed.render(ctx,true).map(r=>r['قبض']),[13.48]);
   assert.equal(Object.keys(feed.render(ctx,true)[0]).length,6);
-  ctx.state.mode = 'live';
+  for (const connection of ctx.state.bankFeed.connections) connection.sandbox = true;
   assert.deepEqual(feed.render(ctx,true),[]);
   assert.doesNotMatch(feed.render(ctx),/acc-feed-sync/);
 });

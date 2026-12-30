@@ -268,7 +268,18 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     await submit(owner, '#event-form', { ref, amount: '1250' }, 'event');
     // The editor closes before the refreshed cash ledger is rendered.
     await owner.locator('.workspace tbody tr').filter({ hasText: ref }).first().waitFor();
-    await checkAccounting(owner, origin);
+    const ledger = await open('/login');
+    await expectLogin(ledger);
+    const registeredLedger = await ledger.request.post(origin + '/api/register', { headers: { Origin: origin }, data: {
+      tenant: 'ledger-browser', username: 'ledgerowner', email: 'ledger@example.test', password,
+      farmName: 'مزرعة الحسابات', name: 'المحاسب',
+    } });
+    assert(registeredLedger.ok());
+    await checkAccounting(ledger, origin);
+    await ledger.close();
+    await owner.reload({ waitUntil: 'domcontentloaded' });
+    await owner.locator('.workspace tbody tr').filter({ hasText: ref }).first().waitFor();
+    assert.doesNotMatch(await owner.locator('.accounting').innerText(), /ACCT-/);
     t.diagnostic('تم التحقق من الدفاتر والموازنة والتسويات والمرتجعات وصفحات المحاسبة على الجوال.');
     await nav(owner, 'settings');
     await owner.locator('[data-action=add-user]').click();
@@ -545,7 +556,7 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     await registered.waitFor();
     checkRoute(owner, '/assets');
     async function readVehicle() {
-      const state = await owner.request.get(origin + '/api/state?mode=live&month=' + assetMonth);
+      const state = await owner.request.get(origin + '/api/state?month=' + assetMonth);
       assert.equal(state.status(), 200);
       return (await state.json()).assets.find((item) => item.code === assetCode);
     }
@@ -1295,7 +1306,7 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     await owner.setViewportSize({ width: 390, height: 844 });
     await recordStock('consume', feed, { ref: 'USE-FEED', flock, uom: 'جرام', qty: '1250' }, 'كجم', '1.25 كجم');
     await owner.setViewportSize({ width: 1440, height: 960 });
-    const stockState = await (await owner.request.get(origin + '/api/state?mode=live&month=' + assetMonth)).json();
+    const stockState = await (await owner.request.get(origin + '/api/state?month=' + assetMonth)).json();
     const stock = (code) => stockState.inventory.find((row) => row.code === code);
     const partyKey = ref => stockState.invoices.find(row => row.ref === ref).partyKey;
     assert.equal(partyKey(purchase.partyRef), partyKey('BUY-FEED'));
@@ -1654,7 +1665,7 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     const milligrams = { uom: mg.name, qty: '2500', price: '0.01', party: 'المورد' };
     await recordStock('purchase', powder.code, { ...milligrams, ref: 'BUY-GLOBAL' }, 'جرام', '2.5 جرام', '25.00');
     await recordStock('purchase', customPowder.code, { ...milligrams, ref: 'BUY-CUSTOM' }, 'جرام', '5 جرام', '25.00');
-    const afterPurchases = await (await owner.request.get(origin + '/api/state?mode=live&month=' + assetMonth)).json();
+    const afterPurchases = await (await owner.request.get(origin + '/api/state?month=' + assetMonth)).json();
     assert.equal(afterPurchases.inventory.find((row) => row.code === powder.code).qty, 2500);
     assert.equal(afterPurchases.inventory.find((row) => row.code === customPowder.code).qty, 5000);
     assert.equal(Number(afterPurchases.unitConversions.find((row) => row.code === conversion.code).value), 0.001);
@@ -1808,26 +1819,26 @@ test('Next.js وNestJS وTypeORM من متصفحات المالك والموظف
     t.diagnostic('بقيت وحدة البيع بعد إلغاء البحث، وطلبت وحدة الشراء الجديدة معاملًا خاصًا بالصنف.');
 
     await editor.locator('button[type=submit]:enabled').waitFor();
-    await owner.locator('#mode').selectOption('demo');
-    await owner.locator('.sidebar [data-value=dashboard][aria-current=page]').waitFor();
+    assert.equal(await owner.locator('#mode').count(), 0);
+    await owner.goto(origin + '/', { waitUntil: 'domcontentloaded' });
     await nav(owner, 'units');
     await owner.locator('[data-action=unit-more]').click();
     const unitLinks = owner.locator('#item-results a[data-action=unit-edit]');
     assert.equal(await unitLinks.count(), 40);
-    assert.equal(new URL(await unitLinks.last().getAttribute('href'), origin).searchParams.get('mode'), 'demo');
+    assert.equal(new URL(await unitLinks.last().getAttribute('href'), origin).searchParams.get('mode'), null);
     await nav(owner, 'items');
-    checkRoute(owner, '/items', { mode: 'demo' });
+    checkRoute(owner, '/items', { mode: null });
     await owner.locator('#item-code').fill('F01');
     const filteredItem = owner.locator('#item-results a[data-action=item-edit][data-value=F01]');
-    const trainingHref = new URL(await filteredItem.getAttribute('href'), origin);
-    assert.equal(trainingHref.searchParams.get('mode'), 'demo');
-    assert.equal(trainingHref.hash, '#details');
+    const filteredHref = new URL(await filteredItem.getAttribute('href'), origin);
+    assert.equal(filteredHref.searchParams.get('mode'), null);
+    assert.equal(filteredHref.hash, '#details');
     await addItem.click();
-    const trainingUnit = await followRecord('f-unit');
-    await trainingUnit.locator('#unit-form').waitFor();
-    assert.equal(await trainingUnit.locator('#mode').inputValue(), 'demo');
-    await trainingUnit.close();
-    t.diagnostic('فتح السهم الوحدة في وضع التدريب وبقيت مسودات المشتريات عند تعديل السجلات المرتبطة.');
+    const unitPage = await followRecord('f-unit');
+    await unitPage.locator('#unit-form').waitFor();
+    assert.equal(new URL(unitPage.url()).searchParams.has('mode'), false);
+    await unitPage.close();
+    t.diagnostic('فتح السهم وحدة الصنف وبقيت مسودات المشتريات عند تعديل السجلات المرتبطة.');
 
     await transact(async ({ manager }) => {
       const entry = await manager

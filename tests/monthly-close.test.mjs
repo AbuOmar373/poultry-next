@@ -69,7 +69,7 @@ test('تقارير الإقفال الشهري من الحركات التجري�
   const { handle } = await import('../lib/server.mjs');
   const origin = 'http://localhost:3000';
   const chromium = await chromiumPath();
-  async function api(cookie, endpoint, body, expected = 200, mode = 'demo') {
+  async function api(cookie, endpoint, body, expected = 200, mode = 'live') {
     const url = new URL('/api/' + endpoint, origin);
     url.searchParams.set('mode', mode);
     const response = await handle(new Request(url, {
@@ -211,7 +211,7 @@ test('تقارير الإقفال الشهري من الحركات التجري�
   await t.test('عزل الأرشيف والملفات والعمليات بحسب المزرعة والوضع والدور الحالي', async () => {
     assert.equal((await api(worker, 'state?month=' + month)).monthlyReports, undefined);
     assert.deepEqual((await api(other, history)).reports, []);
-    assert.deepEqual((await api(owner, history, undefined, 200, 'live')).reports, []);
+    await api(owner, history, undefined, 400, 'demo');
     for (const endpoint of [history, preview, first, download]) {
       await api('', endpoint, undefined, 401);
       await api(worker, endpoint, undefined, 403);
@@ -219,7 +219,7 @@ test('تقارير الإقفال الشهري من الحركات التجري�
     for (const [endpoint, body] of [
       ['monthly-report/retry', retry], ['monthly-report/reconstruct', { month }], ['close', close], ['reopen', { reason: 'طلب' }],
     ]) await api(worker, endpoint, body, 403);
-    for (const [as, mode] of [[other, 'demo'], [owner, 'live']]) {
+    for (const [as, mode] of [[other, 'live'], [owner, 'demo']]) {
       for (const endpoint of [first, download]) await api(as, endpoint, undefined, [400, 403, 404], mode);
       await api(as, 'monthly-report/retry', retry, [400, 403, 404], mode);
     }
@@ -228,15 +228,16 @@ test('تقارير الإقفال الشهري من الحركات التجري�
   });
 
   await t.test('تكوين يناير المقفل سابقًا مرة واحدة من دون اختلاق واقعة إقفال أو تغيير الحركة', async () => {
-    // Recreate the pre-migration state with the same January inputs in the other dataset.
+    const historical = await api('', 'register', {
+      tenant: 'prior-farm', email: 'prior@example.test', username: 'owner', password,
+      name: 'مالك', farmName: 'المزرعة السابقة',
+    }, 201);
+    await loadReferenceFarm('prior-farm');
     await transact(async db => {
-      await db.prepare(`UPDATE datasets SET start='2026-01-01', closed_through='2026-01-31'
-        WHERE tenant_id='main' AND mode='live'`).run();
-      await db.prepare(`INSERT INTO events(tenant_id,mode,ref,date,type,payload,author,created)
-        SELECT tenant_id,'live',ref,date,type,payload,author,created FROM events
-        WHERE tenant_id='main' AND mode='demo' AND date<='2026-01-31' AND ref NOT IN ('DUP','FIX') ORDER BY seq`).run();
+      await db.prepare("UPDATE datasets SET closed_through='2026-01-31' WHERE tenant_id='prior-farm' AND mode='live'").run();
+      await db.prepare("DELETE FROM events WHERE tenant_id='prior-farm' AND date>'2026-01-31'").run();
     });
-    const live = (path, body) => api(owner, path, body, 200, 'live');
+    const live = (path, body) => api(historical, path, body);
     // A later approval has a known timestamp and user but did not close January.
     await withoutChromium(() => live('close', { ...close, month: '2026-02' }));
     const before = await live('state?month=' + month);
@@ -263,9 +264,9 @@ test('تقارير الإقفال الشهري من الحركات التجري�
     await api(other, 'settings', { start: '2026-01-01', name: 'المزرعة الثانية' });
     await api(other, 'event', { event: { type: 'capital', ref: 'CAP', amount: '100', date: '2026-01-01' } }, 201);
     await transact(async db => {
-      await db.prepare(`UPDATE datasets SET closed_through='2026-01-31' WHERE tenant_id='other-farm' AND mode='demo'`).run();
+      await db.prepare(`UPDATE datasets SET closed_through='2026-01-31' WHERE tenant_id='other-farm' AND mode='live'`).run();
       await db.prepare(`INSERT INTO audit(tenant_id,mode,action,actor,time,detail)
-        VALUES('other-farm','demo','close','former-owner',?,'2026-01 · نتيجة التشغيل (هللة): 0 · ميزان: 10000')`).run(time);
+        VALUES('other-farm','live','close','former-owner',?,'2026-01 · نتيجة التشغيل (هللة): 0 · ميزان: 10000')`).run(time);
     });
     const { report } = await withoutChromium(() => api(other, 'monthly-report/reconstruct', { month }));
     assert.partialDeepStrictEqual(report, { closedAt: time, closedBy: 'former-owner', reconstructed: true });
@@ -293,7 +294,11 @@ test('تقارير الإقفال الشهري من الحركات التجري�
   });
 
   await t.test('تصحيح اسم العرض في فاتورة لا يفصل دفعة العميل عن ذمته في التقرير', async () => {
-    const live = (endpoint, body, status = 200) => api(other, endpoint, body, status, 'live');
+    const customerFarm = await api('', 'register', {
+      tenant: 'customer-farm', email: 'customer@example.test', username: 'owner', password,
+      name: 'مالك', farmName: 'مزرعة العملاء',
+    }, 201);
+    const live = (endpoint, body, status = 200) => api(customerFarm, endpoint, body, status);
     const post = event => live('event', { event: { date: '2026-01-01', ...event } }, 201);
     await live('settings', { name: 'مزرعة الاختبار', start: '2026-01-01' });
     await post({ type: 'open_due', ref: 'AR', direction: 'ar', party: 'عميل', amount: 100 });

@@ -21,7 +21,7 @@ test('Tax documents are scoped, immutable and signed once before separate owner 
   const issuer = {name:'شركة الزراعة',street:'الملعب',building:'1234',district:'السلام',city:'الرياض',
     postalCode:'13200',crn:'1234512345',vat:'310000000000003'};
   const buyer = {...issuer,name:'العميل',vat:'310000000000013',crn:''};
-  const unit = {tenant, mode:'demo',environment:'simulation',deviceId:'sandbox-device',initialCounter:0,
+  const unit = {tenant, mode:'live',environment:'core',deviceId:'test-device',initialCounter:0,
     binarySecurityToken:'test-signing-token',secret:'test-secret-pass',issuer,sdk:await fakeSdk(dir)};
   const configure = units => { process.env.FARM_ZATCA_UNITS = JSON.stringify(units); };
   configure([unit]);
@@ -70,21 +70,21 @@ test('Tax documents are scoped, immutable and signed once before separate owner 
   }
   const accountant = await user('accountant'), worker = await user('worker');
   const post = (type,ref,values,status=201) =>
-    api(owner,'event?mode=demo',{event:{type,ref,date,...values}},status);
-  const endpoint = action => 'accounting/tax-'+action+'?mode=demo';
-  const state = () => api(owner,'state?mode=demo&month=2024-03');
+    api(owner,'event',{event:{type,ref,date,...values}},status);
+  const endpoint = action => 'accounting/tax-'+action;
+  const state = () => api(owner,'state?month=2024-03');
   const detail = (uuid,cookie=owner,status=200) =>
-    api(cookie,endpoint('document')+'&uuid='+uuid,undefined,status);
-  const consent = row => ({uuid:row.uuid,confirm:true,environment:'simulation',invoiceHash:row.invoiceHash});
+    api(cookie,endpoint('document')+'?uuid='+uuid,undefined,status);
+  const consent = row => ({uuid:row.uuid,confirm:true,environment:'core',invoiceHash:row.invoiceHash});
   const authorize = (action,row,status=201) => api(owner,endpoint(action),consent(row),status);
-  const voidRef = ref => api(owner,'void?mode=demo',{ref,reason:'اختبار'},400);
+  const voidRef = ref => api(owner,'void',{ref,reason:'اختبار'},400);
   const draft = async (ref,kind='simplified',status=201) => {
     const response = await api(accountant,endpoint('draft'),{ref,kind,buyer,issuer:{name:'ignored'},unitCode:'PCE',
       description:'عبوة',paymentCode:'10',qty:'500',total:100,icv:20},status);
     if (status === 201) return detail(response.uuid);
   };
 
-  await api(owner,'settings?mode=demo',{start:'2024-03-01',name:'اختبار'});
+  await api(owner,'settings',{start:'2024-03-01',name:'اختبار'});
   const item = {item:'F01',location:'MAIN',price:'20',qty:'20',party:'مورد'};
   await post('purchase','PO',item);
   const sale = {...item,product:'item',price:'40',qty:'2',party:buyer.name,taxRate:'15'};
@@ -96,9 +96,9 @@ test('Tax documents are scoped, immutable and signed once before separate owner 
   await post('sale','SALE-3',{...sale,invoiceRateRef:'QUOTE'});
   await draft('PO','standard',400);
   assert.equal((await state()).taxDocuments.configured,true);
-  assert.equal((await api(other,'state?mode=demo')).taxDocuments.configured,false);
-  assert.equal((await api(worker,'state?mode=demo')).taxDocuments,undefined);
-  assert.equal((await api(owner,'state')).taxDocuments.configured,false);
+  assert.equal((await api(other,'state')).taxDocuments.configured,false);
+  assert.equal((await api(worker,'state')).taxDocuments,undefined);
+  assert.equal((await api(owner,'state')).taxDocuments.environment,'core');
   await api(worker,endpoint('draft'),{ref:'SALE-1'},403);
   const first = await draft('SALE-1','standard');
   assert.equal(first.status,'draft');
@@ -108,12 +108,12 @@ test('Tax documents are scoped, immutable and signed once before separate owner 
   assert.equal(first.qr,'');
   await detail(first.uuid,worker,403);
   await detail(first.uuid,other,400);
-  await api(owner,'accounting/tax-document?uuid='+first.uuid,undefined,400);
+  await api(owner,'accounting/tax-document?mode=demo&uuid='+first.uuid,undefined,400);
   await draft('SALE-1','standard',400);
   await voidRef('SALE-1');
   await post('electronic_record','EXTERNAL',{invoice:'SALE-1',externalRef:'FAKE'},400);
   await api(accountant,endpoint('sign'),consent(first),403);
-  await api(owner,endpoint('sign'),{...consent(first),environment:'core'},400);
+  await api(owner,endpoint('sign'),{...consent(first),environment:'simulation'},400);
   await api(owner,endpoint('sign'),{...consent(first),confirm:false},400);
   await api(owner,endpoint('sign'),{...consent(first),invoiceHash:'old'},400);
   await authorize('send',first,400);
@@ -189,14 +189,14 @@ test('Tax documents are scoped, immutable and signed once before separate owner 
   const ledger = await state();
   assert.equal(ledger.taxDocuments.rows.length,5);
   assert.equal(ledger.invoices.find(r=>r.ref==='SALE-1').balance,4600);
-  const archive = await api(owner,'backup?mode=demo');
+  const archive = await api(owner,'backup');
   assert.equal(archive.taxDocuments.length,5);
-  assert.equal((await api(owner,'backup')).taxDocuments.length,0);
-  assert.equal((await api(other,'backup?mode=demo')).taxDocuments.length,0);
+  await api(owner,'backup?mode=demo',undefined,400);
+  assert.equal((await api(other,'backup')).taxDocuments.length,0);
   assert.ok(archive.audit.some(r=>r.action==='eInvoice' && r.detail.includes('cleared')));
   assert.equal(calls.length,5);
   for (const {url,headers} of calls) {
-    assert.match(url,/^https:\/\/gw-fatoora\.zatca\.gov\.sa\/e-invoicing\/simulation\/invoices\/(reporting|clearance)\/single$/);
+    assert.match(url,/^https:\/\/gw-fatoora\.zatca\.gov\.sa\/e-invoicing\/core\/invoices\/(reporting|clearance)\/single$/);
     assert.equal(headers.Authorization,'Basic '+auth);
   }
 
@@ -287,7 +287,7 @@ test('Tax documents are scoped, immutable and signed once before separate owner 
   });
 
   await t.test('تأخذ المسودة الإلكترونية نسبة الصنف من الفاتورة المعتمدة بعد تعديل القالب',async () => {
-    const save=(rate,version)=>api(owner,'accounting/professional?mode=demo',{
+    const save=(rate,version)=>api(owner,'accounting/professional',{
       kind:'item-tax-template',code:'FEED',version,values:{name:'علف',rows:[{account:'213',rate}]},
     });
     await save('15',0);

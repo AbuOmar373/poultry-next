@@ -6,7 +6,7 @@ import { buildMonthlyReport } from '../lib/monthly-report.mjs';
 import { exportCostCards, renderCostCards } from '../app/reports/_components/cost-card.js';
 import { createFormat } from '../app/_components/format.js';
 import { createWidgets } from '../app/_components/controls.js';
-import demo from './fixtures/demo.json' with { type: 'json' };
+import referenceLedger from './fixtures/reference-ledger.json' with { type: 'json' };
 
 function farm(events) {
   return {
@@ -20,11 +20,11 @@ const opening = { type: 'open_flock', ref: 'OF', code: 'A', barn: 'H1', count: 1
 const wage = { type: 'expense', ref: 'W', flock: 'A', category: 'أجور', wages: 'yes', party: 'عامل', amount: 40 };
 
 test('بطاقة الشهر تفصل الشراء والنقل وتطابق تقريري يناير وفبراير دون المساس بالإقفال', () => {
-  const data = { ...demo, costItems: defaultCostItems() };
+  const data = { ...referenceLedger, costItems: defaultCostItems() };
   for (const month of ['2026-01', '2026-02']) {
     const result = compute(data, month);
     const [card] = result.costCards;
-    const previous = buildMonthlyReport(demo, month);
+    const previous = buildMonthlyReport(referenceLedger, month);
     assert.deepEqual(buildMonthlyReport(data, month, result), previous);
     for (const key of ['opening', 'additions', 'closing', 'transferred'])
       assert.equal(card[key], previous.flocks[0].rearing[key]);

@@ -18,10 +18,10 @@ export function createListeners(ui) {
   const { loginScreen } = ui.login;
   const {
     isLoginPath, currentURL, canLeave, writeURL, selectRoute, address, loadRoute,
-    farmPreference, masterDirty,
+    masterDirty,
   } = ui.routing;
   const {
-    itemDialogBusy, masterDesks, itemDesk, groupDesk, unitDesk, categoryDesk, conversionDesk,
+    itemDialogBusy, itemDesk, groupDesk, unitDesk, categoryDesk, conversionDesk,
   } = ui.masters;
   const { showView } = ui.workspace;
   const { draw } = ui.shell;
@@ -62,24 +62,22 @@ export function createListeners(ui) {
     }
     const account = model.user;
     const previous = {
-      page: model.page, mode: model.mode, month: model.month, reportTab: model.reportTab,
+      page: model.page, month: model.month, reportTab: model.reportTab,
       flockFilter: model.flockFilter, ledgerAccount: model.ledgerAccount, translationView: model.translationView,
       search: model.search, accountingPath: model.accountingPath,
     };
     model.loading = true;
     try {
       selectRoute(farmRoute(address()));
-      if (previous.mode !== model.mode || previous.month !== model.month ||
+      if (previous.month !== model.month ||
           bankStart(previous.accountingPath)!==bankStart(model.accountingPath) ||
           clearancePath(previous.accountingPath)!==clearancePath(model.accountingPath) ||
           ['settings', 'audit', 'subscription'].includes(model.page)) {
         const view = await loadRoute();
         if (account !== model.user) return;
-        if (previous.mode !== model.mode) for (const desk of Object.values(masterDesks)) desk.reset();
         showView(view);
-        farmPreference('farmMode', model.mode);
       } else draw();
-      if (previous.translationView && model.page === 'settings' && !model.translationView && previous.mode === model.mode)
+      if (previous.translationView && model.page === 'settings' && !model.translationView)
         previous.translationView.restore?.();
     } catch (error) {
       if (account !== model.user) return;

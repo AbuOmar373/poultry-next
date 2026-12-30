@@ -4,7 +4,7 @@ import {clearanceRows,clearanceSnapshot} from '../public/bank-clearance.js';
 import {payload,render} from '../app/accounts/_components/banking/clearance.js';
 import {day,due,later,period,setup,entry,sync,match,bankRow,leg} from './fixtures/bank-wallet.mjs';
 
-const path='accounting/bank-clearance?mode=demo';
+const path='accounting/bank-clearance?mode=live';
 const query={from:period.from,to:period.to,basis:'posting',includeCleared:true,includeInvoices:false,precision:2};
 const cash={...query,cashAccount:'111',currency:'SAR'};
 const usd={...query,fxAccount:'111',currency:'USD'};
@@ -69,8 +69,8 @@ test('تحديث تواريخ المطابقة يدويًا على دفعات ف
     assert.equal((await select(cash,'JV'))[0].clearanceRef,updated.clearanceRef);
   });
   await t.test('تصفية تاريخ مرجع السند ورفض تاريخ مبكر حتى مع تطابق تاريخ الترحيل',async()=>{
-    await post('master?mode=demo',{kind:'account',value:{code:'119',cash:true,group:'asset',name:'Bank'}});
-    await post('accounting/payment-entry?mode=demo',{action:'submit',version:0,event:{type:'transfer',
+    await post('master?mode=live',{kind:'account',value:{code:'119',cash:true,group:'asset',name:'Bank'}});
+    await post('accounting/payment-entry?mode=live',{action:'submit',version:0,event:{type:'transfer',
       date:day,ref:'TR',cashAccount:'111',toAccount:'119',amount:'1',referenceNo:'REF-1',referenceDate:due}});
     const scope={...cash,basis:'reference',from:due,to:due};
     const [tr]=await rows(scope);
@@ -111,7 +111,7 @@ test('تحديث تواريخ المطابقة يدويًا على دفعات ف
     const [linked]=await select(usd,'TRADE');
     assert.equal(linked.clearanceRef,'LOCKED');
     await save(usd,[edit(linked,null)],400);
-    await post('close?mode=demo',{month:'2024-03',confirmed:true},200);
+    await post('close?mode=live',{month:'2024-03',confirmed:true},200);
     const [current]=await select(cash,'JV');
     await save(cash,[edit(current,null)],403);
     assert.equal((await select(cash,'JV'))[0].clearanceRef,current.clearanceRef);

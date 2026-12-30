@@ -1,4 +1,3 @@
-import { loadReferenceFarm } from './fixtures/reference-farm.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -62,10 +61,10 @@ test('نصوص المدخلات حسب لغة الموقع', async (t) => {
   const state = (language, options) => request('state', language, undefined, options);
   const password = 'Test-input-texts-123';
   await request('setup', 'ar', { username: 'owner', name: 'المالك', password }, { status: 201 });
+  await request('settings', 'ar', { start: '2025-01-01', name: 'مزرعتي' });
   const { start } = await state('ar');
-  await loadReferenceFarm();
 
-  await t.test('لغة اسم المستخدم مستقلة عن تفضيله، والاسم مشترك بين وضعي التشغيل', async () => {
+  await t.test('لغة اسم المستخدم مستقلة عن تفضيله', async () => {
     for (const [role, name] of [
       ['accountant', 'Accountant'],
       ['worker', 'Worker'],
@@ -74,7 +73,7 @@ test('نصوص المدخلات حسب لغة الموقع', async (t) => {
       await request('users', 'en', { ...credentials, name, role, language: 'hi' }, { status: 201 });
       await request('login', 'ar', credentials);
     }
-    await edit('hi', 'user', 'accountant', { name: 'लेखाकार' }, { mode: 'demo' });
+    await edit('hi', 'user', 'accountant', { name: 'लेखाकार' });
     const listed = async (language) =>
       (await request('users', language)).users.find((u) => u.username === 'accountant');
     assert.equal((await listed('en')).name, 'Accountant');
@@ -173,19 +172,11 @@ test('نصوص المدخلات حسب لغة الموقع', async (t) => {
     assert.ok(inputTexts.some((x) => x.kind === 'event' && x.language === 'ar' && x.value === purchase.party));
   });
 
-  await t.test('فصل التجربة عن البيانات الفعلية ومنع تعديل المستند المقفل أو الملغى', async () => {
-    const demo = { mode: 'demo' };
-    await edit('en', 'barn', 'H01', { name: 'Demo barn' }, demo);
-    await edit('en', 'event', 'AS-001', { name: 'Demo site' }, demo);
-    await edit('en', 'event', 'AS-001', { category: 'equipment' }, { ...demo, status: 400 });
-    const sample = await state('en', demo);
-    assert.equal(sample.assets.find((a) => a.code === 'A001').name, 'Demo site');
-    assert.equal(sample.barns[0].name, 'Demo barn');
-    assert.equal((await state('en')).barns[0].name, 'North barn');
-    await request('close', 'en', { month: '2026-06', confirmed: true }, demo);
-    await edit('en', 'event', 'AS-001', { name: 'Locked' }, { ...demo, status: 400 });
+  await t.test('منع تعديل المستند المقفل أو الملغى', async () => {
     await request('void', 'ar', { ref: 'EXP', reason: 'اختبار إلغاء' });
     await edit('en', 'event', 'EXP', { category: 'Voided' }, { status: 400 });
+    await request('close', 'en', { month: start.slice(0, 7), confirmed: true });
+    await edit('en', 'event', 'INV', { party: 'Locked' }, { status: 400 });
   });
 
   await t.test('رفض تجاوز الصلاحيات وتعديل المعرّفات والأرقام والوحدات الثابتة واللغات غير المدعومة', async () => {

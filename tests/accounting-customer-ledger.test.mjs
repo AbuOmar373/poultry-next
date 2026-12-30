@@ -9,7 +9,7 @@ const e=(type,ref,fields,date=start)=>({type,ref,date,...fields});
 const purchase=e('purchase','P',{item:'F',location:'MAIN',qty:'5',price:'10',party:'Client'});
 const sale={...purchase,type:'sale',ref:'S',product:'item'};
 function farm(events,extra={}) {
-  const data={start,events,mode:'demo',barns:[],items:[{code:'F',group:'feed'}],locations:[{code:'MAIN'}],...extra};
+  const data={start,events,mode:'live',barns:[],items:[{code:'F',group:'feed'}],locations:[{code:'MAIN'}],...extra};
   return {...data,...compute(data,'2025-03')};
 }
 function run(state,options={},params={}) {

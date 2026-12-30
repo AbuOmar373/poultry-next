@@ -82,7 +82,7 @@ export async function submitReceivables(ui,open,form) {
   const ranges=ageingRanges(data.get('arRanges')?.trim() || model.state.accountingSettings?.ageingRange);
   if (!ranges) return warn(tr('أدخل حدودًا متزايدة للأعمار وافصل بينها بفواصل.'));
   const date=data.get('arDate');
-  if (!ledgerDate(date) || date<model.state.start || model.mode==='live' && date>ui.format.today())
+  if (!ledgerDate(date) || date<model.state.start || date>ui.format.today())
     return warn(tr('اختر فترة صحيحة ضمن تواريخ الدفتر.'));
   for (const key of ['status','book','account'])
     if (data.get(key)) params.set(key,data.get(key));

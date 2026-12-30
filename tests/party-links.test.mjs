@@ -91,8 +91,7 @@ test('ترتبط الحركات والإعدادات بالطرف المختار
     await post('unlink_payment', 'DETACHED', { transactionRef: 'RECEIPT', invoice: 'AR', note: 'Reassign' });
     const advance = { ...cash, direction: 'ar', partyRef: 'DETACHED' };
     await post('advance', 'INVALID', { ...advance, partyRef: 'RECEIPT' }, 400);
-    const demo = await request('state?mode=demo');
-    await request('event?mode=demo', { event: { ...advance, type: 'advance', ref: 'INVALID', date: demo.start } }, 400);
+    await request('event?mode=demo', { event: { ...advance, type: 'advance', ref: 'INVALID', date: advance.date } }, 400);
     await post('advance', 'LINKED', advance);
     assert.equal((await post('advance', 'LINKED', advance)).alreadySaved, true);
     const linked = data => data.collections.advances.find(row => row.ref === 'LINKED');

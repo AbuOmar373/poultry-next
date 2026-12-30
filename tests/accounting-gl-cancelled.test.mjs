@@ -88,7 +88,7 @@ test('أرشيف حركات الأستاذ الملغاة يطابق أصل ال
   assert.equal(rows.find(r=>r.ref==='J').accountNames['595'],'النقل');
   assert.equal(after.accounts['595'][0],'نقل الطيور');
   assert.deepEqual((await state(owner,'2025-01')).cancelledLedger,[]);
-  assert.deepEqual((await api('state?mode=demo&month='+today().slice(0,7))).cancelledLedger,[]);
+  await api('state?mode=demo',undefined,400);
   await api('users',{username:'warehouse',name:'المخزن',role:'warehouse',password},201);
   const staff=await api('login',{tenant,username:'warehouse',password},200,'');
   assert.equal((await state(staff)).cancelledLedger,undefined);

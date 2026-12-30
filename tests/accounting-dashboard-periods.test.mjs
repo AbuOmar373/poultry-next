@@ -43,7 +43,7 @@ test('تجميع الأرباح والمصروفات بحسب ربع السنة 
 test('مرشحات اللوحة مستقلة عن بقية المسارات ولا تقبل تواريخ غير موجودة',()=>{
   const path = '/accounts/dashboard';
   const opts = {salesRange:'custom',salesStart:'2024-02-29',salesEnd:'2024-03-31',salesInterval:'weekly',
-    account:'fx:USD-1',budgetInterval:'quarterly',mode:'demo',month:'2024-03'};
+    account:'fx:USD-1',budgetInterval:'quarterly',month:'2024-03'};
   const query = new URLSearchParams(opts);
   assert.deepEqual(Object.fromEntries(farmRoute(path+'?'+query).params),opts);
   assert.equal(farmRoute(path+'?salesRange=active&salesStart=2025-02-29&bankEnd=secret&profitInterval=daily').url,path);

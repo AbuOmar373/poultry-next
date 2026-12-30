@@ -27,7 +27,7 @@ const cleared = [
 const detached = [...cleared,event('unlink_payment','UNDO',{transactionRef:'PAY',invoice:'P',note:'Review'})];
 
 function context(events,view='unreconcile-payment') {
-  const data = {start:date,mode:'demo',events,barns:[],locations:[{code:'MAIN'}],items:[{code:'F',group:'feed'}]};
+  const data = {start:date,mode:'live',events,barns:[],locations:[{code:'MAIN'}],items:[{code:'F',group:'feed'}]};
   const state = {...data,...compute(data,'2026-01'),closedThrough:''};
   const E = v => String(v).replaceAll('<','&lt;');
   const ctx = {state,view,TYPE:TYPES,tr:String,month:'2026-01',today:()=>date,defaultDate:()=>date,newRef:String,

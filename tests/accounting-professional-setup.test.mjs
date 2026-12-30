@@ -86,7 +86,7 @@ test('دليل مراكز التكلفة يجمع الفروع ويمنع الت
   const post = (ref, target, value) => ({type:'journal', date, ref, center:target, note:'Income',
     lines:[{account:'111', debit:value}, {account:'406', credit:value}]});
   const ledger = events => {
-    const data = {...farm(), events, start:date, mode:'demo', locations:[], items:[], barns:[]};
+    const data = {...farm(), events, start:date, mode:'live', locations:[], items:[], barns:[]};
     return {...data, ...compute(data, month)};
   };
   assert.throws(() => ledger([center('X','X',true)]));
@@ -112,7 +112,7 @@ test('يحصر تصنيف دفتر الأستاذ القيود والأرصدة 
   const month = '2026-01';
   const event = { type:'capital', date: month + '-01', ref:'CAP', cashAccount:'111', amount:'128' };
   const category = record('account-category', 'cash', {name:'Cash',group:'asset',accounts:['111']});
-  const data = {...farm(), start:event.date, events:[event], mode:'demo', items:[], barns:[], locations:[]};
+  const data = {...farm(), start:event.date, events:[event], mode:'live', items:[], barns:[], locations:[]};
   const state = {...data, ...compute(data, month), professional:[category]};
   const url = '/accounts/general-ledger?account=301&category=cash&desk=professional';
   const route = farmRoute(url);
@@ -129,7 +129,7 @@ test('يحصر تصنيف دفتر الأستاذ القيود والأرصدة 
 });
 
 test('تحفظ طباعة الفاتورة بيانات الشركة وقت الإصدار وتحمي المدخلات', () => {
-  const data = { ...farm(), name:'Farm', start:'2026-01-01', mode:'demo', barns:[],
+  const data = { ...farm(), name:'Farm', start:'2026-01-01', mode:'live', barns:[],
     locations:[{code:'MAIN', name:'Store'}], items:[{code:'F', group:'feed', unit:'kg', name:'Feed'}] };
   const values = {name:'Company <A>', abbr:'A', email:'test@example.test', registration:'R123', taxId:'T123'};
   data.professional.push(record('company', 'company', values));
