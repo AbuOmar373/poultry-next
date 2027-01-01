@@ -1,5 +1,6 @@
 import { currencyPrecision, moneyScale } from '../../../public/base-currency.js';
 import { invoiceAmount } from './index.js';
+import { installmentField } from './payments/installments.js';
 
 export function createFinanceForm(ui) {
   const { model } = ui;
@@ -34,14 +35,15 @@ export function createFinanceForm(ui) {
         break;
       case 'receive':
       case 'pay': {
-        const opts = (model.state.invoices ?? [])
-          .filter((i) => i.side === (t === 'pay' ? 'ap' : 'ar') && i.balance > 0)
-          .map((i) => [
+        const bills = (model.state.invoices ?? [])
+          .filter((i) => i.side === (t === 'pay' ? 'ap' : 'ar') && i.balance > 0);
+        const opts = bills.map((i) => [
             i.ref,
             i.ref + ' · ' + i.party + ' ' + tr('· باقي') + ' ' +
               (i.foreign ? invoiceAmount(i, model.state) + ' ' + i.foreign.currency : F(i.balance / moneyScale(model.state), currencyPrecision(model.state)) + ' ' + tr('ريال')),
           ]);
-        specific = [sf('invoice', tr('الفاتورة المستحقة'), opts, choose(opts)), amount()];
+        specific = [sf('invoice', tr('الفاتورة المستحقة'), opts, choose(opts)), amount(),
+          ...installmentField(model.state,sf,tr,bills)];
         help = tr('القبض أو السداد يخفض الذمة فقط، ويمكن أن يكون جزئيًا.');
         break;
       }

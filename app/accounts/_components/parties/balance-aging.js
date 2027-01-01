@@ -1,6 +1,8 @@
 import {ledgerPostings} from '../reports/gl-report.js';
 import {ledgerDate} from '../../../../public/ledger-filters.js';
 import {dimensionKey} from '../../../../public/accounting-dimensions.js';
+import {receivableVouchers} from './receivable-ledger.js';
+import {receivableTerms} from './receivable-age.js';
 
 // A settlement outside the selected dates (or in another book/center) can
 // change invoice.balance. Use only posted control-account legs for amounts.
@@ -33,8 +35,43 @@ function outstanding(state,ledger,ar) {
     }
     documents.get(id).balance+=ar?line.debit-line.credit:line.credit-line.debit;
   }
-  return [...documents.values()].filter(row=>row.balance).sort((a,b)=>
-    (a.due || '9999').localeCompare(b.due || '9999') || a.date.localeCompare(b.date) || a.ref.localeCompare(b.ref));
+  return [...documents.values()].filter(row=>row.balance);
+}
+
+function installments(ctx,ledger,rows,ar) {
+  const {state}=ctx;
+  const templates=new Set(state.setup?.filter(t=>t.type==='payment_term' && t.installments?.length).map(t=>t.ref));
+  if (!templates.size) return rows;
+  const refs=new Set(state.events.filter(e=>templates.has(e.termRef)).map(e=>e.ref));
+  if (!rows.some(r=>r.balance>0 && refs.has(r.ref))) return rows;
+  // Read scoped book amounts before translating the closing balance. A
+  // partial refund also needs the cash leg outside the selected control.
+  const params=new URLSearchParams(ctx.params);
+  params.delete('account');
+  params.delete('glCurrency');
+  const from=params.get('glFrom')?.slice(0,7) || state.month;
+  const scoped=ledgerPostings({...ctx,params},from);
+  const vouchers=receivableVouchers(state,scoped.postings,[],{
+    reportDate:ledger.last,payable:!ar,partyCurrency:ledger.useOriginal && ledger.currency!==ledger.fx.base,
+  });
+  const byRef=new Map(vouchers.filter(v=>v.account===ledger.account && refs.has(v.ref)).map(v=>[v.ref,v]));
+  return rows.flatMap(row=>{
+    const voucher=byRef.get(row.ref);
+    if (!voucher || voucher.outstanding<=0 || row.balance<=0) return [row];
+    const parts=receivableTerms(voucher,state).filter(p=>p.outstanding>0);
+    if (parts.reduce((n,p)=>n+p.outstanding,0)!==voucher.outstanding) return [row];
+    // Cumulative shares keep translated buckets equal to the exact GL
+    // closing balance even when a conversion rounds at the invoice level.
+    let through=0n,previous=0;
+    const total=BigInt(voucher.outstanding);
+    return parts.map(part=>{
+      through+=BigInt(part.outstanding);
+      const next=Number((through*BigInt(row.balance)+total/2n)/total);
+      const balance=next-previous;
+      previous=next;
+      return {...row,balance,due:part.due,termIndex:part.termIndex};
+    }).filter(p=>p.balance);
+  });
 }
 
 export function renderBalanceAging(ctx,exporting=false) {
@@ -47,8 +84,12 @@ export function renderBalanceAging(ctx,exporting=false) {
   const invalid=node?.isGroup || ledger.selection.length!==1 || type!==(ar?'Receivable':'Payable');
   const error=ledger.error || (invalid?tr('لا توجد حسابات مطابقة'):'');
   if (error) return exporting?ctx.toast?.(error,true):panel(error,'',link(view,tr('مسح الفلاتر'),{}));
-  const rows=outstanding(state,ledger,ar);
   const movements=flags.has('noOpening');
+  const documents=outstanding(state,ledger,ar);
+  const rows=movements ? documents : installments(ctx,ledger,documents,ar);
+  rows.sort((a,b)=>(a.due || '9999').localeCompare(b.due || '9999') ||
+    a.date.localeCompare(b.date) || a.ref.localeCompare(b.ref));
+  const terms=rows.some(row=>row.termIndex);
   const scale=10**fxPrecision;
   const ranges=[tr('غير متأخر'),tr('١–٣٠ يومًا'),tr('٣١–٦٠ يومًا'),tr('٦١–٩٠ يومًا'),tr('٩١–١٢٠ يومًا'),
     tr('أكثر من ١٢٠ يومًا'),tr('دون تحديد'),ar?tr('الرصيد الدائن'):tr('الرصيد المدين')];
@@ -68,8 +109,10 @@ export function renderBalanceAging(ctx,exporting=false) {
     return exporting?ctx.toast?.(message,true):panel(message,'',link(view,tr('مسح الفلاتر'),{}));
   }
   const heads=[tr('المرجع'),tr('الطرف'),tr('التاريخ'),tr('تاريخ الاستحقاق'),
+    ...(terms?[tr('القسط')]:[]),
     ...(movements?[]:[tr('أيام التأخير'),tr('العمر')]),movements?tr('حركة الفترة'):tr('الرصيد الختامي')];
   const cells=row=>[row.ref,row.party || tr('دون تحديد'),row.date,row.due,
+    ...(terms?[row.termIndex ?? '']:[]),
     ...(movements?[]:[row.days ?? '',row.range])];
   if (exporting) return ctx.csv([view,account,first,last,currency].join('-'),
     [tr('الحساب'),tr('العملة'),...heads],rows.map(row=>[account,currency,...cells(row),row.balance/scale]));
@@ -81,6 +124,7 @@ export function renderBalanceAging(ctx,exporting=false) {
   const label=movements?tr('حركة الفترة')+' · '+first+' – '+last:tr('الأرصدة حتى {date}',{date:last});
   const side=ar?'ar':'ap';
   const scoped={account,[side+'Date']:last};
+  if (terms) scoped[side+'Flags']='terms';
   if (ledger.filters.book) scoped.book=ledger.filters.book;
   const centers=[...new Set([...(ledger.filters.center?[ledger.filters.center]:[]),...ledger.extra.center ?? []])];
   const dimensions={center:centers,project:ledger.projects};

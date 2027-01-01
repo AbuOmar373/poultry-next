@@ -1,4 +1,7 @@
 import React from 'react';
+import './stock/_components/customs.css';
+import './stock/_components/custom-fields.css';
+import './stock/_components/frappe-sync.css';
 import { pageLanguage } from './language';
 import { farmStyles } from './farm-assets';
 
@@ -17,6 +20,19 @@ export default async function RootLayout({ children }) {
         <link rel="stylesheet" href="/stock.css" />
         <link rel="stylesheet" href="/stock-warehouses.css" />
         <link rel="stylesheet" href="/stock-reports.css" />
+        <link rel="stylesheet" href="/stock-pickups.css" />
+        <link rel="stylesheet" href="/stock-routes.css" />
+        <link rel="stylesheet" href="/stock-quality.css" />
+        <link rel="stylesheet" href="/stock-voucher.css" />
+        <link rel="stylesheet" href="/stock-production.css" />
+        <link rel="stylesheet" href="/stock-shop-floor.css" />
+        <link rel="stylesheet" href="/stock-payroll.css" />
+        <link rel="stylesheet" href="/stock-approvals.css" />
+        <link rel="stylesheet" href="/stock-inventory-dimensions.css" />
+        <link rel="stylesheet" href="/stock-fulfilments.css" />
+        <link rel="stylesheet" href="/stock-trade-orders.css" />
+        <link rel="stylesheet" href="/stock-parties.css" />
+        <link rel="stylesheet" href="/stock-notifications.css" />
         <link rel="stylesheet" href="/accounting-lines.css" />
         <link rel="stylesheet" href="/accounting-payments.css" />
         <link rel="stylesheet" href="/accounting-journals.css" />
@@ -35,6 +51,10 @@ export default async function RootLayout({ children }) {
         <link rel="stylesheet" href="/accounting-company.css" />
         <link rel="stylesheet" href="/accounting-fiscal.css" />
         <link rel="stylesheet" href="/accounting-centers.css" />
+        <link rel="stylesheet" href="/accounting-dimension-editor.css" />
+        <link rel="stylesheet" href="/accounting-dimensions.css" />
+        <link rel="stylesheet" href="/accounting-categories.css" />
+        <link rel="stylesheet" href="/accounting-category-editor.css" />
         <link rel="stylesheet" href="/accounting-company-dashboard.css" />
         <link rel="stylesheet" href="/accounting-budgets.css" />
         <link rel="stylesheet" href="/accounting-allocation.css" />

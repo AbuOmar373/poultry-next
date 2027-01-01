@@ -1,4 +1,5 @@
 import { baseCurrency, currencyPrecision, moneyScale } from '../../../../public/base-currency.js';
+import { overdueAmount } from '../../../../public/stock-payment-terms.js';
 import { creditMenu as menu } from '../extension-menus.js';
 import { invoiceCutoff } from './statements.js';
 
@@ -27,10 +28,10 @@ function balances(state, side, cutoff) {
     if (advance) g.credit += row.balance;
     else {
       g.open += row.balance;
-      if ((row.dueDate || row.date) < cutoff) g.overdue += row.balance;
+      g.overdue += overdueAmount(row,cutoff);
     }
     const {currency,precision,balance} = row.foreign ?? {currency:baseCurrency(state),precision:currencyPrecision(state),balance:row.balance};
-    g.lines.push({ date: row.date, ref: row.ref, due: advance ? '' : row.dueDate || row.date,
+    g.lines.push({ date: row.date, ref: row.ref, due: advance ? '' : row.nextDueDate || row.dueDate || row.date,
       value: advance ? -row.balance : row.balance, currency, precision, balance });
   }
   for (const i of state.invoices) add(key(i), i, false);

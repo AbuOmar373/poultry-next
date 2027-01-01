@@ -1,4 +1,5 @@
 import { baseCurrency, currencyPrecision, moneyScale } from '../../../../public/base-currency.js';
+import { overdueAmount } from '../../../../public/stock-payment-terms.js';
 import { collectDimensions, dimensionPrefix } from '../../../../public/accounting-dimensions.js';
 import { collectionsMenu as menu } from '../extension-menus.js';
 import { reconcilePayments } from '../../_api/ledger.js';
@@ -6,6 +7,8 @@ import { invoiceCutoff } from './statements.js';
 import { setupFields } from '../ledger/templates.js';
 import { baseOption, selectQuote } from '../ledger/forms.js';
 import { activePurchaseHolds, matchableAdvances, matchesAdvance, priceMatches, proposedMatches } from './matching.js';
+import { installmentField, installmentLabel } from '../payments/installments.js';
+import { installmentLimit } from '../payments/allocation.js';
 import {
   advanceAllocation, advanceRate, crossAdvanceAllocation, maxAdvanceAllocation, minorUnits,
   remittanceAllocation, toHalalas, walletTransfer,
@@ -43,7 +46,7 @@ function linkedPayments(state) {
   const cheques = new Map(state.banking.cheques.map(ch=>[ch.paymentRef,ch]));
   const detached = new Set(state.collections.detached);
   return state.events.filter(e=>['receive','pay','allocate_advance'].includes(e.type)).map(e=>{
-    const bill = docs.get(e.invoice), s = priced.get(e.ref);
+    const bill = docs.get(e.invoice), s = priced.get(e.ref) ?? e.postedAllocation;
     const value = s?.value ?? records.get(e.ref).value, applied = s?.applied ?? value;
     const amount = s?.invoiceAmount ?? s?.foreign?.amount ?? s?.amount ?? applied;
     const blocked = applied > bill.paid || (bill.foreign && amount > bill.foreign.paid);
@@ -66,7 +69,7 @@ function eligible(state, type, cutoff, source) {
     if (type === 'payment_order') return bill.side === 'ap';
     if (bill.side !== 'ar') return false;
     if (type === 'invoice_finance') return !loans.some(r => r.balance && r.invoice === bill.ref);
-    return type !== 'dunning' || bill.dueDate < cutoff;
+    return type !== 'dunning' || overdueAmount(bill,cutoff)>0;
   });
 }
 
@@ -217,7 +220,7 @@ export function render(ctx, exporting) {
   const holds = activePurchaseHolds(state,cutoff);
   const rows = reminders.filter(r => r.type === type).map(r => {
     const bill = docs.get(r.invoice);
-    return [r.date,ref(r.ref),ref(r.invoice),bill.party,bill.dueDate,money(r.amount),money(bill.balance),
+    return [r.date,ref(r.ref),ref(r.invoice),bill.party,r.dueDate ?? bill.dueDate,money(r.amount),money(bill.balance),
       btn(tr('معاينة'),'acc-collections-preview',r.ref,'small') + bankLink(r) +
       (bill.balance && !holds.has(bill.ref) ? btn(bill.side === 'ar' ? tr('قبض') : tr('سداد'),'settle',bill.ref,'small') : '')];
   });
@@ -368,12 +371,24 @@ function bindAllocation(form,{state,tr,F},advance) {
     const valid = bill && matchesAdvance(advance,bill) && bill.date<=date.value && advance.date<=date.value;
     invoice.setCustomValidity(invoice.value && !valid ? tr('راجع تاريخ الفاتورة والطرف والرصيد.') : '');
     const refs = {paymentRateRef:paymentRateRef.value,settlementRateRef:settlementRateRef.value};
-    const max = valid && from && to && maxAdvanceAllocation(advance,bill,quotes,date.value,refs,base);
+    const selectPart=form.elements.installmentNo;
+    if (selectPart && (!event || name==='invoice' || event.type==='draft-restored')) {
+      if (name==='invoice') selectPart.value='';
+      selectPart.closest('.field').hidden=selectPart.disabled=!bill?.paymentSchedule?.length;
+      for (const option of selectPart.options) {
+        if (!option.value) continue;
+        const label=installmentLabel({state,tr,F},bill,Number(option.value),true);
+        option.hidden=option.disabled=!label || !installmentLimit(bill,option.value);
+        option.textContent=option.disabled?tr('غير متاح')+' · '+option.value:label;
+      }
+    }
+    const cap=bill && installmentLimit(bill,selectPart?.value);
+    const max = valid && from && to && maxAdvanceAllocation(advance,bill,quotes,date.value,refs,base,cap);
     amount.max = decimal(max?.amount ?? balance,precision);
-    if (name!=='amount' && event?.type!=='draft-restored' && (!amount.value || amount.value===suggested))
+    if (name!=='amount' && event?.type!=='draft-restored' && (!amount.value || amount.value===suggested || name==='installmentNo'))
       amount.value = suggested = max ? amount.max : '';
     const minor = minorUnits(amount.value,precision);
-    const price = valid && from && to && minor && crossAdvanceAllocation(advance,bill,minor,quotes,date.value,refs,base);
+    const price = max && minor && minor<=max.amount && crossAdvanceAllocation(advance,bill,minor,quotes,date.value,refs,base);
     amount.setCustomValidity(amount.value && !price ? invalid : '');
     invoiceAmount.closest('.field').hidden = invoiceAmount.disabled = !cross;
     invoiceAmount.value = cross && price ? decimal(price.invoiceAmount,target?.precision ?? currencyPrecision(base)) : '';
@@ -516,7 +531,7 @@ export function open(ctx, action, source) {
     const bill = state.invoices.find(i => i.ref === r.invoice);
     const notice = state.setup.find(row => row.ref === original.noticeType);
     const lines = [[tr('المرجع'), E(r.ref)], [tr('التاريخ'), E(r.date)], [tr('الطرف'),E(bill.party)],
-      [tr('الفاتورة'),E(bill.ref)],[tr('تاريخ الاستحقاق'),E(bill.dueDate)],
+      [tr('الفاتورة'),E(bill.ref)],[tr('تاريخ الاستحقاق'),E(r.dueDate ?? bill.dueDate)],
       [tr('عند الإصدار'),M(r.amount)],[tr('الباقي'),M(bill.balance)]];
     const account=state.bankDirectory?.accounts.find(a=>a.ref===r.bankAccountRef);
     if (account) lines.push([tr('حساب مصرفي'),E([account.accountName,account.bank,account.currency].join(' · '))]);
@@ -552,9 +567,10 @@ export function open(ctx, action, source) {
     fields.push({ ...sf('invoice',tr('الفاتورة'), invoices.map(i => [i.ref,
       i.ref+' · '+i.party+' · '+(type==='allocate_advance' && i.foreign
         ? ctx.F(i.foreign.balance/10**i.foreign.precision,i.foreign.precision)+' '+i.foreign.currency
-        : ctx.F((type === 'electronic_record' ? i.total : i.balance)/moneyScale(base),currencyPrecision(base))+(matching ? ' '+base : ''))]),
+        : ctx.F((type === 'electronic_record' ? i.total : type === 'dunning' ? overdueAmount(i,date) : i.balance)/moneyScale(base),currencyPrecision(base))+(matching ? ' '+base : ''))]),
       invoices.length === 1 ? invoices[0].ref : ''), full:true });
     if (matching) {
+      fields.push(...installmentField(state,sf,tr,invoices,true));
       const options = (state.fx?.rates ?? []).filter(r=>r.purpose==='market' ||
         r.purpose===(advance.side==='ar' ? 'sell' : 'buy'))
         .map(r=>[r.ref,[r.currency,r.fxRate,r.date,r.ref].join(' · ')]).reverse();
@@ -664,6 +680,8 @@ export function payload(form, raw) {
     return reconcilePayments(raw.date, entries);
   }
   const event = {...raw,type:form.id.slice('acc-collections-'.length)};
+  if (event.installmentNo) event.installmentNo=Number(event.installmentNo);
+  else delete event.installmentNo;
   if (event.type === 'advance') {
     if (event.direction==='employee') Object.assign(event,{direction:'ap',employee:true});
     Object.assign(event,collectDimensions(raw));

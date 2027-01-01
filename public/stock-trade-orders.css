@@ -1,0 +1,29 @@
+.stock-trade { min-width:0; overflow-wrap:anywhere; }
+.stock-trade td small { display:block; color:var(--muted); }
+.stock-trade td .btn { margin:2px; }
+.stock-trade .stock-text { display:inline-block; }
+#stock-trade-edit .field,#stock-trade-edit .field :is(input,select) { min-width:0; }
+#stock-trade-edit [data-trade-price]:not(:empty) { display:block; margin-block:8px; }
+.stock-trade-due { display:flex; align-items:end; flex-wrap:wrap; gap:8px; margin-top:10px; }
+.stock-trade-due .field { flex:0 1 220px; }
+.stock-trade-due .caption { padding-block:8px; }
+.stock-trade-due .caption:empty { display:none; }
+@media screen and (min-width:721px) {
+  #dialog:has(#stock-trade-edit, #stock-trade-bill) { width:min(990px,calc(100vw - 40px)); }
+}
+@media screen and (min-width:940px) {
+  #stock-trade-bill .stock-fulfil-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  [data-trade-line] .stock-fulfil-grid { grid-template-columns:minmax(0,1.7fr) minmax(0,1.3fr) repeat(2,minmax(156px,1fr)); }
+}
+@media screen and (max-width:720px) {
+  #dialog[open].dialog form[id^="stock-trade-"] .form-foot { margin-inline:0; padding-inline:0; flex-wrap:wrap; }
+}
+@media print {
+  .stock-trade .actions,.stock-trade button { display:none !important; }
+  .stock-trade .table-wrap { overflow:visible; }
+  .stock-trade :is(td,th) { font-size:9pt; padding:4px; white-space:normal; }
+  .stock-trade tr { break-inside:avoid; }
+}
+/* Reflowing a line after a quantity change can collapse the inline size
+   container inside the fieldset. These grids already stack narrow cells. */
+.stock-fulfil-grid > .field > .number-stepper { container:none; min-height:44px; }

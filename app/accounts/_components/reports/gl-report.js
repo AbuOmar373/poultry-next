@@ -29,13 +29,14 @@ const isOpening = event => event?.opening || event?.type?.startsWith('open_');
 function ledgerFilters({state,params,tr,ledgerDetails,today:ctxToday},from) {
   const chart=state.chartOfAccounts ?? [];
   const nodes=new Map(chart.map(a=>[a.code,a]));
-  const categories=(state.professional ?? []).filter(row=>row.kind==='account-category' && !row.disabled);
-  const category=categories.find(c=>c.code===params.get('category'));
+  const categories=(state.professional ?? []).filter(row=>row.kind==='account-category' && !row.disabled && !row.deleted);
+  const code=params.get('category');
+  const category=categories.find(c=>c.code===code || c.aliases?.includes(code));
   const accounts=new Map(state.trial.filter(r=>!category || category.accounts.includes(r.account))
     .map(r=>[r.account,{...r,label:accountLabel({code:r.account,name:r.name,number:nodes.get(r.account)?.number})}]));
-  const groups=Object.entries(accountGroups(tr)).filter(([code])=>!category || code===category.group);
+  const groups=Object.entries(accountGroups(tr)).filter(([code])=>!category?.group || code===category.group);
   for (const row of chart)
-    if (row.isGroup && (!category || row.group===category.group)) groups.push([row.code,accountLabel(row)]);
+    if (row.isGroup && (!category?.group || row.group===category.group)) groups.push([row.code,accountLabel(row)]);
   const options=[...groups.map(([code,name])=>[code,tr('مجموعة')+' · '+name]),
     ...Array.from(accounts,([code,row])=>[code,row.label])];
   const extra=ledgerSelections(params.get('glMulti'));
@@ -89,6 +90,7 @@ function ledgerFilters({state,params,tr,ledgerDetails,today:ctxToday},from) {
   let error='';
   if (!ledgerDate(first) || !ledgerDate(last) || first>last || last>limit || first<start || today && last>today)
     error=tr('اختر فترة صحيحة ضمن تواريخ الدفتر.');
+  else if (code && !category) error=tr('تصنيف الحساب')+' · '+tr('غير متاح');
   else if (group==='account' && selection.some(id=>!groups.some(([key])=>key===id)))
     error=tr('للتجميع حسب الحساب اختر مجموعة حسابات أو جميع الحسابات.');
   else if (group==='voucher' && voucher)

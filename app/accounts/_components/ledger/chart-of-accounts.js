@@ -44,6 +44,8 @@ function rowTools(ctx,node) {
   if (code==='FX1') parts.push(btn(tr('فتح حساب عملة أجنبية'),'acc-fx-account','','small','plus'));
   parts.push(link('general-ledger',tr('عرض القيود'),{account:code,...period},'btn small'));
   if (!root) {
+    const category=state.professional?.find(r=>r.kind==='account-category' && !r.disabled && r.accounts.includes(code));
+    if (category) parts.push(link('settings',category.name,{section:'account-category',acCode:category.code},'btn small'));
     parts.push(btn(tr('تعديل'),'acc-coa-edit',code,'small','edit'),
       btn(tr('نقل إلى مجموعة'),'acc-coa-move',code,'small'),
       btn(tr('تحديث اسم الحساب ورقمه'),'acc-coa-rename',code,'small'));

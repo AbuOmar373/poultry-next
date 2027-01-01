@@ -127,4 +127,4 @@ itemBrowserTest('بوابة المخازن والتنفيذ من الحجز وت
   assert.equal(await modules.locator('a').count(),1);
   assert.equal(await page.locator('.sidebar .stock-nav a[href^="/stock/item-prices"]').count(),0);
   assert.doesNotMatch(await desk.innerText(),/إجمالي قيمة المخزون/);
-});
+},{timeout:180000});

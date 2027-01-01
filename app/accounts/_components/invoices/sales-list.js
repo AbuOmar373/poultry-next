@@ -1,11 +1,14 @@
 import { registerContent } from '../register-content.js';
 import { baseCurrency, currencyPrecision, currencyStep, moneyScale } from '../../../../public/base-currency.js';
 import { exportSales, salesRegister, salesSort, salesStatuses } from './sales-register.js';
+import {stockBillLinks} from './order-returns.js';
 
 export const salesColumns = (tr,purchase=false) => ({
   party:purchase?tr('اسم المورد'):tr('اسم العميل'), status:tr('الحالة'),date:tr('تاريخ الترحيل'),dueDate:tr('تاريخ الاستحقاق'),
+  termRef:tr('شرط سداد'),nextDueDate:tr('أقرب استحقاق مفتوح'),overdue:tr('المبلغ المتأخر'),
   ...(purchase && {supplierBill:tr('رقم فاتورة المورد'),supplierGroup:tr('مجموعة الموردين')}),
   total:tr('الإجمالي'),ref:tr('رقم الفاتورة'),balance:tr('الباقي'),paid:tr('المسدد'),
+  discounted:tr('الخصم المطبق'),netPaid:tr('المسدد بعد الخصم'),
   writtenOff:tr('المبلغ المشطوب'),
   net:tr('قبل الضريبة'),tax:tr('الضريبة'),currency:tr('العملة'),delivery:purchase?tr('إشعار الاستلام'):tr('إشعار التسليم'),
   ...(purchase?{billDate:tr('تاريخ فاتورة المورد'),purchaseOrder:tr('أمر الشراء'),
@@ -110,16 +113,20 @@ function value(ctx,row,key) {
     case 'party': return '<button class="si-customer" data-action="'+open+'" data-value="'+E(row.ref)+'">'+
       E(row.party)+'</button>'+(tags?'<small class="si-tag">'+E(tags)+'</small>':'');
     case 'status': return statusButton(ctx,row)+(row.releaseDate?'<small class="si-tag">'+E(row.releaseDate)+'</small>':'');
+    case 'dueDate': return E(row.dueDate || '—') + (row.nextDueDate && row.nextDueDate!==row.dueDate ?
+      '<small class="si-tag">'+E(ctx.tr('أقرب استحقاق مفتوح'))+' · '+E(row.nextDueDate)+'</small>' : '');
     case 'holdReason': return E(row.hold?.reason || '—');
-    case 'purchaseOrder': return E(row.event?.purchaseOrder || '—');
+    case 'purchaseOrder': return E(row.stockBill?.order || row.event?.purchaseOrder || '—');
     case 'ref': return btn(row.ref,['draft','cancelled'].includes(row.kind)?open:'detail',row.ref,'small ghost si-ref');
-    case 'customerOrder': return E(row.event?.customerOrder || '—');
-    case 'delivery': return row.delivery ? btn(row.delivery.ref,'acc-sales-delivery-view',row.delivery.ref,'small ghost'):'—';
+    case 'customerOrder': return E(row.stockBill?.order || row.event?.customerOrder || '—');
+    case 'delivery': return row.stockBill ? stockBillLinks(ctx,row):
+      row.delivery ? btn(row.delivery.ref,'acc-sales-delivery-view',row.delivery.ref,'small ghost'):'—';
     case 'tags': return E(tags || '—');
-    case 'balance': case 'total': case 'paid': case 'writtenOff': case 'net': case 'tax': {
+    case 'balance': case 'total': case 'paid': case 'discounted': case 'netPaid':
+    case 'writtenOff': case 'net': case 'tax': case 'overdue': {
       const f = row.foreign;
       if (row[key]==null) return '—';
-      const amount = f && f[key]!=null && ['balance','total','writtenOff'].includes(key) ?
+      const amount = f && f[key]!=null && ['balance','total','paid','discounted','netPaid','writtenOff'].includes(key) ?
         '<bdi dir="ltr">'+E(F(f[key]/10**f.precision,f.precision)+' '+f.currency)+'</bdi><br>' : '';
       return amount+'<bdi class="'+(amount?'caption':'')+'" dir="ltr">'+M(row[key])+' '+E(baseCurrency(state))+'</bdi>';
     }
@@ -141,8 +148,8 @@ function batch(ctx,selected) {
     if (purchase && selected.every(r=>r.balance && !r.hold))
       result.push(btn(tr('تعليق السداد'),'acc-sales-hold','','small'));
     if (selected.every(r=>r.balance && !r.hold)) result.push(btn(tr('تسجيل دفعة'),'acc-sales-payment','','small primary','wallet'));
-    if (selected.every(r=>!r.returned && !r.delivery)) result.push(btn(purchase?tr('إشعار الاستلام'):tr('إشعار التسليم'),'acc-sales-delivery','','small','stock'));
-    if (!selected.some(r=>r.writtenOff)) result.push(btn(tr('إلغاء الفواتير'),'acc-sales-cancel','','small danger'));
+    if (selected.every(r=>!r.returned && !r.delivery && !r.stockBill)) result.push(btn(purchase?tr('إشعار الاستلام'):tr('إشعار التسليم'),'acc-sales-delivery','','small','stock'));
+    if (!selected.some(r=>r.writtenOff || r.stockBill)) result.push(btn(tr('إلغاء الفواتير'),'acc-sales-cancel','','small danger'));
   }
   if (only('posted')) result.push(btn(tr('طباعة'),'acc-sales-print','','small'));
   if (selected.every(r=>r.type===type && ['draft','posted'].includes(r.kind))) {

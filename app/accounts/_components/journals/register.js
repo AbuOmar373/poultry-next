@@ -75,7 +75,9 @@ export function journalRows(ctx) {
     if (!posted.has(key)) posted.set(key,{date:j.date,ref:j.ref,lines:[],descriptions:new Set()});
     const doc = posted.get(key);
     doc.descriptions.add(j.desc);
-    for (const l of j.lines) doc.lines.push({...l,...lineScope(j,l),description:j.desc});
+    // Generated dimension offsets belong in the ledger, not in the
+    // source journal's line count, printable amounts or copy operation.
+    for (const l of j.lines) if (!l.offsetDimension) doc.lines.push({...l,...lineScope(j,l),description:j.desc});
   }
   const rows = [];
   const reserved = new Set([...events.keys(),...(state.journalDrafts ?? []).map(r=>r.ref),...(state.cancelledJournals ?? []).map(r=>r.ref)]);

@@ -6,7 +6,8 @@ import { draftSubmit } from '../invoices/sales-editor.js';
 import { direction, entryForm } from './form.js';
 import { paymentAccounts, paymentBankHints } from './bank-defaults.js';
 import { applyPaymentCategory, paymentCategory } from './withholding.js';
-import { decimal, distributePayment, outstanding, outstandingInvoices, quoteAllocation } from './allocation.js';
+import { decimal, distributePayment, installmentLimit, outstandingInvoices, paymentSequence } from './allocation.js';
+import { addPaymentPart, automaticLabel, fillOpenParts, fillPaymentLines, installmentOptions, openParts, partSelections, paymentLine } from './installments.js';
 
 const optional = ['cashAccount','toAccount','receivedAmount','feeAccount','fxAccount','paymentRateRef',
   'party','partyRef','paymentMode','referenceNo','referenceDate','center','book','note'];
@@ -54,21 +55,32 @@ function setRate(input,rates,currency,initial) {
   if (input.value) return minorUnits(rates.get(input.value).fxRate,6);
 }
 
-function referenceTable({tr,E,F,state},rows,values,precision) {
+function referenceTable(ctx,rows,precision) {
   if (!rows.length) return '';
+  const {tr,E,F,state}=ctx;
   const money = n=>'<bdi dir="ltr">'+E(F(n/10**precision,precision))+'</bdi>';
   const bills = new Map((state.events ?? []).filter(e=>e.supplierBill).map(e=>[e.ref,e.supplierBill]));
+  const selections=partSelections(rows);
   const columns = [tr('الفاتورة'),tr('تاريخ الترحيل'),tr('تاريخ الاستحقاق'),tr('الإجمالي'),tr('الباقي'),tr('المبلغ المخصص'),tr('إزالة')];
   return '<div class="pe-grid"><table><thead><tr>'+columns.map(c=>'<th>'+E(c)+'</th>').join('')+
-    '</tr></thead><tbody>'+rows.map(row=>{
+    '</tr></thead><tbody>'+rows.map((row,i)=>{
       const ref = E(row.ref);
       const bill = row.supplierBill || bills.get(row.ref);
-      return '<tr><td><bdi>'+ref+'</bdi>'+(bill?'<br><small><bdi>'+E(bill)+'</bdi></small>':'')+
-        '</td><td>'+E(row.date)+'</td><td>'+E(row.dueDate || row.date)+
-        '</td><td>'+money((row.foreign ?? row).total)+'</td><td>'+money(outstanding(row))+'</td>'+
-        '<td><input type="number" dir="ltr" min="0" step="'+10**-precision+'" max="'+decimal(outstanding(row),precision)+
+      const part=row.installmentNo;
+      const choices=installmentOptions(ctx,row,part);
+      const selector=choices.length?'<br><select data-pe-installment="'+ref+'" aria-label="'+E(tr('القسط'))+' · '+ref+'">'+
+        '<option value="">'+E(automaticLabel(tr))+'</option>'+choices.map(([key,label])=>
+          '<option value="'+E(key)+'"'+(part===Number(key)?' selected':'')+'>'+E(label)+'</option>').join('')+
+        '</select>'+(openParts(row).length>1 && rows[i+1]?.ref!==row.ref?'<div class="pe-part-actions">'+
+          (selections.canAdd(row)?'<button class="btn small ghost" type="button" data-pe-add="'+ref+'">'+E(tr('إضافة قسط'))+'</button>':'')+
+          '<button class="btn small ghost" type="button" data-pe-all-parts="'+ref+'">'+E(tr('تعبئة جميع الأقساط المفتوحة'))+'</button></div>':'')+
+        '<small class="caption" data-pe-discount></small>':'';
+      return '<tr data-pe-line="'+i+'"><td><bdi>'+ref+'</bdi>'+(bill?'<br><small><bdi>'+E(bill)+'</bdi></small>':'')+
+        selector+'</td><td>'+E(row.date)+'</td><td data-pe-due-date>'+E(row.nextDueDate || row.dueDate || row.date)+
+        '</td><td>'+money((row.foreign ?? row).total)+'</td><td data-pe-limit>'+money(installmentLimit(row,part))+'</td>'+
+        '<td><input type="number" dir="ltr" min="0" step="'+10**-precision+'" max="'+decimal(installmentLimit(row,part),precision)+
         '" aria-label="'+E(tr('المبلغ المخصص'))+' · '+ref+'" data-pe-invoice="'+ref+
-        '" value="'+E(values.get(row.ref))+'"></td><td><button type="button" class="btn small ghost" '+
+        '" value="'+E(row.entryAmount)+'"><small class="caption" data-pe-payment></small></td><td><button type="button" class="btn small ghost" '+
         'aria-label="'+E(tr('إزالة'))+' · '+ref+'" data-pe-remove="'+ref+'">'+E(tr('إزالة'))+'</button></td></tr>';
     }).join('')+'</tbody></table></div>';
 }
@@ -118,6 +130,7 @@ export function paymentEditor(ctx,action,row) {
   const get = selector=>form.querySelector('[data-pe-'+selector+']');
   const info = text=>{ get('hint').textContent = text; };
   let rows = [], autoAmount = !f.amount.value, autoSplit = false, unresolved = [];
+  let adjustedDraft = false;
   let currentParty = selected()?.key, receivedEdited = !!source.feeAccount;
   let currentType = type;
 
@@ -202,12 +215,12 @@ export function paymentEditor(ctx,action,row) {
     const foreignBill = available().find(i=>currency(i)===invoiceCurrency) ?? rows[0];
     const invoicePrecision = foreignBill?.foreign?.precision ?? basePrecision;
     f.minimum.step = f.maximum.step = String(10**-invoicePrecision);
-    return {wallet,rate,settlement:same?rate:settlement,withholding,category,code,precision,basePrecision,invoicePrecision};
+    return {wallet,rate,settlement:same?rate:settlement,withholding,category,code,precision,basePrecision,invoicePrecision,
+      date:f.referenceDate.value || f.date.value};
   }
   const inputs = ()=>[...form.querySelectorAll('[data-pe-invoice]')];
-  const values = ()=>new Map(inputs().map(el=>[el.dataset.peInvoice,el.value]));
-  function render(data,terms) {
-    get('rows').innerHTML = referenceTable(ctx,rows,data,terms.invoicePrecision)+unresolved.map(ref=>
+  function render(terms) {
+    get('rows').innerHTML = referenceTable(ctx,rows,terms.invoicePrecision)+unresolved.map(ref=>
       '<button type="button" class="btn small" data-pe-remove="'+E(ref)+'">'+E(tr('إزالة'))+' · '+E(ref)+'</button>').join('');
     get('clear').hidden = !rows.length && !unresolved.length;
   }
@@ -224,8 +237,8 @@ export function paymentEditor(ctx,action,row) {
   function allocate(terms) {
     const limit = autoAmount ? Infinity : minorUnits(f.amount.value,terms.precision);
     const result = distributePayment(rows,terms,limit ?? 0);
-    const map = new Map(result.entries.map(e=>[e.invoice,e.amount]));
-    for (const el of inputs()) el.value = map.get(el.dataset.peInvoice) || '';
+    fillPaymentLines(rows,result.entries);
+    inputs().forEach((el,index)=>{el.value=rows[index].entryAmount;});
   }
   function load(terms) {
     if (!selected()) return info(tr('اختر طرفًا من القائمة لجلب فواتيره المفتوحة.'));
@@ -241,10 +254,10 @@ export function paymentEditor(ctx,action,row) {
     const matches = outstandingInvoices(state,selected(),f.date.value,filter);
     if (!matches.length) return info(tr('لا توجد فواتير مستحقة تطابق الاختيار.'));
     if (matches.length>100) return info(tr('حدّد 100 فاتورة كحد أقصى.'));
-    rows = matches;
+    rows = matches.map(bill=>paymentLine(bill));
     unresolved = [];
     f.settlementRateRef.required = !f.settlementRateRef.disabled;
-    render(new Map(),terms);
+    render(terms);
     autoSplit = f.allocate.checked;
     if (autoSplit) allocate(terms);
     info(autoSplit?tr('يبدأ التوزيع بالأقدم استحقاقًا. يمكنك تعديل المبالغ يدويًا.'):'');
@@ -253,28 +266,51 @@ export function paymentEditor(ctx,action,row) {
   function summarize(terms,submit=false) {
     const {precision,invoicePrecision,code,withholding,wallet} = terms;
     const transfer = f.type.value==='transfer';
-    const refs = [], edits = values();
+    const refs = [], selections=partSelections(rows), sequence=paymentSequence(terms);
+    if (!selections.valid && submit) throw Error(tr('اختر قسطًا مختلفًا لكل سطر من الفاتورة نفسها.'));
     let total = 0, allocated = 0, tax = 0, realized = 0, error = terms.category?.error || '';
+    let discounted=0;
+    const controls=inputs();
     const stale = tr('تغيّر رصيد فاتورة أو لم تعد متاحة. أعد جلب الفواتير أو امسح المراجع.');
+    if (!selections.valid) error=tr('اختر قسطًا مختلفًا لكل سطر من الفاتورة نفسها.');
     if (unresolved.length) error = stale+' '+unresolved.join('، ');
     const eligible = new Set(available().map(r=>r.ref));
-    for (const row of rows) {
-      total += outstanding(row);
-      const value = edits.get(row.ref);
+    for (const [index,row] of rows.entries()) {
+      const {installmentNo}=row;
+      const limit=installmentLimit(row,installmentNo);
+      const line=controls[index].closest('tr');
+      const preview=line.querySelector('[data-pe-discount]');
+      const cash=line.querySelector('[data-pe-payment]');
+      cash.textContent='';
+      if (preview) {
+        selections.options(row,line.querySelector('[data-pe-installment]'));
+        line.querySelector('[data-pe-limit] bdi').textContent=F(limit/10**invoicePrecision,invoicePrecision);
+        const due=row.paymentSchedule?.[installmentNo-1]?.date || row.nextDueDate || row.dueDate || row.date;
+        line.querySelector('[data-pe-due-date]').textContent=due;
+        preview.textContent='';
+      }
+      total += limit;
+      const value = row.entryAmount = controls[index].value;
       const amount = minorUnits(value || '0',invoicePrecision);
       if (amount===0) continue;
-      refs.push({invoice:row.ref,amount:value});
-      if (!eligible.has(row.ref) || amount>outstanding(row) || currency(row)!==f.invoiceCurrency.value) {
+      refs.push({invoice:row.ref,amount:value,...(installmentNo && {installmentNo})});
+      if (!eligible.has(row.ref) || amount>limit || currency(row)!==f.invoiceCurrency.value) {
         error = stale;
         continue;
       }
-      const gross = amount && withholding!==null && quoteAllocation(row,amount,terms);
+      const gross = amount && withholding!==null && sequence.quote(row,amount);
       if (row.withholding && (terms.category || withholding || !f.taxTemplate?.disabled && f.taxTemplate?.value)) {
         error = tr('سُجّل الاستقطاع على الفاتورة. أزل استقطاع السداد.');
         continue;
       }
       const price = applyPaymentCategory(terms.category,row,gross);
       if (!price) { error ||= tr('راجع المبلغ ودقة العملة ونسبة الاستقطاع.'); continue; }
+      if (price.discounted) {
+        discounted+=price.discounted;
+        if (preview) preview.textContent=tr('خصم السداد المبكر')+' · '+
+          F(price.discounted/10**invoicePrecision,invoicePrecision)+' '+currency(row);
+      }
+      if (preview) cash.textContent=tr('صافي السداد')+' · '+F(price.paymentNet/10**precision,precision)+' '+code;
       allocated += price.paymentAmount;
       tax += price.paymentTax;
       realized += price.realized;
@@ -284,6 +320,7 @@ export function paymentEditor(ctx,action,row) {
     const amount = minorUnits(f.amount.value || '0',precision);
     const received = minorUnits(f.receivedAmount.value || '0',precision);
     const excess = amount-allocated;
+    adjustedDraft = (draft || action==='amend' || action==='copy') && !error && !excess && !!amount;
     if (rows.length && autoSplit && !refs.length && amount)
       error = tr('راجع المبلغ ودقة العملة ونسبة الاستقطاع.');
     if (!error && !transfer && excess<0) error = tr('المبلغ المخصص يتجاوز مبلغ السند.');
@@ -299,6 +336,7 @@ export function paymentEditor(ctx,action,row) {
         metric(tr('رسوم التحويل'),amount-received,'fee'));
     } else {
       if (rows.length) output.push(metric(tr('إجمالي المستحق'),total,'due',f.invoiceCurrency.value,invoicePrecision));
+      if (discounted) output.push(metric(tr('خصم السداد المبكر'),discounted,'discount-total',f.invoiceCurrency.value,invoicePrecision));
       output.push(metric(tr('المبلغ المخصص'),allocated,'allocated'),metric(tr('غير مخصص'),excess,'unallocated'));
       if (withholding || terms.category) output.push(metric(tr('الاستقطاع'),tax,'tax-amount'));
       if (realized) output.push(metric(tr('فرق صرف الفاتورة'),realized,'realized',base,basePrecision));
@@ -307,7 +345,8 @@ export function paymentEditor(ctx,action,row) {
     get('summary').innerHTML = output.join('');
     get('info').textContent = error || (!transfer && excess>0 ? tr('يُسجّل المبلغ غير المخصص دفعة مقدمة للطرف.') : '');
     get('info').classList.toggle('bad',!!error);
-    f.allocationDraft.value = JSON.stringify({values:[...edits],unresolved,autoAmount,autoSplit,receivedEdited,
+    const entries=rows.map(({ref,installmentNo,entryAmount})=>({invoice:ref,installmentNo,amount:entryAmount}));
+    f.allocationDraft.value = JSON.stringify({entries,unresolved,autoAmount,autoSplit,receivedEdited,
       invoiceCurrency:f.invoiceCurrency.value});
     return refs;
   }
@@ -318,13 +357,18 @@ export function paymentEditor(ctx,action,row) {
     receivedEdited = data.receivedEdited;
     currentType = f.type.value;
     currentParty = selected()?.key;
-    const map = new Map(data.values);
-    rows = [...map.keys()].map(ref=>byRef.get(ref)).filter(Boolean);
-    unresolved = data.unresolved.concat([...map.keys()].filter(ref=>!byRef.has(ref)));
+    rows = [];
+    unresolved = [...data.unresolved];
+    for (const entry of data.entries) {
+      const bill=byRef.get(entry.invoice);
+      if (bill) rows.push(paymentLine(bill,entry));
+      else unresolved.push(entry.invoice);
+    }
+    if (rows.length) f.allocate.checked=autoSplit;
     const code = rows.length ? currency(rows[0]) : data.invoiceCurrency;
     setCurrency(code);
     const terms = updateHeader('restore');
-    render(map,terms);
+    render(terms);
     summarize(terms);
   }
   function changed(event) {
@@ -345,13 +389,26 @@ export function paymentEditor(ctx,action,row) {
     }
     if (name==='invoiceCurrency') clear();
     if (name==='amount') autoAmount = !f.amount.value;
+    // Editing a fully allocated draft (including a bulk payable draft)
+    // shouldn't accidentally create a new advance for the rest of the bill.
+    if (adjustedDraft && (el.hasAttribute('data-pe-installment') || el.hasAttribute('data-pe-invoice') ||
+        name==='referenceDate')) autoAmount=true;
     if (name==='allocate') autoSplit = f.allocate.checked;
+    if (el.hasAttribute('data-pe-installment')) {
+      const line=el.closest('[data-pe-line]');
+      const row=rows[Number(line.dataset.peLine)];
+      row.installmentNo=Number(el.value) || undefined;
+      const input=line.querySelector('[data-pe-invoice]');
+      input.max=decimal(installmentLimit(row,el.value),row.foreign?.precision ?? basePrecision);
+      if (!autoSplit) input.value=input.max;
+    }
     if (el.hasAttribute('data-pe-invoice')) {
       autoSplit = false;
       f.allocate.checked = false;
     }
     const terms = updateHeader(name);
-    if (autoSplit && rows.length && ['amount','allocate','fxAccount','paymentMode','paymentRateRef','settlementRateRef','withholdingRate','taxTemplate'].includes(name))
+    if (autoSplit && rows.length && (el.hasAttribute('data-pe-installment') ||
+        ['amount','allocate','date','referenceDate','fxAccount','paymentMode','paymentRateRef','settlementRateRef','withholdingRate','taxTemplate'].includes(name)))
       allocate(terms);
     summarize(terms);
   }
@@ -365,17 +422,32 @@ export function paymentEditor(ctx,action,row) {
   });
   form.addEventListener('click',event=>{
     if (event.target.closest('[data-pe-draft]')) return draftSubmit(form);
+    const add=event.target.closest('[data-pe-add],[data-pe-all-parts]');
+    if (add) {
+      const index=Number(add.closest('[data-pe-line]').dataset.peLine);
+      const terms=updateHeader();
+      const all=add.hasAttribute('data-pe-all-parts');
+      const next=all?fillOpenParts(rows,index,terms.invoicePrecision):[...rows];
+      if (!all && !addPaymentPart(next,index,terms.invoicePrecision)) return info(tr('راجع القسط ورصيده المتبقي.'));
+      if (next.length>100) return info(tr('لا يمكن إضافة أكثر من 100 سطر للسند.'));
+      rows=next;
+      if (adjustedDraft) autoAmount=true;
+      render(terms);
+      if (autoSplit) allocate(terms);
+      summarize(terms);
+      inputs()[all?rows.findIndex(r=>r.ref===add.dataset.peAllParts):index+1].focus();
+      return;
+    }
     const remove = event.target.closest('[data-pe-remove]');
     if (remove) {
       const index = [...form.querySelectorAll('[data-pe-remove]')].indexOf(remove);
-      const ref = remove.dataset.peRemove;
-      const edits = values();
-      rows = rows.filter(r=>r.ref!==ref);
-      unresolved = unresolved.filter(r=>r!==ref);
+      if (index<rows.length) rows.splice(index,1);
+      else unresolved.splice(index-rows.length,1);
+      if (adjustedDraft) autoAmount=true;
       const terms = updateHeader();
       if (!rows.length && !unresolved.length) clear();
       else {
-        render(edits,terms);
+        render(terms);
         if (autoSplit) allocate(terms);
       }
       summarize(terms);
@@ -394,5 +466,5 @@ export function paymentEditor(ctx,action,row) {
   });
   form.addEventListener('draft-restored',()=>restore(JSON.parse(f.allocationDraft.value)));
   form.paymentAllocations = submit=>summarize(updateHeader(),submit || unresolved.length>0);
-  restore({values:entries.map(r=>[r.invoice,r.amount]),unresolved:[],autoAmount,autoSplit,receivedEdited});
+  restore({entries,unresolved:[],autoAmount,autoSplit,receivedEdited});
 }

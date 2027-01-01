@@ -1,6 +1,6 @@
 import type { FarmUser, Mode, Translate } from '../common/context.js';
 import type { FinanceStore, ProviderJob } from '../modules/finance-store.js';
-import type { CarrierDto, StockDocumentDto } from '../modules/inventory/dto/inventory.dto.js';
+import type { AttachmentDto, FrappeSyncDto, PayrollDto, CarrierDto, CarrierSettingsDto, PickupDto, RoutePlanDto, ShipmentNoticeDto, StockDocumentDto } from '../modules/inventory/dto/inventory.dto.js';
 
 export interface Session {
   token: string;
@@ -43,8 +43,33 @@ export interface FarmStore extends FinanceStore {
   localizedData(mode: Mode, lang: string, t: Translate): Promise<{ start: string; closedThrough?: string }>;
   saveMaster(mode: Mode, kind: string, value: unknown, actor: string, lang: string, originalCode?: string): Promise<unknown>;
   saveStockDocument(mode: Mode, body: StockDocumentDto, actor: string, lang: string): Promise<object | null>;
+  attachments: {
+    upload(mode: Mode, body: AttachmentDto, actor: string): Promise<object>;
+    download(mode: Mode, id: string | null, actor: string): Promise<{type: string; name: string; data: string}>;
+  };
+  frappeSync: {
+    status(mode: Mode): Promise<object>;
+    request(mode: Mode, body: FrappeSyncDto, actor: string): Promise<ProviderJob | object | null>;
+  };
+  payroll: {
+    status(mode: Mode): Promise<object>;
+    request(mode: Mode, body: PayrollDto, actor: string): Promise<ProviderJob | object | null>;
+  };
   carriers: {
     begin(mode: Mode, body: CarrierDto, actor: string): Promise<ProviderJob | null>;
+  };
+  pickups: {
+    begin(mode: Mode, body: PickupDto, actor: string): Promise<ProviderJob | null>;
+  };
+  routePlans: {
+    request(mode: Mode, body: RoutePlanDto, actor: string): Promise<ProviderJob | object | null>;
+  };
+  notifications: {
+    request(mode: Mode, body: ShipmentNoticeDto, actor: string): Promise<object | null>;
+  };
+  carrierSettings: {
+    status(mode: Mode, records?: object[]): Promise<{shippingConnection?: object; shippingSettings?: object}>;
+    update(mode: Mode, body: CarrierSettingsDto, actor: string): Promise<ProviderJob | {version: number} | null>;
   };
   saveEvent(mode: Mode, event: object, actor: string, lang: string): Promise<{ ref: string; alreadySaved: boolean }>;
 }

@@ -9,6 +9,7 @@ import {bankParams,clearanceParams} from './bank-filters.js';
 import {chequeParams} from './cheque-filters.js';
 import { profitParams } from './profit-filters.js';
 import {ageingSide,ageingViews,payableViews,receivableParams,receivableViews} from './receivable-filters.js';
+import { dimensionSources } from './dimension-sources.js';
 import { dimensionPrefix, dimensionReports, validDimensionCode, validDimensionValue } from './accounting-dimensions.js';
 
 // The Next.js page, preview server and browser accept the same set of paths.
@@ -82,6 +83,28 @@ export function farmRoute(candidate) {
     if (input.get('ccAll')==='1') params.set('ccAll','1');
     if (['asc','desc','number'].includes(input.get('ccOrder'))) params.set('ccOrder',input.get('ccOrder'));
   }
+  if (section==='settings' && input.get('section')==='account-category' && (!input.has('desk') || input.get('desk')==='professional')) {
+    params.set('desk','professional');
+    const code=input.get('acCode'), page=input.get('acPage');
+    if (code && code.length<=50 && /^(?:[\p{L}\p{N}]\p{M}*|[_-])+$/u.test(code)) params.set('acCode',code);
+    if (page && /^[1-9]\d{0,4}$/.test(page)) params.set('acPage',page);
+    for (const key of ['acSearch','acId']) {
+      const value=input.get(key)?.trim();
+      if (value && value.length<=160 && !/[\p{Cc}\p{Cf}]/u.test(value)) params.set(key,value);
+    }
+    if (['asset','liability','equity','income','expense','any'].includes(input.get('acGroup'))) params.set('acGroup',input.get('acGroup'));
+    if (['active','disabled','empty','assigned'].includes(input.get('acStatus'))) params.set('acStatus',input.get('acStatus'));
+    if (['asc','desc','oldest','group'].includes(input.get('acOrder'))) params.set('acOrder',input.get('acOrder'));
+  }
+  if (section==='settings' && input.get('section')==='accounting-dimension' && (!input.has('desk') || input.get('desk')==='professional')) {
+    params.set('desk','professional');
+    const code=input.get('adCode'), term=input.get('adSearch')?.trim();
+    if (validDimensionCode(code)) params.set('adCode',code);
+    if (term && term.length<=160 && !/[\p{Cc}\p{Cf}]/u.test(term)) params.set('adSearch',term);
+    if (dimensionSources.includes(input.get('adType'))) params.set('adType',input.get('adType'));
+    if (['active','disabled'].includes(input.get('adStatus'))) params.set('adStatus',input.get('adStatus'));
+    if (['asc','desc','newest'].includes(input.get('adOrder'))) params.set('adOrder',input.get('adOrder'));
+  }
   // The public section link also works when copied without the desk flag.
   if (section==='settings' && input.get('section')==='fiscal-year' && (!input.has('desk') || input.get('desk')==='professional')) {
     params.set('desk','professional');
@@ -143,7 +166,7 @@ export function farmRoute(candidate) {
       if (name === 'category' && (section !== 'general-ledger' || value.length > 50 || !/^(?:[\p{L}\p{N}]\p{M}*|[_-])+$/u.test(value))) continue;
       if (name === 'from' && !/^20\d\d-(0[1-9]|1[0-2])$/.test(value)) continue;
       if (name === 'account' && !/^(?:\d{1,12}|[A-Z]{2}\d{1,3})$/.test(value) &&
-          !(section === 'general-ledger' && ['asset','liability','equity','income','expense'].includes(value)) &&
+          !(section === 'general-ledger' && ['asset','liability','equity','income','expense','GRNI','SDNB'].includes(value)) &&
           !(section==='dashboard' && /^fx:.{1,80}$/u.test(value))) continue;
       if (name === 'side' && !['ar','ap'].includes(value) && !(section==='payments' && value==='transfer')) continue;
       if (name === 'day' && !/^20\d\d-\d\d-\d\d$/.test(value)) continue;

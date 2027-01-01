@@ -91,7 +91,8 @@ export function companyFields({state,tr},tab,row,editing=false) {
   } else if (tab==='stock') {
     section(tr('تقييم المخزون'),
       {...pick('valuationMethod',tr('طريقة التقييم'),[['Moving Average',tr('المتوسط المتحرك')],['FIFO',tr('الوارد أولًا يصرف أولًا')+' · FIFO'],
-        ['LIFO',tr('الوارد أخيرًا يصرف أولًا')+' · LIFO']],row.valuationMethod || 'Moving Average'),required:true,disabled:!!state.valuationLocked},
+        ['LIFO',tr('الوارد أخيرًا يصرف أولًا')+' · LIFO'],['Standard Cost',tr('التكلفة المعيارية')]],
+        row.valuationMethod || 'Moving Average'),required:true,disabled:!!state.valuationLocked},
       flag('enablePerpetualInventory',tr('الجرد المستمر'),!state.accountingSettings?.periodicFrom),
       {...date('periodicFrom',tr('بداية الجرد الدوري للمواد')),min:state.start,value:state.accountingSettings?.periodicFrom || ''},
       check('enableItemWiseInventoryAccount',tr('حساب المخزون لكل صنف')),

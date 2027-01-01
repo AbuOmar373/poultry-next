@@ -1,4 +1,5 @@
 import { mountTracking } from '../../../stock/_components/tracking.js';
+import { paymentDueDate } from '../../../../public/stock-payment-terms.js';
 import { postingCenter } from '../../../../public/center-options.js';
 import { varianceInput } from '../reports/variance-controls.js';
 import { adjustAccount, openChartForm } from './chart-dialog.js';
@@ -12,6 +13,7 @@ import { chequeDates } from '../../../../public/cheque-dates.js';
 import { journalIndices as indices } from '../../_api/ledger.js';
 import { setupFields } from './templates.js';
 import { applyPaymentCategory, paymentCategory, paymentCategoryFields } from '../payments/withholding.js';
+import { quickInstallment } from '../payments/installments.js';
 import { dimensionHeaders, rowDimensionFields, scopeLabel, updateRowDimensions } from './custom-dimensions.js';
 import { dimensionKey, rowPrefix } from '../../../../public/accounting-dimensions.js';
 import { cashSettlementAmounts, minorUnits, paymentAmounts, walletTransfer } from '../../../../public/invoice-currency.js';
@@ -82,7 +84,7 @@ export function settlementInput(form, {state, tr, F, month, monthName}, changed)
   }
   const field = form?.elements.settlementRateRef;
   const quickPay = form?.dataset?.type==='pay';
-  if (!field && !quickPay) return;
+  if (!field && !quickPay && !form?.elements.installmentNo) return;
   const { invoice, date, amount, fxAccount, cashAccount, paymentRateRef, withholdingRate } = form.elements;
   const bill = state.invoices.find(row => row.ref === invoice.value);
   const f = bill?.foreign;
@@ -92,6 +94,7 @@ export function settlementInput(form, {state, tr, F, month, monthName}, changed)
   const precision = f?.precision ?? basePrecision;
   const base = baseCurrency(state);
   const currency = f?.currency ?? base;
+  const installment=quickInstallment(form,{state,tr,F},bill,changed);
   let category;
   if (quickPay) {
     const inputs = form.elements;
@@ -110,7 +113,7 @@ export function settlementInput(form, {state, tr, F, month, monthName}, changed)
       category = paymentCategory(form,state,tr,bill?.party,changed,bill?.account==='211');
     }
     if (bill && !f && !fxAccount?.value && category && !category.error && amount.value) {
-      const value = minorUnits(amount.value,basePrecision);
+      const value = installment?.net ?? minorUnits(amount.value,basePrecision);
       const result = value && applyPaymentCategory(category,bill,{paymentAmount:value});
       const message = result ? '' : tr('راجع المبلغ ودقة العملة ونسبة الاستقطاع.');
       inputs.withholdingCategory.setCustomValidity(message);
@@ -154,12 +157,13 @@ export function settlementInput(form, {state, tr, F, month, monthName}, changed)
     return;
   }
   if ((!f && !account) || (f && !invoiceRate) || (cross && !walletRate)) return;
-  const minor = minorUnits(amount.value,precision);
+  const minor = installment?.net ?? minorUnits(amount.value,precision);
+  const adjusted = installment?.bill ?? bill;
   const withholding = minorUnits(withholdingRate?.value || '0',2);
   const gross = minor && withholding != null && withholding < 10000 && (account
-    ? paymentAmounts(bill, minor, invoiceRate ?? 1_000_000, account.precision,
+    ? paymentAmounts(adjusted, minor, invoiceRate ?? 1_000_000, account.precision,
       walletRate ?? invoiceRate, withholding, !cross, basePrecision)
-    : cashSettlementAmounts(bill, minor, invoiceRate, withholding, basePrecision));
+    : cashSettlementAmounts(adjusted, minor, invoiceRate, withholding, basePrecision));
   if (category?.error) return;
   const amounts = applyPaymentCategory(category,bill,gross);
   if (!amounts) {
@@ -202,11 +206,11 @@ export function settlementInput(form, {state, tr, F, month, monthName}, changed)
 
 export function suggestDueDate(form, settings, setup = []) {
   const term = form.elements.termRef?.value;
-  const days = term ? setup.find(row => row.ref === term)?.days : settings?.[form.dataset.type + 'Days'];
+  const template = term ? setup.find(row => row.ref === term) : {days:settings?.[form.dataset.type + 'Days']};
   const { date, dueDate, billDate } = form.elements;
   const origin = billDate?.value || date?.value;
-  if ((!days && !(term && days === 0)) || !origin || !dueDate || dueDate.dataset.edited) return;
-  dueDate.value = new Date(Date.parse(origin + 'T00:00:00Z') + days * 86400000).toISOString().slice(0,10);
+  if ((!template?.days && !(term && template?.days === 0)) || !origin || !dueDate || dueDate.dataset.edited) return;
+  dueDate.value = paymentDueDate(template,origin);
 }
 
 export function extraAccountingFields(type, { state, tr, df, nf, sf }) {
@@ -389,7 +393,7 @@ export function accountingDialog(context, action, value, previous) {
         const f = invoice.foreign;
         const scale = 10 ** (f?.precision ?? currencyPrecision(state));
         fields.push({ ...nf('refundAmount', tr('المبلغ المسترد') + (f ? ' · ' + f.currency : '')),
-          required:false, step:1/scale, min:1/scale, max:(f?.paid ?? invoice.paid) / scale,
+          required:false, step:1/scale, min:1/scale, max:((f ?? invoice).paid-((f ?? invoice).discounted ?? 0)) / scale,
           help: f ? tr('يُرد المبلغ بالريال على أساس سعر الفاتورة الأصلي.') :
             tr('أدخل الجزء المردود نقدًا فقط. سينخفض صافي المسدد بهذا المبلغ.') },
           sf('cashAccount', tr('حساب نقدي'), state.chartOfAccounts.filter(a => a.cash)

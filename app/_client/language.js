@@ -84,6 +84,8 @@ export function createI18n(ui) {
       consume: tr('استهلاك فعلي'),
       transfer: tr('نقل مخزني'),
       waste: tr('تلف مواد'),
+      stock_issue: tr('صرف مواد'),
+      stock_receipt: tr('استلام مواد'),
       adjust: tr('جرد مادة'),
       egg_waste: tr('تلف بيض مخزن'),
       expense: tr('استحقاق مصروف'),

@@ -13,8 +13,8 @@ export const paymentStates = tr => ({
 export const paymentColumns = tr => ({
   party:tr('الطرف'),status:tr('الحالة'),type:tr('نوع الدفع'),date:tr('تاريخ الترحيل'),amount:tr('المبلغ المدفوع'),
   from:tr('مدفوع من'),to:tr('مدفوع إلى'),ref:tr('المرجع'),partyType:tr('نوع الطرف'),mode:tr('طريقة الدفع'),
-  referenceNo:tr('رقم الشيك أو المرجع'),referenceDate:tr('تاريخ المرجع'),invoices:tr('الفواتير'),
-  unallocated:tr('غير مخصص'),tax:tr('الاستقطاع'),net:tr('صافي السداد'),currency:tr('عملة السداد'),
+  referenceNo:tr('رقم الشيك أو المرجع'),referenceDate:tr('تاريخ المرجع'),invoices:tr('الفواتير'),installments:tr('الأقساط'),
+  unallocated:tr('غير مخصص'),discount:tr('خصم السداد المبكر'),tax:tr('الاستقطاع'),net:tr('صافي السداد'),currency:tr('عملة السداد'),
   clearance:tr('المطابقة البنكية'),cleared:tr('تاريخ المطابقة'),note:tr('ملاحظة / سبب الحركة'),
   author:tr('أنشأه'),modified:tr('آخر تعديل'),assignee:tr('المكلّف'),tags:tr('الوسوم'),
 });
@@ -35,9 +35,10 @@ const group = (rows,key)=>{
 };
 
 function historicalPayment({e,doc,incoming,fx,movement,gross},wallet,precision) {
-  const units = fx?.paymentAmount ?? (movement && wallet ? Math.abs(movement.units)/10**(3-wallet.precision) : gross);
+  const units = e.postedAllocation?.paymentAmount ?? fx?.paymentAmount ??
+    (movement && wallet ? Math.abs(movement.units)/10**(3-wallet.precision) : gross);
   return {...e,type:incoming?'receive':'pay',party:doc.party,partyRef:doc.ref,amount:decimal(units,wallet?.precision ?? precision),
-    entries:e.invoice?[{invoice:e.invoice,amount:e.amount}]:[]};
+    entries:e.invoice?[{invoice:e.invoice,amount:e.amount,...(e.installmentNo && {installmentNo:e.installmentNo})}]:[]};
 }
 
 function historicalTransfer(event) {
@@ -67,7 +68,7 @@ export function paymentRows(ctx) {
     const cheque = cheques.get(e.ref);
     const advance = !refund && advances.get(detached.get(e.ref) || e.ref);
     const bank = movement ? [{...movement,clearance:movement.clearance ?? cheque?.clearance}] : movements.get(e.ref) ?? [];
-    const applied = fx?.applied ?? fx?.value ?? payment.gross;
+    const applied = e.postedAllocation?.applied ?? fx?.applied ?? fx?.value ?? payment.gross;
     const unlink = !!e.invoice && !detached.has(e.ref) && applied<=doc.paid && (!doc.foreign || fx?.amount<=doc.foreign.paid);
     legs.set(e.ref,{...payment,advance,cheque,bank,unlink,detached:detached.has(e.ref),value,
       allocations:advance ? (allocations.get(advance.ref) ?? []) : []});
@@ -100,18 +101,20 @@ export function paymentRows(ctx) {
     const partial = bank.some(m=>m.clearance || m.allocatedAmount);
     const clearanceKey = !bank.length ? '' : matched ? 'cleared' : partial ? 'partial' : 'uncleared';
     const tax = parts.reduce((n,p)=>n+p.tax,0);
+    const discount = parts.reduce((n,p)=>n+(p.e.postedAllocation?.baseDiscount ?? p.fx?.baseDiscount ?? 0),0);
     const net = kind!=='posted' ? null : transfer ? amount : parts.reduce((n,p)=>n+p.value,0);
     const unallocated = parts.reduce((n,p)=>n+(p.advance?.balance ?? 0),0);
     const status = unallocated ? 'unallocated' : kind;
     const org = organization.get(ref);
     const entries = event.entries ?? [];
     const invoices = [...new Set([...entries.map(r=>r.invoice),...parts.flatMap(p=>p.allocations.map(a=>a.invoice))].filter(Boolean))];
+    const installments=entries.filter(r=>r.installmentNo).map(r=>r.invoice+' · '+r.installmentNo).join('، ');
     rows.push({ref,event,refs,date,kind,parts,transfer,side,bank,entries,organization:org,status,badge:status,statusText:labels[status],
       type:main?.refund ? tr('رد دفعة مقدمة') : types[side],party:transfer?types.transfer:(doc?.party || event.party || '—'),
       partyType:partyLabels[partyKind] || '',partySide,partyKind,
       key:transfer?'':doc?.partyKey || doc?.key || event.partyKey || event.party,
       from:side==='ar'?counter:cash,to:transfer?accountName(event.toAccount):side==='ar'?cash:counter,
-      currency,digits,amount,tax,net,unallocated,invoices:invoices.join(' · '),clearanceKey,clearance:labels[clearanceKey],
+      currency,digits,amount,discount,tax,net,unallocated,invoices:invoices.join(' · '),installments,clearanceKey,clearance:labels[clearanceKey],
       cleared:matched ? bank.map(m=>m.clearance.date).sort().at(-1) : '',
       referenceNo:event.referenceNo || main?.cheque?.chequeNo,referenceDate:referenceDate || main?.cheque?.chequeDate,
       mode:modes.get(event.paymentMode)?.name || event.paymentMode,note,author,modified,
@@ -187,7 +190,7 @@ export function exportPayments(ctx,report) {
   const labels = paymentColumns(tr);
   const keys = Object.keys(labels);
   const base = baseCurrency(state);
-  const monetary = ['net','unallocated','tax'];
+  const monetary = ['net','unallocated','tax','discount'];
   return csv('payments',[...keys.map(k=>labels[k]+(monetary.includes(k)?' · '+base:'')),tr('مراجع القيود'),tr('سبب الإلغاء')],
     rows.map(r=>[...keys.map(k=>k==='status'?r.statusText:k==='amount'?r.amount==null?'':decimal(r.amount,r.digits):
       monetary.includes(k)?r.kind==='posted'?r[k]/moneyScale(state):'':r[k] ?? ''),r.refs.join(' · '),r.event.voidReason || '']));

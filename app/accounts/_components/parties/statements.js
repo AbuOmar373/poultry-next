@@ -1,7 +1,9 @@
 import { baseCurrency, currencyPrecision, moneyScale } from '../../../../public/base-currency.js';
+import { openInstallments, overdueAmount } from '../../../../public/stock-payment-terms.js';
 import { fiscalPeriodAt } from '../../../../public/budget-period.js';
 import { fiscalStart } from '../../../../public/fiscal-year.js';
 import { invoiceDocuments, invoiceSide } from './invoice-documents.js';
+import { matchedOrderReturns } from '../invoices/order-returns.js';
 import { activePurchaseHolds } from './matching.js';
 import { payableAdvanceSources } from './receivable-ledger.js';
 export { invoiceSide };
@@ -47,10 +49,13 @@ export const invoiceYearStart=(state,cutoff)=>fiscalStart(fiscalPeriodAt(state,c
 export function partyDocuments({ state, view, TYPE }, cutoff) {
   const events = new Map(state.events.map((event) => [event.ref, event]));
   const records = new Map(state.records.map((record) => [record.ref, record]));
+  let matched;
   const invoices = state.invoices.map((invoice) => {
     const event = events.get(invoice.ref);
+    const direct=event.postedStockBilling?.direct;
+    if (direct) matched ??= matchedOrderReturns(state,cutoff);
     const dueDate = invoice.dueDate || invoice.date;
-    const days = invoice.balance ? Math.max(0, (Date.parse(cutoff) - Date.parse(dueDate)) / 86400000) : 0;
+    const days = invoice.balance ? Math.max(0, (Date.parse(cutoff) - Date.parse(invoice.nextDueDate || dueDate)) / 86400000) : 0;
     return {
       ...invoice, dueDate, days,
       key: invoice.partyKey || invoice.party,
@@ -62,9 +67,10 @@ export function partyDocuments({ state, view, TYPE }, cutoff) {
       returned: invoice.returned || 0,
       adjusted: invoice.adjusted ?? 0,
       writtenOff: invoice.writtenOff ?? 0,
-      returnable: !invoice.writtenOff && (invoice.lines?.length ? invoice.lines.some(returnableLine) :
+      returnable: !invoice.writtenOff && (invoice.lines?.length ? invoice.lines.some(line=>returnableLine(line) &&
+        (!direct || matched.get(invoice.ref)?.get(line.lineNo)?.length)) :
         returnableLine({ ...invoice, item:event.item, qty:event.qty })),
-      overdue: days ? invoice.balance : 0,
+      overdue: overdueAmount(invoice,cutoff),
       status: invoiceStatus(invoice),
     };
   });
@@ -131,7 +137,8 @@ function partySummary(invoices, advances) {
     const party = group(row);
     party.count++;
     for (const key of ['total', 'returned', 'adjusted', 'writtenOff', 'paid', 'balance', 'overdue']) party[key] += row[key];
-    if (row.balance && (!party.next || row.dueDate < party.next)) party.next = row.dueDate;
+    const next = row.nextDueDate || row.dueDate;
+    if (row.balance && (!party.next || next < party.next)) party.next = next;
   }
   for (const a of advances) group(a).credit += a.balance;
   for (const party of parties.values()) party.netDue = party.balance - party.credit;
@@ -250,7 +257,7 @@ export function* paymentAmounts(state, {
     const fx = settlements.get(e.ref);
     const movement = transfers.get(e.ref);
     const tax = fx?.tax ?? withheld.get(e.ref) ?? 0;
-    const gross = fx?.value ?? movement?.equivalent ?? refund?.applied ?? refund?.value ??
+    const gross = e.postedAllocation?.value ?? fx?.value ?? movement?.equivalent ?? refund?.applied ?? refund?.value ??
       advance?.total ?? records.get(e.ref).value;
     yield {e,doc,advance,refund,incoming,fx,movement,tax,gross,value:gross-tax};
   }
@@ -378,6 +385,7 @@ function partyReport(ctx) {
       const units = movement ? Math.abs(movement.units) / 1000 : value / unit;
       rows.push({
         date: e.date, ref: e.ref, invoice: detached.has(e.ref) ? tr('فُك الارتباط') : e.invoice,
+        installmentNo:e.installmentNo, discount:e.postedAllocation?.baseDiscount ?? fx?.baseDiscount ?? 0,
         operation: TYPE[e.type], advance: advance?.ref ?? reclassified.get(e.ref), advanceRealized:refund?.realized,
         detached: detached.has(e.ref), party: doc.party, key: doc.key, side: doc.side, employee:partyType(doc)==='other',
         account, fxAccount, accountName: fxAccount
@@ -414,6 +422,8 @@ function partyReport(ctx) {
       money(tr('تغير الفرق غير المحقق'), 'walletRevaluation'));
     if (hasAdvances && hasWallet)
       foreignColumns.push(money(tr('فرق صرف الدفعة المقدمة'), 'advanceRealized'));
+    if (rows.some(row=>row.installmentNo)) foreignColumns.push([tr('القسط'),'installmentNo']);
+    if (rows.some(row=>row.discount)) foreignColumns.push(money(tr('خصم السداد المبكر'),'discount'));
     for (const [,key,format] of foreignColumns)
       if (format === 'money') total[key] = rows.reduce((sum,row) => sum + (row[key] || 0),0);
     return {
@@ -501,9 +511,15 @@ function partyReport(ctx) {
     ];
     const buckets = ranges.map(() => 0);
     for (const row of rows) {
-      const bucket = ranges.findIndex(([limit]) => row.days <= limit);
-      row.range = ranges[bucket][1];
-      buckets[bucket] += row.balance;
+      const labels = new Set();
+      for (const part of openInstallments(row)) {
+        const age = (Date.parse(cutoff) - Date.parse(part.date)) / 86400000;
+        const bucket = ranges.findIndex(([limit]) => age <= limit);
+        labels.add(ranges[bucket][1]);
+        buckets[bucket] += part.balance;
+      }
+      row.range = [...labels].join(' · ');
+      row.dueDate = row.nextDueDate || row.dueDate;
     }
     rows.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
     return {

@@ -6,12 +6,25 @@ import { createStockReports, reportTitles } from './reports.js';
 import { createWarehouses } from './warehouses.js';
 import { createCatalogue } from './catalogue.js';
 import { createRequests } from './requests.js';
+import { createApprovals } from './approvals.js';
+import { mountNativeStock,nativeFieldDetails,nativeStockPayload } from './native-fields.js';
+import { createFrappeSync } from './frappe-sync.js';
+import { createStockCustomFields } from './custom-fields.js';
+import { createInventoryDimensions } from './inventory-dimensions.js';
 import { createMovements } from './movements.js';
+import { createContractPurchases } from './contract-purchases.js';
+import { createProduction } from './production.js';
+import { createPayroll } from './payroll.js';
+import { createShopFloor } from './shop-floor.js';
+import { createTradeOrders } from './trade-orders.js';
+import { createFulfilments } from './fulfilments.js';
 import { createTools } from './tools.js';
 import { createPutaway } from './putaway.js';
 import { createAlternatives } from './alternatives.js';
 import { createShipping } from './shipping.js';
 import { createLandedCost } from './landed-cost.js';
+import { createStandardCost } from './standard-cost.js';
+import { createSupplyReports } from './supply-reports.js';
 import { createStockSetup } from './setup.js';
 import { createExtendedReports } from './extended-reports.js';
 import { createReposting } from './reposting.js';
@@ -24,12 +37,30 @@ export function createStock(ui) {
   const menu = stockNavigation(ui);
   const api = stockApi(ui.http.api);
   const warehouse = createWarehouses(ui), report = createStockReports(ui), catalogue = createCatalogue(ui);
-  const requests = createRequests(ui), movements = createMovements(ui), tools = createTools(ui);
+  const production=createProduction(ui),fulfilments=createFulfilments(ui);
+  const tradeOrders=createTradeOrders(ui,fulfilments);
+  const shop=createShopFloor(ui);
+  const customFields=createStockCustomFields(ui);
+  const frappe=createFrappeSync(ui);
+  const approvals=createApprovals(ui),inventoryDimensions=createInventoryDimensions(ui);
+  const payroll=createPayroll(ui),contractPurchases=createContractPurchases(ui);
+  const requests = createRequests(ui), movements = createMovements(ui,fulfilments), tools = createTools(ui);
   const putaway = createPutaway(ui), alternatives = createAlternatives(ui);
   const shipping = createShipping(ui);
+  const standard=createStandardCost(ui),supply=createSupplyReports(ui);
   const cost=createLandedCost(ui), setup=createStockSetup(ui);
   const extended=createExtendedReports(ui), repost=createReposting(ui);
   function component(view) {
+    if (view==='custom-fields') return customFields;
+    if (view==='purchase-order' || view==='sales-order') return tradeOrders;
+    if (view==='approvals') return approvals;
+    if (view==='dimension-valuation') return inventoryDimensions;
+    if (view==='subcontract-purchase') return contractPurchases;
+    if (view==='payroll') return payroll;
+    if (view==='work-order' || view==='subcontracting-order') return production;
+    if (['workstation','job-card','employee'].includes(view)) return shop;
+    if (view==='item-standard-cost') return standard;
+    if (view==='unquoted-requests' || view==='bom-search') return supply;
     if (extraStockViews.has(view)) return extended;
     if (setupStockViews.has(view)) return setup;
     if (view==='landed-cost-voucher') return cost;
@@ -64,17 +95,33 @@ export function createStock(ui) {
     const title = menu.sections().flatMap(s=>s.links).find(i=>i.view===view).label;
     const content = !view || view==='dashboard' ? renderHome(ui,view,params) : component(view).render(view,params);
     const crumb = view ? `<div class="stock-crumbs">${link('',tr('المخازن'),{},'','stock')}${I('arrow')}${E(title)}</div>` : '';
-    return `<div class="stock-workspace">${crumb}${content}</div>`;
+    return `<div class="stock-workspace">${crumb}${content}${view==='custom-fields'?frappe.render()+nativeFieldDetails(ui,params.get('type')):''}</div>`;
   }
   async function finish(request) {
     const result = await request;
     document.getElementById('dialog')?.close();
     await ui.workspace.refresh();
-    ui.widgets.toast(tr('تم الحفظ بنجاح'));
+    if (result?.kind==='stock-approval' && result.status==='pending') {
+      ui.widgets.toast(tr('أُحيل المستند للموافقة دون ترحيل.'));
+      if (ui.permissions.finance()) go('approvals',{ref:result.code});
+    } else ui.widgets.toast(tr('تم الحفظ بنجاح'));
     return result;
   }
-  const save = body => finish(api.save(body));
+  const save = body => finish(api.save(nativeStockPayload(body)));
   function handler(name) {
+    if (name.startsWith('stock-frappe-')) return frappe;
+    if (name.startsWith('stock-custom-')) return customFields;
+    if (name.startsWith('stock-approval-')) return approvals;
+    if (name.startsWith('stock-inventory-dimension-')) return inventoryDimensions;
+    if (name.startsWith('stock-contract-purchase-')) return contractPurchases;
+    if (name.startsWith('stock-production-')) return production;
+    if (name.startsWith('stock-payroll-')) return payroll;
+    if (name.startsWith('stock-shop-')) return shop;
+    if (name.startsWith('stock-trade-')) return tradeOrders;
+    if (name.startsWith('stock-fulfil-')) return fulfilments;
+    if (name.startsWith('stock-standard-')) return standard;
+    if (name.startsWith('stock-supply-')) return supply;
+    if (name.startsWith('stock-voucher-')) return movements.vouchers;
     if (name.startsWith('stock-cost-')) return cost;
     if (name.startsWith('stock-setup-')) return setup;
     if (name.startsWith('stock-extra-')) return extended;
@@ -105,19 +152,33 @@ export function createStock(ui) {
     return handler(form.id).submit(form,raw,submitter);
   }
   function dialog(name,value,preset) {
-    return handler(name).dialog(name,value,preset);
+    const result=handler(name).dialog(name,value,preset);
+    const mount=()=>mountNativeStock(ui,menu.active());
+    if (result?.then) return result.then(value=>{mount();return value;});
+    mount();
+    return result;
   }
   function restore(previous) {
     const form = document.getElementById(previous.id);
     if (!form) return;
+    if (previous.id.startsWith('stock-approval-')) approvals.restore?.(form,previous);
+    if (previous.id.startsWith('stock-inventory-dimension-')) inventoryDimensions.restore?.(form,previous);
+    if (previous.id.startsWith('stock-production-')) production.restore(form,previous);
+    if (previous.id.startsWith('stock-shop-')) shop.restore(form,previous);
+    if (previous.id.startsWith('stock-trade-')) tradeOrders.restore(form,previous);
+    if (previous.id.startsWith('stock-fulfil-')) fulfilments.restore(form,previous);
+    if (previous.id==='stock-voucher-edit') form.restoreLines(previous);
+    if (previous.id==='stock-supply-bom') form.restoreLines(previous);
     if (previous.id === 'stock-extra-product') extended.restore(form,previous);
     if (previous.id === 'stock-cost-new') cost.restore(form,previous);
     if (previous.id === 'stock-request-form') requests.restore(form,previous);
-    if (previous.dataset.stale || ['version','original'].some(key=>form.dataset[key] !== previous.dataset[key])) {
+    form.restoreDefinitions?.(previous);
+    form.restoreCustom?.(previous);
+    if (previous.dataset.stale || ['version','original','orderVersion','customVersion'].some(key=>form.dataset[key] !== previous.dataset[key])) {
       form.dataset.stale='yes';
       for (const button of form.querySelectorAll('button[type=submit]')) button.disabled=true;
       form.querySelector('.form-error').textContent=tr('تغيّر المستند. انسخ مسودتك ثم أعد فتح المستند لمراجعة التعديلات.');
     }
   }
-  return {...menu,render,link,go,action,submit,dialog,restore,save,note:(...args)=>finish(api.note(...args))};
+  return {...menu,render,link,go,action,submit,dialog,restore,save,payroll:api.payroll,note:(...args)=>finish(api.note(...args))};
 }

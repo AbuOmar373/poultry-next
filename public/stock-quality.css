@@ -1,0 +1,33 @@
+#stock-setup-quality-inspection-template [data-criterion] {
+  margin:14px 0;
+  padding:12px;
+  background:#f6f9f6;
+  min-width:0;
+  border:1px solid var(--line);
+  border-radius:12px;
+}
+#stock-setup-quality-inspection-template legend {
+  padding-inline:6px;
+  font-weight:700;
+  color:var(--green);
+}
+#stock-setup-quality-inspection-template [data-formula-examples] {
+  margin-block:8px 0;
+  padding:8px;
+  border-radius:6px;
+  text-align:start;
+  background:#fff;
+  overflow-wrap:anywhere;
+  line-height:1.8;
+}
+#stock-setup-quality-inspection-template input[name^="formula-"] { direction:ltr; }
+#stock-tool-quality small { overflow-wrap:anywhere; unicode-bidi:plaintext; }
+.stock-check-preview {
+  margin-block:12px;
+  padding:10px 14px;
+  background:#f6f9f6;
+  color:var(--green);
+  border-radius:10px;
+  font-weight:600;
+}
+.stock-check-preview .pill { margin-inline-start:8px; }

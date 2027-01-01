@@ -10,8 +10,10 @@ import legacyRoutes from './fixtures/nest-routes.json' with { type: 'json' };
 import eventRoutes from './fixtures/event-routes.json' with { type: 'json' };
 
 const masters = ['items', 'item-groups', 'locations', 'barns', 'accounts', 'units', 'unit-categories', 'unit-conversions'];
-const directRoutes = ['inventory/document', 'inventory/carrier', ...masters, ...Object.values(eventRoutes)].map(path => 'POST ' + path);
-const expectedRoutes = [...legacyRoutes, ...directRoutes];
+const directRoutes = ['inventory/document', 'inventory/attachments', 'inventory/frappe-sync', 'inventory/carrier', 'inventory/carrier-settings', 'inventory/pickup',
+  'inventory/route', 'inventory/notifications', 'inventory/payroll', ...masters,
+  ...Object.values(eventRoutes)].map(path => 'POST ' + path);
+const expectedRoutes = [...legacyRoutes, ...directRoutes, 'GET inventory/attachments'];
 
 async function launch(t) {
   const dir = await mkdtemp(join(tmpdir(), 'poultry-nest-'));

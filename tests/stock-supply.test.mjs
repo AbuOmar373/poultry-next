@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { isolate } from './fixtures/isolate.mjs';
+import { stockFixture,date } from './fixtures/stock-api.mjs';
+import { searchMaterials,unquotedLines } from '../public/stock-supply.js';
+
+test('تجميعات المواد وعروض الموردين تخص البند والمزرعة ولا تنشئ قيودًا',async t=>{
+  await isolate(t);
+  const {state,staff,request,command}=await stockFixture('stock-supply');
+  await staff('warehouse');
+  const start=await state();
+  const [a,b,c,d]=start.inventory.slice(0,4).map(i=>i.code);
+  const bom=(id,item,lines,status=200,role)=>command('stock-bom',id,0,
+    {action:'submit',date,item,qty:1,lines:lines.map(l=>({qty:1,...l}))},status,role);
+  await bom('SUB',a,[{item:b}],403,'warehouse');
+  await bom('SUB',a,[{item:b}]);
+  await bom('MAIN',c,[{item:b,child:'SUB'}],400);
+  await bom('MAIN',c,[{item:a,child:'SUB'},{item:d}]);
+  await bom('CYCLE',b,[{item:c,child:'MAIN'}],400);
+  const cancel={action:'cancel',reason:'تصحيح'};
+  await command('stock-bom','SUB',1,cancel,400);
+  const stock=(await state('warehouse')).stockRecords;
+  assert.equal(searchMaterials(stock,[d,b]).length,0);
+  assert.deepEqual(searchMaterials(stock,[d,b],true).map(b=>b.code),['MAIN']);
+  await command('stock-bom','MAIN',1,cancel);
+  await command('stock-bom','SUB',1,cancel);
+  await request('MR',0,{action:'submit',purpose:'purchase',date,lines:[a,b].map(item=>({item,location:'MAIN',qty:3}))});
+  const quote=(id,extra={},status=200,as)=>command('stock-supplier-quote',id,0,{action:'submit',date,
+    request:'MR',requestVersion:1,supplier:'تاجر',lines:[{index:1,qty:3,rate:'1.2501'}],...extra},status,as);
+  const missing=async()=>unquotedLines((await state()).stockRecords).map(l=>l.item);
+  assert.deepEqual(await missing(),[a,b]);
+  await quote('Q',{},403,'warehouse');
+  await quote('Q',{requestVersion:0},400);
+  await quote('Q',{validUntil:'2025-01-01'},400);
+  for (const index of [0.5,2,-1]) await quote('Q',{lines:[{index,qty:3,rate:'1'}]},400);
+  await quote('Q');
+  await quote('Q2',{supplier:'المورد الثاني'});
+  await request('MR',1,cancel,400);
+  assert.deepEqual(await missing(),[a]);
+  assert(!(await state('warehouse')).stockRecords.some(r=>r.kind==='stock-supplier-quote'));
+  await command('stock-supplier-quote','Q',1,cancel);
+  assert.deepEqual(await missing(),[a]);
+  await command('stock-supplier-quote','Q2',1,cancel);
+  assert.deepEqual(await missing(),[a,b]);
+  await request('MR',1,cancel);
+  assert.deepEqual(await missing(),[]);
+  const end=await state();
+  assert.deepEqual(end.journal,start.journal);
+  assert.deepEqual(end.materialMoves,start.materialMoves);
+});

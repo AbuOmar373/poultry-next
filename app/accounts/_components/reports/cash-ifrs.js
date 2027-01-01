@@ -22,8 +22,9 @@ for (const [type,...names] of [
 export function cashIfrs(state,types,tr) {
   const byAccount=new Map();
   for (const row of state.professional ?? []) {
-    if (row.kind!=='account-category' || row.disabled) continue;
-    const category=categories.get(key(row.code)) || categories.get(key(row.name));
+    if (row.kind!=='account-category' || row.disabled || row.deleted) continue;
+    const category=[row.code,row.name,...(row.aliases ?? []),...(row.previousNames ?? [])]
+      .map(name=>categories.get(key(name))).find(Boolean);
     if (category) for (const id of row.accounts) byAccount.set(id,category);
   }
   const chart=new Map((state.chartOfAccounts ?? []).map(a=>[a.code,a]));

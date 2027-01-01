@@ -96,7 +96,7 @@ function upcomingInvoices(ctx) {
   const {state,tr,E,F,M,panel,table,btn,link} = ctx;
   const cutoff = invoiceCutoff(ctx);
   const open = state.invoices.filter(i=>i.balance && i.date<=cutoff)
-    .sort((a,b)=>a.dueDate.localeCompare(b.dueDate) || a.date.localeCompare(b.date)).slice(0,5);
+    .sort((a,b)=>(a.nextDueDate || a.dueDate).localeCompare(b.nextDueDate || b.dueDate) || a.date.localeCompare(b.date)).slice(0,5);
   if (!open.length) return '';
   const matches = new Set(ctx.suggestions.map(s=>s.invoice));
   const holds = activePurchaseHolds(state,cutoff);
@@ -107,7 +107,7 @@ function upcomingInvoices(ctx) {
       const action = holds.has(i.ref) ? link('purchase-invoices',tr('معلّقة'),{status:'hold'},'btn small')
         : matches.has(i.ref) ? link('process-payment-reconciliation',tr('مراجعة المطابقات'),{},'btn small')
         : btn(i.side==='ar' ? tr('قبض') : tr('سداد'),'settle',i.ref,'small','wallet');
-      return [E(i.dueDate),btn(i.ref,'detail',i.ref,'small ghost'),E(i.party),balance,
+      return [E(i.nextDueDate || i.dueDate),btn(i.ref,'detail',i.ref,'small ghost'),E(i.party),balance,
         cutoff > state.closedThrough ? action : ''];
     })));
 }

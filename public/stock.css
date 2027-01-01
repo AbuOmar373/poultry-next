@@ -174,3 +174,33 @@
 .stock-carrier-rates input, .stock-carrier-confirm input {
   width:18px; height:18px; flex-shrink:0; accent-color:var(--green);
 }
+
+.shipment-parcels { margin-block:16px; }
+.shipment-review { margin-block:10px; }
+.shipment-review > summary { color:var(--green); cursor:pointer; font-weight:650; }
+.shipment-parcel-header, .shipment-label {
+  display:flex; flex-wrap:wrap; gap:8px 18px; align-items:center;
+  justify-content:space-between; margin-block:12px; font-size:.94rem;
+}
+.shipment-parcel-header strong, .shipment-label strong, [data-parcel-row] legend { color:var(--green); font-weight:650; }
+.shipment-label, [data-parcel-row] {
+  border:1px solid var(--line); border-radius:12px; padding:14px; min-width:0;
+  background:var(--soft,#f5f9f6); margin:12px 0; overflow-wrap:anywhere;
+}
+.shipment-label .table-wrap { flex-basis:100%; min-width:0; }
+.shipment-history { flex-basis:100%; min-width:0; margin:0; }
+.shipment-history .table-wrap { margin-block-start:10px; }
+.shipment-history td { white-space:normal; overflow-wrap:anywhere; }
+.shipment-measures { display:grid; grid-template-columns:repeat(auto-fit,minmax(125px,1fr)); gap:12px; }
+.shipment-measures .field { min-width:0; margin:0; }
+.shipment-measures input, .shipment-measures select { min-width:0; width:100%; }
+.shipment-measures .field span { font-size:.85rem; font-weight:600; }
+[data-parcel-row] > .actions:has(button:not([hidden])) { margin-block-start:12px; }
+@media (min-width: 760px) {
+  #dialog:has(.shipment-parcels, #stock-shipping-settings, .shipment-label) { width:min(860px,96vw); }
+}
+@media (max-width: 540px) {
+  .shipment-measures { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .shipment-measures .field:has(select) { grid-column:1/-1; }
+  [data-parcel-row] { padding:10px; }
+}

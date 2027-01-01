@@ -27,13 +27,15 @@ import * as bcommit from './ledger/budget-commitments.js';
 import * as pbudget from './ledger/professional-budget.js';
 import * as md from './ledger/monthly-distribution.js';
 import * as mdtarget from './ledger/distribution-target.js';
+import * as ac from './ledger/category-directory.js';
+import * as ad from './ledger/dimension-directory.js';
 import * as cc from './ledger/center-editor.js';
 import * as cca from './ledger/cost-center-allocation.js';
 import * as policy from './ledger/policy.js';
 import * as costitem from './ledger/cost-items.js';
 
 const extensions = { lines, tax, feed, fx, collections, credit, audit, setup, performance, accruals, shares, banking, consolidation, import: imports };
-const handlers = { ...extensions, co, fy, pconfig, ptax, wh, trule, stax, itpl, ptpl:stax, pbudget, cc, cca, md, mdtarget, bdoc, bcommit, policy, costitem, ba, br };
+const handlers = { ...extensions, co, fy, pconfig, ptax, wh, trule, stax, itpl, ptpl:stax, pbudget, ac, ad, cc, cca, md, mdtarget, bdoc, bcommit, policy, costitem, ba, br };
 const pages = new Map([['cost-items', costitem]]);
 for (const extension of Object.values(extensions)) {
   for (const view of Object.keys(extension.menu(key => key)[2])) pages.set(view, extension);

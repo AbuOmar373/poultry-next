@@ -6,7 +6,7 @@ export const dimensionReports = new Set([
   'journal-entry','general-ledger','trial-balance','profit-and-loss','balance-sheet','cash-flow',
 ]);
 export const dimensionKey = code => dimensionPrefix + code;
-export const dimensionDefinitions = data => (data.professional ?? []).filter(row => row.kind === 'custom-dimension');
+export const dimensionDefinitions = data => (data.professional ?? []).filter(row => row.kind === 'custom-dimension' && !row.deleted);
 
 export function validDimensionCode(code) {
   return validDimensionValue(code) && !Object.hasOwn(Object.prototype, code) &&

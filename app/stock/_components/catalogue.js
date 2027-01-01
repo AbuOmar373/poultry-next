@@ -28,7 +28,8 @@ export function stockCatalogue(state, financial) {
     if (move.type === 'purchase' && move.qty > 0) purchases.set(move.item, move);
   }
   const rows = [];
-  const cost = row => row?.qty ? row.value / moneyScale(state) / (row.qty / 1000) : undefined;
+  const cost = row => row?.qty > (row?.rejectedQty ?? 0)
+    ? row.value / moneyScale(state) / ((row.qty-(row.rejectedQty ?? 0)) / 1000) : undefined;
   for (const item of state.items) {
     const balance = balances.get(item.code);
     if (!balance && !(financial && item.hasVariants)) continue;
@@ -48,7 +49,7 @@ export function stockCatalogue(state, financial) {
         barcode:item.barcode, template:item.hasVariants, variantOf:item.variantOf,
         parentName:items.get(item.variantOf)?.name, originalBrand:item.brand,
         brandCode:link?.brand, attributeCode:link?.attribute, attributeCodes:choices.map(row=>row.attribute),
-        tariff:link?.tariff, manufacturers:parts.get(item.code)?.join(' / '),
+        tariff:link?.tariff, manufacturers:parts.get(item.code)?.join(' / '), subcontract:link?.subcontract,
         standard:item.standardRate === '' ? undefined : item.standardRate,
         priceList:item.itemDefaults?.[0]?.priceList, lastCost:cost(purchase), lastDate:purchase?.date,
         average:cost(balance),
@@ -65,7 +66,7 @@ export function createCatalogue(ui) {
   const { tr } = ui.i18n;
   const { finance } = ui.permissions;
   const { header, panel, table, btn, pill, refText, csv } = ui.widgets;
-  const { tf, sf, formHTML } = ui.fields;
+  const { tf, sf, nf, flag, field, formHTML } = ui.fields;
   const prefix = 'stock-catalogue-';
   const link = (...args) => ui.stock.link(...args);
   const pageSize = 100;
@@ -81,7 +82,8 @@ export function createCatalogue(ui) {
         .map(row => option('group', row.code, row.name)).join('')}</select>
       <select name="status" aria-label="${E(tr('الحالة'))}">${option('status', '', tr('الكل'))}
         ${option('status', 'active', tr('نشط'))}${option('status', 'disabled', tr('معطل'))}
-        ${option('status', 'expired', tr('منتهي الصلاحية'))}</select>` : '';
+        ${option('status', 'expired', tr('منتهي الصلاحية'))}
+        ${finance()?option('status','subcontract',tr('أصناف التعاقد من الباطن')):''}</select>` : '';
     const scope = ['type','ref','item'].filter(key => params.has(key)).map(key =>
       `<input type="hidden" name="${key}" value="${E(params.get(key))}">`).join('');
     return `<form id="stock-catalogue-filters" class="wh-filters" data-view="${E(view)}">${scope}
@@ -134,9 +136,9 @@ export function createCatalogue(ui) {
       (!params.get('item') || params.get('item') === row.code || (variants && params.get('item') === row.variantOf)) &&
       (!ref || (brand ? row.brandCode === ref : tariff ? row.tariff === ref : row.attributeCodes?.includes(ref))) &&
       (!params.get('group') || ui.masters.groupDesk.contains(params.get('group'), row.groupCode)) &&
-      (!params.get('status') || status(row) === params.get('status')) &&
+      (!params.get('status') || status(row) === params.get('status') || params.get('status')==='subcontract' && row.subcontract) &&
       matchesSearch(params.get('term'), row.code, row.name, row.group, row.barcode, row.brand, row.originalBrand,
-        row.attribute, row.parentName, row.variantOf, row.priceList,row.tariff,row.manufacturers));
+        row.attribute, row.parentName, row.variantOf, row.priceList,row.tariff,row.manufacturers,row.subcontract?.supplier));
     if (variants) rows.sort((a, b) => (a.variantOf || a.code).localeCompare(b.variantOf || b.code) ||
       Number(!!b.template) - Number(!!a.template));
     const pricesHint = tr('سعر البيع من بطاقة الصنف. تشمل تكلفة آخر استلام المصاريف المحمّلة على المخزون لكل وحدة.') +
@@ -149,10 +151,12 @@ export function createCatalogue(ui) {
       tr('الحالة'), tr('الرصيد'));
     const showParts = financial && !prices && rows.some(r=>r.manufacturers || r.tariff);
     if (showParts) heads.push(tr('مصنّعو الأصناف'),tr('رقم التعرفة الجمركية'));
+    const contractors = financial && !prices && rows.some(r=>r.subcontract);
+    if (contractors) heads.push(tr('المقاول الافتراضي'));
     const values = row => prices ? [row.priceList, row.standard, row.lastCost, row.lastDate, row.average] :
       [variants ? (row.template ? tr('قالب') : row.parentName) : row.group, row.brand, row.attribute,
         statusLabels[status(row)], row.qty == null ? '' : row.qty / 1000,
-        ...(showParts ? [row.manufacturers,row.tariff] : [])];
+        ...(showParts ? [row.manufacturers,row.tariff] : []), ...(contractors ? [row.subcontract?.supplier] : [])];
     if (exporting) return csv(view, heads, rows.map(row => [row.name, row.code, row.unit, ...values(row)]));
     const show = row => {
       const data = values(row);
@@ -161,6 +165,8 @@ export function createCatalogue(ui) {
           pill(data[3], status(row) === 'active' ? 'open' : 'closed'), Q(row.qty)];
       if (showParts) cells.push(row.template ? '—' : link('item-manufacturer',row.manufacturers || tr('إضافة'),
         {item:row.code},'stock-text'),E(row.tariff || '—'));
+      if (contractors) cells.push(row.subcontract?
+        link('subcontracting-order',row.subcontract.supplier,{item:row.code},'stock-text'):'—');
       const buttons = row.template ? row.disabled ? '' : btn(tr('إضافة متغيّر'), 'item-variant', row.code, 'small', 'plus') :
         link('stock-balance', tr('الرصيد'), { item:row.code }) +
         link('stock-ledger', tr('الحركات'), { item:row.code }, 'btn small ghost') +
@@ -195,6 +201,21 @@ export function createCatalogue(ui) {
         filters(view, params, true) + '<div data-stock-catalogue>' + page(0) + '</div>', tools);
   }
 
+  function contractorFields(contract) {
+    const meta=records(model.state,'stock-warehouse');
+    const warehouses=model.state.locations.filter(loc=>!meta.get(loc.code)?.isRejected)
+      .map(loc=>[loc.code,loc.name+' · '+loc.code]);
+    const fields=[
+      {...tf('supplier',tr('المقاول الافتراضي'),contract?.supplier),partyType:'purchase'},
+      sf('warehouse',tr('مستودع المورّد'),warehouses,contract?.warehouse),
+      nf('rate',tr('أجرة المورّد للوحدة')+' · '+baseCurrency(model.state),contract?.rate ?? '0','0.0001'),
+      {...nf('leadDays',tr('مدة التعاقد بالأيام'),contract?.leadDays ?? 0,'1'),max:365},
+    ];
+    return `<section data-subcontract-fields hidden>
+      <p class="caption">${E(tr('ينقل أمر التعاقد المواد إلى مستودع المورّد ويضيف أجرة الوحدة إلى تكلفة الإنتاج عند الاستلام.'))}</p>
+      <div class="form-grid">${fields.map(field).join('')}</div></section>`;
+  }
+
   function dialog(action, id) {
     if (!finance()) return;
     const item = action === prefix + 'item', brand = action === prefix + 'brand';
@@ -220,6 +241,8 @@ export function createCatalogue(ui) {
         }),
         ...(tariffs.length ? [sf('tariff',tr('رقم التعرفة الجمركية'),
           tariffs.map(t=>[t.code,[t.code,t.description].filter(Boolean).join(' · ')]),row?.tariff,false)] : []),
+        {...flag('subcontract',tr('إسناد التجميعة تلقائيًا إلى مقاول'),row?.subcontract?'yes':'no'),full:true,
+          help:tr('يسري الإعداد على أوامر التجميعات الفرعية الجديدة عند اعتماد خطة الإنتاج.')},
       ];
       hint = tr('عند ترك العلامة فارغة، تظهر العلامة المسجلة في بطاقة الصنف.');
     } else {
@@ -233,8 +256,19 @@ export function createCatalogue(ui) {
             type:'textarea', maxLength:1000, full:true },
       ];
     }
-    ui.fields.dialog(title, hint, formHTML(action + '-form', fields, '',
+    ui.fields.dialog(title, hint, formHTML(action + '-form', fields, item?contractorFields(row?.subcontract):'',
       `data-version="${row?.version || 0}" data-original="${E(id)}" data-kind="${kind}"`));
+    if (item) {
+      const form=document.getElementById(action+'-form');
+      const section=form.querySelector('[data-subcontract-fields]');
+      const toggle=()=>{
+        section.hidden=form.elements.subcontract.value!=='yes';
+        for (const input of section.querySelectorAll('input,select,button')) input.disabled=section.hidden;
+      };
+      form.elements.subcontract.addEventListener('change',toggle);
+      form.addEventListener('draft-restored',toggle);
+      toggle();
+    }
   }
 
   function submit(form) {
@@ -243,6 +277,12 @@ export function createCatalogue(ui) {
     if (!finance()) return;
     const { kind, version, original } = form.dataset;
     if (kind === 'stock-item') {
+      if (values.subcontract==='yes') {
+        const {supplier,warehouse,rate,leadDays}=values;
+        values.subcontract={supplier,warehouse,rate,leadDays:Number(leadDays),currency:baseCurrency(model.state)};
+      } else if (records(model.state,kind).get(original)?.subcontract) values.subcontract=null;
+      else delete values.subcontract;
+      for (const key of ['supplier','warehouse','rate','leadDays']) delete values[key];
       const inputs = [choice];
       for (const key of Object.keys(values)) if (key.startsWith('choice-')) {
         inputs.push(values[key]);

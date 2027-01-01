@@ -4,10 +4,18 @@ import {isProfessional} from '../_components/professional-menu.js';
 
 const endpoint='accounting/payment-entry';
 const visibleBoxes=report=>[...report.querySelectorAll('tbody tr[data-ar-index]:not([hidden]) [data-ap-select]')];
-const selected=boxes=>[...new Set(boxes.filter(box=>box.checked).map(box=>box.value))];
+// A term may appear more than once in the report due to account or
+// dimension splits. Select it once, independently of its sibling terms.
+const selectionKey=box=>JSON.stringify([box.value,box.dataset.apTerm]);
+function selected(boxes) {
+  const rows=new Map(boxes.filter(box=>box.checked).map(box=>[selectionKey(box),box]));
+  const refs=[...new Set([...rows.values()].map(box=>box.value))];
+  const installments=[...rows.values()].filter(box=>box.dataset.apTerm).map(box=>({
+    invoice:box.value,installmentNo:Number(box.dataset.apTerm),
+  }));
+  return {refs,...(installments.length && {installments})};
+}
 
-// An installment, an account split or a dimension share is never a separate
-// payment target. Keep every displayed instance of the same invoice in sync.
 export function payableSelection(report,source) {
   const all=report.querySelector('[data-ap-all]');
   if (!all) return;
@@ -15,13 +23,13 @@ export function payableSelection(report,source) {
   if (source===all || source==='clear') {
     for (const box of boxes) box.checked=source===all && all.checked;
   } else if (source?.hasAttribute('data-ap-select')) {
-    for (const box of boxes) if (box.value===source.value) box.checked=source.checked;
+    for (const box of boxes) if (selectionKey(box)===selectionKey(source)) box.checked=source.checked;
   } else {
     for (const box of report.querySelectorAll('tr[hidden] [data-ap-select]')) box.checked=false;
-    const checked=new Set(selected(boxes));
-    for (const box of boxes) box.checked=checked.has(box.value);
+    const checked=new Set(boxes.filter(box=>box.checked).map(selectionKey));
+    for (const box of boxes) box.checked=checked.has(selectionKey(box));
   }
-  const count=selected(boxes).length;
+  const count=selected(boxes).refs.length;
   all.disabled=!boxes.length;
   all.checked=!!count && boxes.every(box=>box.checked);
   all.indeterminate=!!count && !all.checked;
@@ -30,7 +38,7 @@ export function payableSelection(report,source) {
   bar.querySelector('[data-ap-count]').textContent=count;
 }
 
-function review(ui,refs,plan) {
+function review(ui,selection,plan) {
   const {i18n:{tr},format:{E,F},fields:{dialog},widgets:{table,btn}}=ui;
   const {groups,excluded,precision,currency,date,token}=plan;
   const amount=(n,p=precision,unit=currency)=>'<bdi class="num">'+E(F(n/10**p,p))+' '+E(unit)+'</bdi>';
@@ -44,8 +52,12 @@ function review(ui,refs,plan) {
     '</ul></section>':'';
   const rows=groups.map(group=>[
     E(group.supplier)+'<br><small>'+E(group.account)+'</small>',
-    '<bdi>'+E(group.refs.join('، '))+'</bdi>',
-    amount(group.amount,group.precision,group.currency),
+    group.refs.map(ref=>{
+      const terms=selection.installments?.filter(r=>r.invoice===ref).map(r=>r.installmentNo);
+      return '<bdi>'+E(ref)+'</bdi>'+(terms?.length?' · '+E(tr('الأقساط'))+' '+E(terms.join('، ')):'');
+    }).join('<br>'),
+    amount(group.amount,group.precision,group.currency)+(group.discounted?
+      '<br><small>'+E(tr('خصم السداد المبكر'))+' '+amount(group.discounted,group.precision,group.currency)+'</small>':''),
     amount(group.outstanding),
     amount(group.paymentAmount)+(group.rateRef?'<br><small>'+E(group.rateRef)+'</small>':''),
   ]);
@@ -56,12 +68,12 @@ function review(ui,refs,plan) {
     tr('الرصيد بعملة المزرعة'),tr('مبلغ الصرف')],rows,{compact:true,total:footer}):
     '<p>'+E(tr('لا توجد فواتير مؤهلة للسداد ضمن التحديد.'))+'</p>';
   const submit=groups.length?'<button type="submit" class="btn primary">'+E(tr('إنشاء المسودات'))+'</button>':'';
-  const message=tr('تشمل المسودة كامل الرصيد الحالي لكل فاتورة محددة، حتى عند اختيار قسط واحد. لن يُرحّل السداد حتى تعتمد السند.');
+  const message=tr('تشمل المسودة الرصيد الحالي للأقساط المحددة أو كامل رصيد الفاتورة عند اختيارها دون أقساط. يُرحّل السداد عند اعتماد السند.');
   dialog(tr('إنشاء سندات صرف'),tr('تاريخ السداد')+' · '+date,
     '<form id="acc-ap-create"><p class="caption">'+E(message)+'</p>'+preview+skipped+
     '<div class="form-error" role="alert"></div><div class="form-foot">'+submit+
     btn(tr('رجوع'),'close-dialog')+'</div></form>');
-  document.getElementById('acc-ap-create').draftRequest={action:'draftPayables',refs,date,token};
+  document.getElementById('acc-ap-create').draftRequest={action:'draftPayables',...selection,date,token};
 }
 
 export async function payableAction(ui,action,button) {
@@ -69,17 +81,19 @@ export async function payableAction(ui,action,button) {
   if (!report || ui.model.accountingPath.split('?')[0]!=='/accounts/payables') return;
   if (action==='acc-ap-clear') return payableSelection(report,'clear');
   if (action!=='acc-ap-preview') return;
-  const refs=selected(visibleBoxes(report));
+  const selection=selected(visibleBoxes(report));
+  const {refs,installments=[]}=selection;
   const {tr}=ui.i18n;
-  if (!refs.length || refs.length>100) return ui.widgets.toast(tr('حدد من فاتورة واحدة إلى 100 فاتورة شراء.'),true);
+  const lines=refs.length+installments.length-new Set(installments.map(row=>row.invoice)).size;
+  if (!lines || lines>100) return ui.widgets.toast(tr('حدّد من سطر واحد إلى 100 سطر من الفواتير والأقساط.'),true);
   const date=ui.format.today();
   const finish=buttonProgress(button,tr('جارٍ التحديث…'),ui.signal);
   try {
-    const plan=await ui.http.api(endpoint,{method:'POST',body:{action:'previewPayables',refs,date}});
-    if (!report.isConnected || !ui.permissions.finance() || JSON.stringify(selected(visibleBoxes(report)))!==JSON.stringify(refs)) return;
+    const plan=await ui.http.api(endpoint,{method:'POST',body:{action:'previewPayables',...selection,date}});
+    if (!report.isConnected || !ui.permissions.finance() || JSON.stringify(selected(visibleBoxes(report)))!==JSON.stringify(selection)) return;
     const modal=document.getElementById('dialog');
     if (modal.open) return;
-    modal.reopen=()=>review(ui,refs,plan);
+    modal.reopen=()=>review(ui,selection,plan);
     modal.reopen();
   } finally {finish?.();}
 }

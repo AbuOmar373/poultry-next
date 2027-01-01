@@ -1,0 +1,42 @@
+.ac-directory { display:grid; min-width:0; grid-template-columns:minmax(0,1fr); gap:16px; }
+.ac-directory .panel,.ac-roots { margin:0; min-width:0; }
+.ac-directory .panel-header,.ac-directory .actions,.ac-related,.ac-info,#acc-ac-import .actions {
+  display:flex; flex-wrap:wrap; gap:8px; align-items:center;
+}
+.ac-filters {
+  display:grid;
+  grid-template-columns:.8fr 1.3fr repeat(3,minmax(100px,1fr)) auto;
+  gap:12px;
+  align-items:end;
+  padding-block:16px;
+  border-block-start:1px solid var(--line);
+  margin-top:14px;
+}
+.ac-filters label { min-width:0; color:var(--muted); font-weight:600; font-size:.84rem; }
+.ac-filters input,.ac-filters select {
+  display:block; margin-top:5px; width:100%; min-width:0; min-height:40px; background:white;
+  color:var(--ink); padding:7px 9px; border:1px solid var(--line); border-radius:9px; font:inherit; font-weight:400;
+}
+.ac-label { display:grid; gap:4px; white-space:normal; overflow-wrap:anywhere; }
+.ac-label small,.ac-info bdi { color:var(--muted); font-weight:500; }
+.ac-select,.ac-count { font-weight:700; text-decoration:underline; text-underline-offset:4px; }
+.ac-count { display:inline-block; min-width:2em; text-align:center; }
+.ac-info,.ac-related { padding-block-start:12px; overflow-wrap:anywhere; }
+.ac-info p { width:100%; margin:0; white-space:pre-wrap; line-height:1.8; }
+.ac-directory .ac-pages { justify-content:center; margin-block-start:12px; }
+.ac-directory .btn { max-width:100%; white-space:normal; }
+#acc-ac-import .field { margin:16px 0; }
+#acc-ac-import [data-preview] { overflow:auto; max-height:38vh; }
+@media(max-width:1250px) { .ac-filters { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+@media(max-width:740px) {
+  .ac-filters { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .ac-filters .actions { grid-column:1/-1; }
+  .ac-directory .actions { gap:6px; }
+  .ac-label { max-width:100%; }
+}
+@media(max-width:390px) { .ac-filters { grid-template-columns:minmax(0,1fr); } }
+@media print {
+  .ac-directory .actions,.ac-directory .btn,.ac-filters,.ac-roots { display:none!important; }
+  .ac-directory { display:block; }
+  .ac-directory tr { break-inside:avoid; }
+}

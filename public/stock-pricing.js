@@ -9,21 +9,29 @@ import { minorUnits } from './invoice-currency.js';
 // The server and the finance editor otherwise see the same list definitions.
 const records = data => data.stockRecords ?? data.professional ?? [];
 export const priceListKey = name => typeof name === 'string' ? name.trim().replace(/\s+/gu,' ').toLowerCase() : '';
-const isRate = (row,type,currency) => row.kind==='stock-price' && !row.disabled &&
-  row.buying===(type==='purchase') && row.currency===currency;
+const isRate = (row,type) => row.kind==='stock-price' && !row.disabled && row.buying===(type==='purchase');
 
-export function stockPriceLists(data,type) {
-  const base=baseCurrency(data), names=new Map();
-  for (const row of records(data)) if (isRate(row,type,base)) names.set(priceListKey(row.list),row.list);
+export function stockPriceCurrencies(data,day) {
+  const currencies=new Set([baseCurrency(data)]);
+  for (const account of data.fx?.accounts ?? data.events?.filter(e=>e.type==='fx_account' && !e.voided) ?? [])
+    if ((!day || account.date<=day) && account.currency) currencies.add(account.currency);
+  return currencies;
+}
+
+export function stockPriceLists(data,type,currency) {
+  const base=baseCurrency(data), names=new Map(), available=stockPriceCurrencies(data);
+  for (const row of records(data)) if (isRate(row,type) && available.has(row.currency) &&
+    (!currency || row.currency===base || row.currency===currency))
+    names.set(priceListKey(row.list),row.list);
   return [...names.values()].sort((a,b)=>a.localeCompare(b));
 }
 
-function applicableRate(data,input,master) {
+function applicableRate(data,input,master,currency) {
   const {date,type,item}=input;
   const base=baseCurrency(data);
   const party=typeof input.party==='string' ? input.party.trim() : '';
   const requested=priceListKey(input.priceList);
-  let choices=records(data).filter(row=>isRate(row,type,base) && row.item===item &&
+  let choices=records(data).filter(row=>isRate(row,type) && (row.currency===base || row.currency===currency) && row.item===item &&
     row.from<=date && (!row.to || row.to>=date) && (!row.party || row.party===party) &&
     (!requested || priceListKey(row.list)===requested));
   // The explicit list limits the eligible rows. Prefer negotiated rates
@@ -32,6 +40,9 @@ function applicableRate(data,input,master) {
   const preferred=priceListKey(master?.itemDefaults?.[0]?.priceList);
   if (!requested && preferred && (!choices[0]?.party || choices.length>1))
     choices=choices.filter(row=>priceListKey(row.list)===preferred);
+  // Preserve negotiated and explicitly selected lists. Within those choices
+  // prefer a native rate and fall back only to the company's base currency.
+  if (choices.some(row=>row.currency===currency)) choices=choices.filter(row=>row.currency===currency);
   if (choices.length===1) return choices[0];
 }
 
@@ -63,19 +74,14 @@ function unitRatio(data,master,input,sourceUnit) {
   if (factor) return [factor,factorScale];
 }
 
-// List rates are in the farm's base currency per stock unit. Apply UOM
-// conversion and the document's own FX quote before rounding once, at
-// four places. The existing discount and tax engines then price the line.
+// Native lists require a valid invoice rate for the ledger but their prices
+// are already denominated in invoice units. Convert a base list only once.
 export function stockPriceQuote(data,input) {
   const {type,date,item,invoiceRateRef}=input;
   if (!['sale','purchase'].includes(type) || !item || !date) return;
   const master=data.items?.find(i=>i.code===item);
   if (master?.disabled || master?.endOfLife && master.endOfLife<date) return;
-  const source=applicableRate(data,input,master);
-  if (!source) return;
-  const conversion=unitRatio(data,master,input,source.unit);
-  if (!conversion) return;
-  let currency=source.currency, fxRate=1_000_000;
+  let currency=baseCurrency(data), fxRate=1_000_000;
   if (invoiceRateRef) {
     const quote=data.fx?.rates?.find(r=>r.ref===invoiceRateRef) ??
       data.events?.find(e=>!e.voided && e.type==='fx_rate' && e.ref===invoiceRateRef);
@@ -84,6 +90,11 @@ export function stockPriceQuote(data,input) {
     if (!fxRate) return;
     currency=quote.currency;
   }
+  const source=applicableRate(data,input,master,currency);
+  if (!source) return;
+  const conversion=unitRatio(data,master,input,source.unit);
+  if (!conversion) return;
+  if (currency===source.currency) fxRate=1_000_000;
   const base=minorUnits(source.rate,4);
   if (!base) return;
   const [stock,entered]=conversion;

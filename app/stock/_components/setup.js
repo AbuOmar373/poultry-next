@@ -1,14 +1,23 @@
 import { currencyStep, moneyScale } from '../../../public/base-currency.js';
+import { countryOptions } from '../../../public/shipping-countries.js';
 import { stockControls } from './shared.js';
+import { createCarrierSettings } from './carrier-settings.js';
+import { createNotificationDesk } from './notifications.js';
+import { inspectionFormula } from '../../../public/stock-quality.js';
 
 const setupKind = view => view === 'stock-entry-type' ? view : 'stock-' + view;
 const singleton = view => ['delivery-settings','item-variant-settings'].includes(view);
 const prefix = 'stock-setup-';
+const voucherTypes = ['stock_issue','stock_receipt','repack','disassemble'];
+const converts = type => type==='repack' || type==='disassemble';
 
 export function createStockSetup(ui) {
   const { model, format:{ E,F,M,Q }, i18n:{ tr }, permissions:{ finance },
     fields:{ sf,tf,nf,flag,newRef,field,formHTML }, widgets:{ btn,table,panel,header,refText,list,pill,itemName,locName } } = ui;
   const { rows,chooseItems,locations,filters,attrs,matches } = stockControls(ui);
+  const entryName = type => type==='repack'?tr('إعادة تعبئة'):type==='disassemble'?tr('تفكيك'):model.TYPE[type];
+  const canStart = type => type==='stock_issue' ? ui.permissions.wh() :
+    voucherTypes.includes(type) ? finance() : ui.permissions.eventTypes().includes(type);
   const records = view => rows(setupKind(view).slice(6));
   const find = (view,key) => records(view).find(row => row.code === key);
   const options = view => records(view).filter(row => !row.disabled).map(row => [row.code, row.name + ' · ' + row.code]);
@@ -53,7 +62,10 @@ export function createStockSetup(ui) {
     return [[tr('الناقل'),E(row?.carrier || '—')],[tr('إلزام رقم التتبع'),yes(row?.requireTracking)],
       [tr('قاعدة الشحن'),E(label('shipping-rule',row?.rule))],
       [tr('قالب الطرد'),E(label('shipment-parcel-template',row?.parcel))],
-      [tr('مدة التوقف بالدقائق'),F(row?.stopDelay || 0)],[tr('تعليمات التسليم'),E(row?.instructions || '—')]];
+      [tr('مدة التوقف بالدقائق'),F(row?.stopDelay || 0)],[tr('تعليمات التسليم'),E(row?.instructions || '—')],
+      [tr('نقطة الانطلاق'),row?.originLat==null?'—':'<bdi dir="ltr">'+E(row.originLat+', '+row.originLng)+'</bdi>'],
+      [tr('السرعة التقديرية (كم/س)'),F(row?.speed ?? 40)],
+      [tr('إشعارات التسليم التلقائية'),yes(row?.autoNotify)]];
   }
   function detail(view, r) {
     const text = (...values) => E(values.filter(Boolean).join(' · ') || '—');
@@ -62,15 +74,16 @@ export function createStockSetup(ui) {
       case 'item-manufacturer': return text(label('manufacturer',r.manufacturer),r.partNumber,
         r.isDefault && tr('افتراضي'),r.description);
       case 'customs-tariff-number': return ui.stock.link('item',tr('الأصناف المرتبطة'),{type:'tariff',ref:r.code});
-      case 'stock-entry-type': return text(model.TYPE[r.purpose],r.location && locName(r.location),r.to && locName(r.to));
+      case 'stock-entry-type': return text(entryName(r.purpose),r.location && locName(r.location),r.to && locName(r.to));
       case 'quality-inspection-parameter': return text(r.group,r.unit,r.description);
       case 'quality-inspection-template': return (r.item ? E(itemName(r.item))+'<br>' : '') +
-        r.criteria.map(c => text(label('quality-inspection-parameter',c.parameter),c.expected || c.min+' – '+c.max)).join('<br>');
+        r.criteria.map(c => text(label('quality-inspection-parameter',c.parameter),
+          c.manual?tr('قرار يدوي'):c.formula || c.expected || c.min+' – '+c.max)).join('<br>');
       case 'shipment-parcel-template': return [r.length,r.width,r.height].map(Q).join(' × ') + ' ' + E(tr('سم')) +
         ' · ' + Q(r.weight) + ' ' + E(tr('كجم'));
       case 'shipping-rule': {
         const format = r.basis === 'weight' ? Q : M;
-        return text(bases()[r.basis],r.currency) + '<br>' + (r.basis === 'fixed' ? M(r.amount) :
+        return text(bases()[r.basis],r.currency,r.countries?.join(' · ') || tr('جميع الدول')) + '<br>' + (r.basis === 'fixed' ? M(r.amount) :
           r.bands.map(b => format(b.from)+' – '+(b.to == null ? '∞' : format(b.to))+' · '+M(b.amount)).join('<br>'));
       }
     }
@@ -79,22 +92,30 @@ export function createStockSetup(ui) {
     if (!finance() || !title(view)) return '';
     const items = records(view);
     const edit = (row,style='small') => btn(tr('تعديل'),prefix+view,row?.code || '',style,'edit');
-    if (singleton(view)) return header(title(view),guidance(view),edit(items[0],'primary')+shortcuts(view)) +
+    if (singleton(view)) return header(title(view),guidance(view),edit(items[0],'primary')+
+      (view==='delivery-settings'?createCarrierSettings(ui).button():'')+shortcuts(view)) +
       panel(title(view),model.state.name,list(facts(view,items[0])));
     const visible = items.filter(r => (!params.get('item') || params.get('item')===r.item) &&
-      matches(params,r.code,r.name,r.item,r.item && itemName(r.item),r.partNumber,r.description,r.country,r.fullName,
-        r.manufacturer && label('manufacturer',r.manufacturer),r.group,r.purpose && model.TYPE[r.purpose]));
+      matches(params,r.code,r.name,r.item,r.item && itemName(r.item),r.partNumber,r.description,r.country,r.countries,r.fullName,
+        r.manufacturer && label('manufacturer',r.manufacturer),r.group,r.purpose && entryName(r.purpose)));
     const isEntry = view === 'stock-entry-type';
     const movements = isEntry ? model.state.materialMoves.filter(move => move.date.startsWith(model.month || '')) : [];
+    const conversions = new Map();
+    if (isEntry) for (const v of rows('voucher')) if (converts(v.purpose) && !v.cancelled)
+      for (const line of v.lines) if (line.ref) conversions.set(line.ref,v);
     const entries = visible.map(row => {
-      const start = isEntry && !row.disabled && ui.permissions.eventTypes().includes(row.purpose) ?
+      const start = isEntry && !row.disabled && canStart(row.purpose) ?
         btn(tr('قيد مخزون'),prefix+'start',row.code,'small primary','plus') : '';
       const name = row.item && view === 'item-manufacturer' ?
         ui.stock.link('item',itemName(row.item),{item:row.item},'stock-text') : E(row.name || row.description || '—');
       const cells = [refText(row.code),name,detail(view,row)];
       if (isEntry) {
-        const refs = new Map(movements.filter(move => move.type === row.purpose && !move.packaging &&
-          (!row.location || move.location === row.location) && (!row.to || move.to === row.to))
+        const refs = new Map(movements.filter(move => {
+          const voucher=conversions.get(move.ref);
+          return !move.packaging && (voucher?.purpose ?? move.type)===row.purpose &&
+            (!row.location || (voucher?.location ?? move.location)===row.location) &&
+            (!row.to || (voucher?.to ?? move.to)===row.to);
+        })
           .map(move => [move.ref,move.date]));
         cells.push(refs.size ? `<details><summary>${F(refs.size)}</summary>${[...refs].map(([ref,date]) =>
           ui.stock.link('stock-ledger',ref,{ref,from:date,to:date},'stock-text')).join(' · ')}</details>` : F(0));
@@ -116,10 +137,43 @@ export function createStockSetup(ui) {
       const c = row?.criteria.find(r => r.parameter === param.code);
       const key = param.code;
       const value = (name,title,initial) => field(tf(name+'-'+key,title,initial,false));
+      const mode=sf('mode-'+key,tr('طريقة التقييم'),[['limits',tr('نطاق أو قيمة')],
+        ['formula',tr('صيغة القبول')],['manual',tr('قرار يدوي')]],c?.manual?'manual':c?.formula?'formula':'limits');
       return `<fieldset data-criterion="${E(key)}"><legend>${E([param.name,param.unit].filter(Boolean).join(' · '))}</legend>
-        <div class="form-grid">${value('min',tr('الحد الأدنى'),c?.min)}${value('max',tr('الحد الأعلى'),c?.max)}
-        ${value('expected',tr('القيمة المقبولة'),c?.expected)}</div></fieldset>`;
+        <div class="form-grid">${field(mode)}${value('expected',tr('القيمة المقبولة'),c?.expected)}
+        ${value('min',tr('الحد الأدنى'),c?.min)}${value('max',tr('الحد الأعلى'),c?.max)}
+        ${field({...tf('formula-'+key,tr('صيغة القبول'),c?.formula,true,
+          tr('استخدم المتوسط أو القراءات من 1 إلى 10، أو اختبر قيمة نصية.')),maxLength:300,full:true})}</div>
+        <p class="caption" data-formula-examples dir="ltr">0 &lt;= mean &lt;= 5<br>reading_1 &gt; 0 and reading_2 &lt; 5
+        <br>reading_value in ('A', 'B')</p>
+        <p class="caption" data-manual-hint>${E(tr('يجب تسجيل ملاحظة وقرار قبول أو رفض لهذا المعيار.'))}</p></fieldset>`;
     }).join('');
+  }
+  function updateCriterion(group) {
+    const field=name=>group.querySelector('[name^="'+name+'-"]');
+    const mode=field('mode').value;
+    for (const key of ['min','max','expected','formula']) {
+      const input=field(key);
+      input.closest('.field').hidden=input.disabled=mode!==(key==='formula'?'formula':'limits');
+    }
+    group.querySelector('[data-formula-examples]').hidden=mode!=='formula';
+    group.querySelector('[data-manual-hint]').hidden=mode!=='manual';
+    const formula=field('formula');
+    formula.setCustomValidity('');
+    if (mode==='formula' && formula.value) {
+      try { inspectionFormula(formula.value); }
+      catch { formula.setCustomValidity(tr('راجع صيغة القبول وأسماء حقول القراءات.')); }
+    }
+  }
+  function countryFields(row) {
+    const selected=new Set(row?.countries);
+    const options=countryOptions(ui.i18n.locale()).sort(([a],[b])=>Number(selected.has(b))-Number(selected.has(a)));
+    return `<details class="shipment-review"><summary>${E(tr('دول الوجهة'))} · <span data-country-count></span></summary>
+      <p class="caption">${E(tr('اترك القائمة فارغة لتطبيق القاعدة على جميع الدول.'))}</p>
+      <input type="search" data-country-filter aria-label="${E(tr('البحث في القائمة'))}" placeholder="${E(tr('البحث في القائمة'))}">
+      <div class="stock-stops">${options.map(([code,label])=>`<label>
+        <input type="checkbox" name="country-${code}" data-country="${code}" ${selected.has(code)?'checked':''}>
+        <span>${E(label)}</span></label>`).join('')}</div></details>`;
   }
   function bands(row) {
     const amount = n => n == null ? '' : n/moneyScale(model.state);
@@ -165,8 +219,8 @@ export function createStockSetup(ui) {
         break;
       case 'customs-tariff-number': push(notes()); break;
       case 'stock-entry-type':
-        push(sf('purpose',tr('نوع الحركة'),['purchase','sale','transfer','consume','waste','open_stock','adjust']
-          .filter(type => ui.permissions.eventTypes().includes(type)).map(type => [type,model.TYPE[type]]),row?.purpose),
+        push(sf('purpose',tr('نوع الحركة'),['purchase','sale','transfer','consume','waste','open_stock','adjust',...voucherTypes]
+          .filter(canStart).map(type => [type,entryName(type)]),row?.purpose),
           sf('location',tr('المستودع'),locations(),row?.location,false),sf('to',tr('الموقع المستلم'),locations(),row?.to,false));
         break;
       case 'quality-inspection-parameter':
@@ -185,7 +239,12 @@ export function createStockSetup(ui) {
       case 'delivery-settings':
         push(input('carrier',tr('الناقل')),toggle('requireTracking',tr('إلزام رقم التتبع')),
           select('rule',tr('قاعدة الشحن'),'shipping-rule'),select('parcel',tr('قالب الطرد'),'shipment-parcel-template'),
-          nf('stopDelay',tr('مدة التوقف بالدقائق'),row?.stopDelay ?? 0,'1'),notes('instructions',tr('تعليمات التسليم')));
+          nf('stopDelay',tr('مدة التوقف بالدقائق'),row?.stopDelay ?? 0,'1'),
+          {...nf('speed',tr('السرعة التقديرية (كم/س)'),row?.speed ?? 40,'any','1'),max:200},
+          {...input('originLat',tr('خط عرض نقطة الانطلاق')),type:'number',step:'any',min:-90,max:90},
+          {...input('originLng',tr('خط طول نقطة الانطلاق')),type:'number',step:'any',min:-180,max:180},
+          notes('instructions',tr('تعليمات التسليم')));
+        extra=createNotificationDesk(ui).settings(row);
         break;
       case 'shipment-parcel-template':
         for (const [key,label] of [['length',tr('الطول (سم)')],['width',tr('العرض (سم)')],['height',tr('الارتفاع (سم)')],['weight',tr('الوزن (كجم)')]])
@@ -194,7 +253,7 @@ export function createStockSetup(ui) {
       case 'shipping-rule':
         push(sf('basis',tr('أساس الاحتساب'),Object.entries(bases()),row?.basis || 'fixed'),
           nf('amount',tr('المبلغ'),row?.amount == null ? '' : row.amount/moneyScale(model.state)));
-        extra = bands(row);
+        extra = countryFields(row)+bands(row);
         break;
     }
     if (['quality-inspection-template','stock-entry-type','shipping-rule','item-manufacturer'].includes(view))
@@ -203,15 +262,31 @@ export function createStockSetup(ui) {
     const form = ui.root.querySelector('#'+action);
     if (!form) return;
     const add = form.querySelector('[data-add-band]');
+    for (const group of form.querySelectorAll('[data-criterion]')) {
+      group.addEventListener('input',()=>updateCriterion(group));
+      group.addEventListener('change',()=>updateCriterion(group));
+      form.addEventListener('draft-restored',()=>updateCriterion(group));
+      updateCriterion(group);
+    }
+    const filter=form.querySelector('[data-country-filter]');
+    filter?.addEventListener('input',()=>{
+      const query=filter.value.trim().toLowerCase();
+      for (const input of form.querySelectorAll('[data-country]')) {
+        const label=input.closest('label');
+        label.hidden=!label.textContent.toLowerCase().includes(query);
+      }
+    });
     let count = Math.max(row?.bands?.length || 0,1);
     const update = () => {
       if (form.elements.purpose) {
         const {location,to,purpose} = form.elements;
-        to.closest('.field').hidden = to.disabled = purpose.value !== 'transfer';
-        for (const option of to.options) option.disabled = !!location.value && option.value === location.value;
+        to.closest('.field').hidden = to.disabled = purpose.value !== 'transfer' && !converts(purpose.value);
+        for (const option of to.options) option.disabled = purpose.value==='transfer' && !!location.value && option.value === location.value;
         if (to.selectedOptions[0]?.disabled) to.value = '';
       }
       if (!add) return;
+      const selected=form.querySelectorAll('[data-country]:checked').length;
+      form.querySelector('[data-country-count]').textContent=selected?F(selected):tr('جميع الدول');
       const fixed = form.elements.basis.value === 'fixed';
       form.elements.amount.closest('.field').hidden = form.elements.amount.disabled = !fixed;
       form.querySelector('[data-shipping-bands]').hidden = form.querySelector('[data-shipping-bands]').disabled = fixed;
@@ -232,6 +307,7 @@ export function createStockSetup(ui) {
     if (!finance()) return;
     const view = form.id.slice(prefix.length);
     const {code,...values} = raw;
+    if (view==='delivery-settings') createNotificationDesk(ui).readSettings(form,values);
     const parts = (key,names) => [...form.querySelectorAll('[data-'+key+']')].flatMap(element => {
       const suffix = element.dataset[key];
       const pairs = names.map(name => [name,raw[name+'-'+suffix]]);
@@ -239,8 +315,22 @@ export function createStockSetup(ui) {
       if (!pairs.some(([,value]) => value)) return [];
       return [{...Object.fromEntries(pairs),...(key === 'criterion' && {parameter:suffix})}];
     });
-    if (view === 'quality-inspection-template') values.criteria = parts('criterion',['expected','min','max']);
-    if (view === 'shipping-rule' && raw.basis !== 'fixed') values.bands = parts('band',['from','to','amount']);
+    if (view === 'quality-inspection-template') {
+      values.criteria=parts('criterion',['mode','expected','min','max','formula']).flatMap(c=>{
+        const {parameter,mode,expected,min,max,formula}=c;
+        if (mode==='manual') return [{parameter,manual:true}];
+        if (mode==='formula') return [{parameter,formula}];
+        return expected || min || max?[{parameter,expected,min,max}]:[];
+      });
+    }
+    if (view === 'shipping-rule') {
+      if (raw.basis !== 'fixed') values.bands = parts('band',['from','to','amount']);
+      values.countries=[];
+      for (const input of form.querySelectorAll('[data-country]')) {
+        delete values[input.name];
+        if (input.checked) values.countries.push(input.dataset.country);
+      }
+    }
     if (view === 'item-variant-settings') {
       values.attributes = [];
       for (const field of form.querySelectorAll('[data-attribute]')) {
@@ -255,7 +345,17 @@ export function createStockSetup(ui) {
     if (!finance()) return;
     if (name === prefix+'start') {
       const row = find('stock-entry-type',id);
-      if (!row || row.disabled || !ui.permissions.eventTypes().includes(row.purpose)) return;
+      if (!row || row.disabled || !canStart(row.purpose)) return;
+      if (voucherTypes.includes(row.purpose)) {
+        ui.dialogs.openDialog('stock-voucher-edit','');
+        const form=document.getElementById('stock-voucher-edit');
+        const entry=form?.elements.entryType;
+        if (!entry) return;
+        entry.value=row.code;
+        entry.dispatchEvent(new Event('change',{bubbles:true}));
+        form.elements.note.value=row.name;
+        return;
+      }
       return ui.dialogs.openDialog('event',row.purpose,{...(row.location && {location:row.location}),
         ...(row.to && {to:row.to}),note:row.name});
     }

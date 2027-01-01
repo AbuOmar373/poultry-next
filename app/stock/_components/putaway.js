@@ -1,5 +1,6 @@
 import { minorUnits } from '../../../public/invoice-currency.js';
 import { stockControls } from './shared.js';
+import { heldUnits } from '../../../public/stock-reservations.js';
 
 export function capacityRows(state) {
   const items = new Map(state.inventory.map(row => [row.code, row]));
@@ -23,7 +24,7 @@ export function putawayPlan(state, rows, item, source, requested) {
   for (const request of state.stockRecords) {
     if (request.kind !== 'stock-request' || !request.reserved) continue;
     for (const line of request.lines) if (line.item === item && line.location === source)
-      available -= minorUnits(line.qty, 3) - minorUnits(line.fulfilled, 3);
+      available -= heldUnits(request,line);
   }
   const legs = [];
   let remaining = requested;

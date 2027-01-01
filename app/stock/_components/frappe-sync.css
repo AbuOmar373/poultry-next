@@ -1,0 +1,18 @@
+.frappe-report,.frappe-targets {
+  display:grid;
+  gap:.65rem;
+  margin-block:1rem;
+  overflow-wrap:anywhere;
+}
+.frappe-targets { grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr)) }
+.frappe-targets label,.frappe-replace {display:flex;gap:.45rem;align-items:center;flex-wrap:wrap;cursor:pointer}
+.frappe-targets input,.frappe-replace input {width:1.1rem;height:1.1rem}
+.frappe-report summary {cursor:pointer;font-weight:600}
+.frappe-targets bdi,.frappe-report p {font-size:.9em;opacity:.8}
+#stock-frappe-settings [hidden] {display:none}
+#stock-frappe-settings input:is([type=url],[type=password]) {direction:ltr}
+@media (max-width:720px) {
+  #dialog[open].dialog #stock-frappe-settings .form-foot {margin-inline:0;padding-inline:0;flex-wrap:wrap}
+  #dialog #stock-frappe-settings .form-foot .btn {white-space:normal;min-width:0}
+  #stock-frappe-settings .form-grid {grid-template-columns:minmax(0,1fr)}
+}

@@ -1,4 +1,6 @@
 import { baseCurrency, currencyPrecision, moneyScale } from '../../../../public/base-currency.js';
+import { openInstallments } from '../../../../public/stock-payment-terms.js';
+import { paymentVoucherIndex } from '../ledger/payment-terms.js';
 import { defaultGross, inGross } from '../../../../public/account-types.js';
 import { invoiceCutoff, invoiceSide } from '../parties/statements.js';
 import { periodStart, renderFinancialTable } from './financial.js';
@@ -52,9 +54,11 @@ function aging(ctx, exporting) {
     const key = partyId(i);
     if (!groups.has(key)) groups.set(key, [partyLink(i, ar ? 'receivables' : 'payables'), { units: 0 }, 0, 0, 0, 0, 0, 0, 0]);
     const row = groups.get(key);
-    const age = days(cutoff, i.dueDate || i.date);
     row[1].units++;
-    row[2 + [0, 30, 60, 90, 120, Infinity].findIndex(limit => age <= limit)] += i.balance;
+    for (const part of openInstallments(i)) {
+      const age = days(cutoff,part.date);
+      row[2 + [0, 30, 60, 90, 120, Infinity].findIndex(limit => age <= limit)] += part.balance;
+    }
     row[8] += i.balance;
   }
   const rows = [...groups.values()].sort((a, b) => b[8] - a[8]);
@@ -72,6 +76,12 @@ function paymentPeriod(ctx, exporting, inRange, controls) {
   const detached = new Set(state.collections.detached);
   const amounts = new Map(state.records.map(r => [r.ref, r.value]));
   const settlements = new Map((state.fx?.settlements ?? []).map(row => [row.ref, row]));
+  const vouchers = paymentVoucherIndex(state.paymentEntries);
+  const installments = new Map((state.installmentPayments ?? []).map(row=>[row.ref,row]));
+  const included = row=>!detached.has(row.ref) && inRange(row) && (!side || invoices.get(row.invoice)?.side === side);
+  const hasTerms = [...installments.values()].some(included) ||
+    state.collections.allocations.some(row=>row.installmentNo && included(row)) ||
+    state.returns.some(row=>row.discountReversal && included(row));
   const hasWallet = state.fx?.settlements?.some(row => row.fxAccount && !detached.has(row.ref) && inRange(row) &&
     (!side || invoices.get(row.invoice)?.side === side));
   const hasCross = state.collections.allocations.some(a=>a.invoice && a.cross && !detached.has(a.ref) &&
@@ -85,7 +95,10 @@ function paymentPeriod(ctx, exporting, inRange, controls) {
   function add(event, label, value, cash, tax = 0, refund = false, wallet = 0) {
     const i = invoices.get(event.invoice);
     if (!i || (side && i.side !== side) || !inRange(event)) return;
-    const due = i.dueDate || i.date;
+    const payment = installments.get(event.ref);
+    const term = event.installmentNo ?? payment?.installmentNo;
+    const due = i.paymentSchedule?.[term-1]?.date || i.dueDate || i.date;
+    const discount = refund ? -(event.discountReversal ?? 0) : payment?.baseDiscount ?? 0;
     const lag = days(event.date, i.date);
     const bucket = lag <= 30 ? tr('حتى ٣٠ يومًا') : lag <= 60 ? tr('٣١–٦٠ يومًا') :
       lag <= 90 ? tr('٦١–٩٠ يومًا') : tr('أكثر من ٩٠ يومًا');
@@ -93,31 +106,34 @@ function paymentPeriod(ctx, exporting, inRange, controls) {
       original(event.invoiceAmount,event.foreign)] : ['', '', ''];
     rows.push([event.date, doc(event.ref), label, partyLink(i, i.side === 'ar' ? 'customers' : 'suppliers'),
       doc(i.ref), i.date, due, refund ? null : { units: lag }, refund ? null : { units: days(event.date, due) },
-      refund ? null : bucket, value, cash, tax, ...(hasWallet ? [wallet] : []), ...(hasCross ? crossAmounts : [])]);
+      refund ? null : bucket, value, cash, tax, ...(hasWallet ? [wallet] : []), ...(hasCross ? crossAmounts : []),
+      ...(hasTerms ? [vouchers.has(event.ref) ? doc(vouchers.get(event.ref).ref) : '',term ? String(term) : '',discount] : [])]);
   }
   for (const e of state.events) {
     if (!['pay', 'receive'].includes(e.type) || detached.has(e.ref)) continue;
     const gross = amounts.get(e.ref), tax = withheld.get(e.ref) || 0;
     const fx = settlements.get(e.ref);
     const wallet = fx?.fxAccount ? fx.value - tax : 0;
-    add(e, TYPE[e.type], fx?.applied ?? gross, gross - tax - wallet, tax, false, wallet);
+    add(e, TYPE[e.type], installments.get(e.ref)?.applied ?? fx?.applied ?? gross, gross - tax - wallet, tax, false, wallet);
   }
   // Advances settle a particular invoice on allocation. Counting the original
   // deposit, a detached voucher, or an advance refund as well would duplicate it.
   for (const a of state.collections.allocations) if (a.invoice && !detached.has(a.ref))
     add(a, tr('مطابقة دفعة'), a.applied ?? a.value, 0);
-  for (const r of state.returns) if (r.refund) add(r, tr('رد نقدي'), -r.refund, -r.refund, 0, true);
+  for (const r of state.returns) if (r.refund || r.discountReversal)
+    add(r, tr('رد نقدي'), -(r.refund || 0)-(r.discountReversal || 0), -(r.refund || 0), 0, true);
   rows.sort((a, b) => b[0].localeCompare(a[0]));
   if (!exporting) controls += filter(ctx, 'side', tr('الطرف'), [
     ['', tr('جميع الأطراف')], ['ar', tr('العملاء')], ['ap', tr('الموردون والأجور')],
   ]);
-  return grid(ctx, exporting,
-    tr('يُقاس السداد بتاريخ السند أو مطابقة الدفعة. فرق الاستحقاق السالب يعني السداد المبكر. يخصم الرد النقدي من المسدد.'),
-    [tr('التاريخ'), tr('المرجع'), tr('العملية'), tr('الطرف'), tr('الفاتورة'), tr('تاريخ الفاتورة'),
+  const heads=[tr('التاريخ'), tr('المرجع'), tr('العملية'), tr('الطرف'), tr('الفاتورة'), tr('تاريخ الفاتورة'),
       tr('تاريخ الاستحقاق'), tr('مدة السداد بالأيام'), tr('فرق الاستحقاق بالأيام'), tr('العمر'),
       tr('المسدد'), tr('النقدية المرتبطة'), tr('الاستقطاع'), ...(hasWallet ? [walletLabel(tr)] : []),
-      ...(hasCross ? [tr('مرجع الدفعة المقدمة'),tr('المبلغ بعملة الدفعة'),tr('المبلغ بعملة الفاتورة')] : [])],
-    rows, hasWallet ? [10, 11, 12, 13] : [10, 11, 12], controls);
+      ...(hasCross ? [tr('مرجع الدفعة المقدمة'),tr('المبلغ بعملة الدفعة'),tr('المبلغ بعملة الفاتورة')] : []),
+      ...(hasTerms ? [tr('رقم السند'),tr('القسط'),tr('الخصم المطبق')] : [])];
+  return grid(ctx, exporting,
+    tr('يُقاس السداد بتاريخ السند أو مطابقة الدفعة. فرق الاستحقاق السالب يعني السداد المبكر. يخصم الرد النقدي من المسدد.'),
+    heads,rows,[10,11,12,...(hasWallet?[13]:[]),...(hasTerms?[heads.length-1]:[])],controls);
 }
 
 function receipts(ctx, exporting, inRange, controls) {
@@ -143,12 +159,13 @@ function receipts(ctx, exporting, inRange, controls) {
   const hasWallet = selected.some(i => wallets.has(i.ref));
   const hasNotes = selected.some(i => i.adjusted);
   const hasWriteOff = selected.some(i=>i.writtenOff);
+  const hasDiscount = selected.some(i=>i.discounted);
   const groups = new Map();
   for (const i of selected) {
     const key = partyId(i);
     if (!groups.has(key)) groups.set(key, {
       party:partyLink(i, 'sales-invoices'), count:0, total:0, returned:0, adjusted:0, cash:0, wallet:0,
-      applied:0, refund:0, net:0, balance:0, difference:0, writtenOff:0,
+      applied:0, refund:0, net:0, balance:0, difference:0, writtenOff:0,discounted:0,
     });
     const row = groups.get(key);
     const applied = allocations.get(i.ref) || 0, refund = i.refunded || 0;
@@ -161,22 +178,26 @@ function receipts(ctx, exporting, inRange, controls) {
     row.returned += i.returned || 0;
     row.adjusted += i.adjusted || 0;
     row.writtenOff += i.writtenOff || 0;
-    row.cash += i.paid + difference + refund - applied - wallet;
+    const collected=i.paid-(i.discounted || 0)+difference;
+    row.discounted += i.discounted || 0;
+    row.cash += collected + refund - applied - wallet;
     row.wallet += wallet;
     row.applied += applied;
     row.refund += refund;
-    row.net += i.paid + difference;
+    row.net += collected;
     row.balance += i.balance;
     row.difference += difference;
   }
   const rows = [...groups.values()].sort((a, b) => b.balance - a.balance).map(r => [
     r.party, {units:r.count}, r.total, r.returned, ...(hasNotes ? [r.adjusted] : []),
     ...(hasWriteOff ? [r.writtenOff] : []),
+    ...(hasDiscount ? [r.discounted] : []),
     r.cash, ...(hasWallet ? [r.wallet] : []), r.applied, r.refund, r.net, r.balance, ...(hasFx ? [r.difference] : []),
   ]);
   for (const row of rows) row[0].params.period = ctx.params.get('period') === 'all' ? 'all' : 'month';
   const heads = [tr('العميل'), tr('عدد الفواتير'), tr('الإجمالي'), tr('المرتجعات'),
     ...(hasNotes ? [tr('صافي الإشعارات')] : []), ...(hasWriteOff ? [tr('المبلغ المشطوب')] : []),
+    ...(hasDiscount ? [tr('الخصم المطبق')] : []),
     tr('قبض مباشر'), ...(hasWallet ? [walletLabel(tr)] : []),
     tr('دفعات مطابقة'), tr('رد نقدي'), tr('صافي التحصيل'), tr('الباقي'), ...(hasFx ? [tr('فرق محقق')] : [])];
   return grid(ctx, exporting, tr('تُختار الفواتير حسب تاريخ إصدارها وتظهر تسوياتها حتى نهاية الفترة.'),

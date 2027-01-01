@@ -147,7 +147,14 @@ itemBrowserTest('تجمع مسودات صرف الذمم فواتير المور
     assert(await preview.isHidden());
     await row('AP-1').locator('input[data-ap-select]').first().check();
     assert(await preview.isVisible());
-    assert.equal(await row('AP-1').locator('input[data-ap-select]:checked').count(),2);
+    assert.equal(await row('AP-1').locator('input[data-ap-select]:checked').count(),1);
+    const [only]=await Promise.all([
+      page.waitForResponse(r=>r.request().method()==='POST' && new URL(r.url()).pathname==='/api/accounting/payment-entry' &&
+        r.request().postDataJSON()?.action==='previewPayables'),preview.click(),
+    ]);
+    assert.deepEqual(only.request().postDataJSON().installments,[{invoice:'AP-1',installmentNo:1}]);
+    assert.equal((await only.json()).groups[0].amount,6000);
+    await page.locator('#acc-ap-create [data-action=close-dialog]').click();
     assert.equal(await report.locator('[data-ap-count]').textContent(),'1');
     await report.locator('[data-action=acc-ap-clear]').click();
     assert(await preview.isHidden());
@@ -174,7 +181,9 @@ itemBrowserTest('تجمع مسودات صرف الذمم فواتير المور
     assert.equal(request.action,'draftPayables');
     assert.equal(request.token,plan.token);
     const after=await state();
-    assert.deepEqual(after.paymentDrafts.map(d=>d.entries.map(e=>e.invoice).sort()).sort(),[['AP-1','AP-2'],['AP-3']]);
+    assert.deepEqual(after.paymentDrafts.map(d=>d.entries.map(e=>e.invoice).sort()).sort(),[['AP-1','AP-1','AP-2'],['AP-3']]);
+    assert.deepEqual(after.paymentDrafts.flatMap(d=>d.entries).filter(e=>e.invoice==='AP-1')
+      .map(e=>[Number(e.installmentNo),Number(e.amount)]),[[1,60],[2,60]]);
     assert.deepEqual(after.paymentDrafts.map(d=>Number(d.amount)).sort((a,b)=>a-b),[40,150]);
     for (const key of ['invoices','journal','paymentEntries','purchaseHolds']) assert.deepEqual(after[key],before[key],key);
     await page.locator('#dialog[open] [data-action=acc-link][href*="/accounts/payments"]').click();

@@ -1,5 +1,6 @@
 import {ledgerPostings} from './gl-report.js';
 import {statementBooks} from './statement-books.js';
+import {statementTemplates} from './statement-templates.js';
 import {statementAccounts} from '../ledger/account-scope.js';
 import {profitPeriod} from '../../../../public/profit-filters.js';
 import {dimensionDefinitions,dimensionKey} from '../../../../public/accounting-dimensions.js';
@@ -158,7 +159,7 @@ export function buildStatement(ctx,from,sections,finish,balance=false) {
   else if (balance) flags.delete('accumulate');
   const dates=profitPeriod(ctx,from);
   const leaves=new Set(state.trial.filter(a=>sections.has(a.group)).map(a=>a.account));
-  const templates=(state.setup ?? []).filter(t=>t.type==='statement_template' && !t.disabled)
+  const templates=statementTemplates(state)
     .map(t=>({...t,accounts:t.accounts.filter(id=>leaves.has(id)),mixed:t.accounts.some(id=>!leaves.has(id))}))
     .filter(t=>t.accounts.length);
   const template=templates.find(t=>t.ref===params.get('plTemplate'));

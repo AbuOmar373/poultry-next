@@ -47,6 +47,7 @@ export function companyAccountLabels(tr) {
 export const companyAccounts=companyAccountLabels(String);
 const definitions=new Map(companyAccounts.map(field=>[field[0],field]));
 const originalTypes={
+  GRNI:'Stock Received But Not Billed',SDNB:'Stock Delivered But Not Billed',
   '111':'Bank','112':'Receivable','211':'Payable','139':'Accumulated Depreciation','516':'Depreciation',
   '130':'Capital Work in Progress','515':'Stock Adjustment','121':'Stock','122':'Stock','123':'Stock',
   '124':'Stock','125':'Stock',AD1:'Payable',AD2:'Receivable',

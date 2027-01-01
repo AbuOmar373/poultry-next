@@ -3,6 +3,7 @@ import { matchesSearch } from '../../../../public/search-text.js';
 import { invoiceCutoff, invoiceYearStart, invoiceLabels, invoiceSide, partyDirectory, partyDocuments } from '../parties/statements.js';
 import { draftTotals } from './sales-editor.js';
 import { activePurchaseHolds } from '../parties/matching.js';
+import {stockBillingIndex} from './order-returns.js';
 
 export const salesStatuses = (tr,purchase=false) => ({
   ...invoiceLabels(tr), draft:tr('مسودة'), cancelled:tr('ملغاة'), posted:tr('معتمدة'),
@@ -18,7 +19,8 @@ export const salesStatuses = (tr,purchase=false) => ({
 export const salesSort = (tr,purchase=false) => ({
   ...(purchase && {supplierBill:tr('رقم فاتورة المورد'),supplierGroup:tr('مجموعة الموردين'),billDate:tr('تاريخ فاتورة المورد'),releaseDate:tr('تاريخ رفع التعليق')}),
   date:tr('تاريخ الترحيل'),dueDate:tr('تاريخ الاستحقاق'),ref:tr('رقم الفاتورة'),party:purchase?tr('اسم المورد'):tr('اسم العميل'),
-  total:tr('الإجمالي'),balance:tr('الباقي'),status:tr('الحالة'),
+  total:tr('الإجمالي'),balance:tr('الباقي'),status:tr('الحالة'),nextDueDate:tr('أقرب استحقاق مفتوح'),overdue:tr('المبلغ المتأخر'),
+  discounted:tr('الخصم المطبق'),netPaid:tr('المسدد بعد الخصم'),
 });
 
 export function salesPreferences(purchase=false) {
@@ -39,8 +41,9 @@ function applies(row,status) {
     case 'overdue': return row.days>0;
     case 'returned': return row.returned>0;
     case 'credited': return row.adjusted<0 || row.status==='credited';
-    case 'delivered': return !!row.delivery;
-    case 'pending': return row.kind==='posted' && ['sale','purchase'].includes(row.type) && !row.delivery && !row.returned;
+    case 'delivered': return row.stockBill?.complete ?? !!row.delivery;
+    case 'pending': return row.stockBill?!row.stockBill.complete:
+      row.kind==='posted' && ['sale','purchase'].includes(row.type) && !row.delivery && !row.returned;
     case 'temporary': return row.badge==='temporary';
     default: return !status || status===row.status;
   }
@@ -53,12 +56,13 @@ export function salesRows(ctx) {
   const asOf = ctx.today();
   const activeHolds = activePurchaseHolds(state,asOf);
   const {events,invoices} = partyDocuments(ctx,cutoff);
+  const stockBills=stockBillingIndex(state);
   const deliveries = new Map();
   for (const doc of (purchase?state.purchaseReceipts:state.salesDeliveries) ?? []) {
     if (!doc.cancelled) for (const ref of doc.invoices) deliveries.set(ref,doc);
   }
   const rows = invoices.filter(r=>invoiceSide(r.type)===(purchase?'ap':'ar')).map(r=>({
-    ...r, kind:'posted',event:events.get(r.ref),delivery:deliveries.get(r.ref),
+    ...r, kind:'posted',event:events.get(r.ref),delivery:deliveries.get(r.ref),stockBill:stockBills.get(r.ref),
   }));
   const posted = new Map(rows.map(row=>[row.ref,row]));
   // A return/adjustment has its own posting date. Keep the invoice at its
@@ -100,6 +104,12 @@ export function salesRows(ctx) {
     row.loan = loans.get(row.ref);
     row.assignee = staff.get(row.organization?.assignee) || row.organization?.assignee;
     row.currency = row.foreign?.currency || baseCurrency(state);
+    if (row.kind==='posted') {
+      row.discounted ??= 0;
+      row.netPaid = row.paid-row.discounted;
+      const f = row.foreign;
+      if (f) row.foreign = {...f,discounted:f.discounted ?? 0,netPaid:(f.paid ?? 0)-(f.discounted ?? 0)};
+    }
     row.party = customers.get(row.key);
     if (purchase) {
       row.supplierBill = row.event?.supplierBill;
@@ -136,17 +146,19 @@ export function salesRegister(ctx) {
     if (period==='month' && r.date.slice(0,7)!==month || from && (r.date<from || r.date>cutoff)) return false;
     if (party && party!==r.key || !applies(r,status)) return false;
     if (s.start && r.date<s.start || s.end && r.date>s.end) return false;
-    if (s.dueStart && !(r.dueDate>=s.dueStart) || s.dueEnd && !(r.dueDate && r.dueDate<=s.dueEnd)) return false;
+    if ((s.dueStart || s.dueEnd) && !(r.paymentSchedule ?? [{date:r.dueDate}]).some(p=>p.date &&
+      (!s.dueStart || p.date>=s.dueStart) && (!s.dueEnd || p.date<=s.dueEnd))) return false;
     if (s.currency && r.currency!==s.currency || s.onlyStarred && !s.stars.includes(r.ref)) return false;
     if (s.min && (r.total==null || r.total<Math.round(Number(s.min)*scale)) ||
         s.max && (r.total==null || r.total>Math.round(Number(s.max)*scale))) return false;
     const tags = r.organization?.tags ?? '';
     if (s.assignee && s.assignee!==r.organization?.assignee) return false;
     if (s.tag && !matchesSearch(s.tag,tags)) return false;
-    if (s.text && !matchesSearch(s.text,r.ref,r.party,r.event?.customerOrder,r.event?.purchaseOrder,r.supplierBill,r.supplierGroup,tags,r.delivery?.ref,r.original)) return false;
+    if (s.text && !matchesSearch(s.text,r.ref,r.party,r.event?.customerOrder,r.event?.purchaseOrder,r.supplierBill,r.supplierGroup,tags,
+      r.delivery?.ref,r.original,r.stockBill?.order,r.stockBill?.notes.join(' '))) return false;
     if (s.bill && !matchesSearch(s.bill,r.supplierBill)) return false;
     if (s.supplierGroup && !matchesSearch(s.supplierGroup,r.supplierGroup)) return false;
-    if (s.order && !matchesSearch(s.order,r.event?.purchaseOrder)) return false;
+    if (s.order && !matchesSearch(s.order,r.event?.purchaseOrder,r.stockBill?.order)) return false;
     if (s.client && !matchesSearch(s.client,r.party)) return false;
     if (s.item && !(r.event?.lines ?? [r.event]).some(line=>{
       const item = items.get(line?.item);
@@ -157,7 +169,7 @@ export function salesRegister(ctx) {
   const collator = new Intl.Collator(globalThis.document?.documentElement.lang || 'ar',{numeric:true});
   const sort = s.sort==='status' ? 'statusText' : s.sort;
   filtered.sort((a,b)=>{
-    const diff = ['total','balance'].includes(sort) ? (a[sort]??0)-(b[sort]??0)
+    const diff = ['total','balance','overdue','discounted','netPaid'].includes(sort) ? (a[sort]??0)-(b[sort]??0)
       : collator.compare(a[sort]??'',b[sort]??'');
     return (s.desc?-1:1)*(diff || collator.compare(a.ref,b.ref));
   });
@@ -175,6 +187,12 @@ export function exportSales(ctx,report) {
   const rows = report.selected.length ? report.selected : report.rows;
   const writeOff = rows.some(r=>r.writtenOff);
   const foreignWriteOff = rows.some(r=>r.foreign?.writtenOff);
+  const terms = rows.some(r=>r.termRef);
+  const discounts = rows.some(r=>r.discounted || r.paymentSchedule?.some(p=>p.discountType)) ||
+    ctx.sales?.columns?.some(key=>['discounted','netPaid'].includes(key));
+  const original = discounts && rows.some(r=>r.foreign);
+  const discountLabels = [tr('الخصم المطبق'),tr('المسدد بعد الخصم')];
+  const discountedAmounts = (row,scale) => row.netPaid==null ? ['',''] : [row.discounted/scale,row.netPaid/scale];
   const scale = moneyScale(state);
   const amount = n=>n==null ? '' : n/scale;
   const purchase = ctx.view==='purchase-invoices';
@@ -183,12 +201,18 @@ export function exportSales(ctx,report) {
     tr('المرتجعات'),tr('صافي الإشعارات'),tr('المسدد'),tr('الباقي'),tr('المبلغ المتأخر'),purchase?tr('إشعار الاستلام'):tr('إشعار التسليم'),tr('المكلّف'),tr('الوسوم'),
     ...(writeOff?[tr('المبلغ المشطوب'),tr('قيد شطب')]:[]),
     ...(foreignWriteOff?[tr('المبلغ المشطوب بعملة الفاتورة')]:[]),
+    ...(terms?[tr('شرط سداد'),tr('أقرب استحقاق مفتوح')]:[]),
+    ...(discounts?discountLabels:[]),
+    ...(original?discountLabels.map(label=>label+' · '+tr('بعملة الفاتورة')):[]),
     ...(purchase?[tr('رقم فاتورة المورد'),tr('تاريخ فاتورة المورد'),tr('أمر الشراء'),tr('سبب التعليق'),tr('تاريخ رفع التعليق'),tr('مجموعة الموردين')]:[])],
     rows.map(r=>[r.ref,r.party,r.statusText,r.date,r.dueDate??'',r.currency,
       r.foreign ? r.foreign.total/10**r.foreign.precision : amount(r.total),baseCurrency(state),
       ...['net','tax','total','returned','adjusted','paid','balance','overdue'].map(key=>amount(r[key])),
-      r.delivery?.ref??'',r.assignee??'',r.organization?.tags ?? '',
+      r.stockBill?.notes.join(' · ') ?? r.delivery?.ref ?? '',r.assignee??'',r.organization?.tags ?? '',
       ...(writeOff?[amount(r.writtenOff),r.writeOffRef ?? '']:[]),
       ...(foreignWriteOff?[r.foreign ? (r.foreign.writtenOff || 0)/10**r.foreign.precision : amount(r.writtenOff)]:[]),
-      ...(purchase?[r.supplierBill??'',r.billDate??'',r.event?.purchaseOrder??'',r.hold?.reason??'',r.releaseDate??'',r.supplierGroup??'']:[])]));
+      ...(terms?[r.termRef ?? '',r.nextDueDate ?? '']:[]),
+      ...(discounts?discountedAmounts(r,scale):[]),
+      ...(original?discountedAmounts(r.foreign ?? r,r.foreign ? 10**r.foreign.precision : scale):[]),
+      ...(purchase?[r.supplierBill??'',r.billDate??'',r.stockBill?.order??r.event?.purchaseOrder??'',r.hold?.reason??'',r.releaseDate??'',r.supplierGroup??'']:[])]));
 }

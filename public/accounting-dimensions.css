@@ -1,0 +1,31 @@
+.ad-directory { display:grid; min-width:0; grid-template-columns:minmax(0,1fr); gap:16px; }
+.ad-directory .panel { margin:0; min-width:0; }
+.ad-directory .panel-header,.ad-directory .actions,.ad-links { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.ad-filters { display:grid; grid-template-columns:1.4fr 1fr .8fr 1fr auto; align-items:end; gap:12px; padding-block:16px; margin-top:14px; border-top:1px solid var(--line); }
+.ad-filters label { min-width:0; color:var(--muted); font-weight:600; font-size:.84rem; }
+.ad-filters input,.ad-filters select { display:block; margin-top:5px; width:100%; min-width:0; min-height:40px; background:white; color:var(--ink); padding:7px 9px; border:1px solid var(--line); border-radius:9px; font-size:1rem; font-weight:400; }
+.ad-directory .ad-label { display:grid; gap:4px; white-space:normal; border-inline-start:3px solid transparent; padding-inline-start:10px; overflow-wrap:anywhere; }
+.ad-directory .ad-label.is-active,.ad-detail .panel { border-inline-start:3px solid var(--green); }
+.ad-directory .ad-select { font-weight:700; text-decoration:underline; text-underline-offset:4px; }
+.ad-directory small { color:var(--muted); font-weight:500; }
+.ad-directory .pill.open { color:var(--green); background:var(--light); }
+.ad-directory .pill.closed { background:#f2f1ee; color:#605f58; }
+.ad-facts { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; padding-block:16px; }
+.ad-facts div { display:grid; gap:8px; align-content:start; padding:12px; background:var(--light); font-weight:650; border-radius:10px; overflow-wrap:anywhere; }
+.ad-links { max-width:340px; gap:6px 14px; font-size:.85rem; }
+.ad-links a { color:var(--green); text-decoration:underline; text-underline-offset:3px; }
+@media(max-width:1150px) {
+  .ad-filters { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .ad-filters .actions { grid-column:1/-1; }
+}
+@media(max-width:700px) {
+  .ad-facts { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .ad-filters { grid-template-columns:minmax(0,1fr); }
+  .ad-directory .btn { white-space:normal; max-width:100%; }
+  .ad-links { max-width:100%; white-space:normal; }
+}
+@media print {
+  .ad-directory .actions,.ad-filters,.ad-directory .btn,.ad-links,
+  .ad-directory.ad-print>.panel,.ad-directory.ad-print~.panel { display:none!important; }
+  .ad-directory tr { break-inside:avoid; }
+}

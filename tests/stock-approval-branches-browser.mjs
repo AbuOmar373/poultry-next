@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict';
+import {itemBrowserTest} from './fixtures/item-browser.mjs';
+
+itemBrowserTest('إنشاء فرع للكميات الكبيرة وإعادته للمراجعة ثم اعتماد الطلب من الهاتف',
+  'branch-web',async({page,origin,post,submit})=>{
+    const date='2025-03-01',query='?month=2025-03';
+    await post('settings',{start:date,name:'مزرعة الواحة'});
+    const path=origin+'/stock/approvals'+query;
+    const records=async()=>(await (await page.request.get(origin+'/api/state'+query)).json()).stockRecords;
+    const desk=page.locator('.stock-approvals');
+    const action=key=>desk.locator('[data-action="stock-approval-'+key+'"]').first();
+    const form=page.locator('#dialog[open] form[id^="stock-approval-"]');
+    const input=key=>form.locator('[name="'+key+'"]');
+    const choose=(key,value)=>input(key).selectOption(value);
+    const decide=async (label,reason)=>{
+      await desk.getByRole('button',{name:label}).click();
+      if (reason) await input('reason').fill(reason);
+      const payload=await submit(form,'inventory/document');
+      assert.equal(payload.values.action,'transition');
+    };
+    await page.goto(path,{waitUntil:'domcontentloaded'});
+    await action('rule').click();
+    await input('code').fill('PATH');
+    await input('name').fill('مشتريات كبيرة');
+    await choose('branching','yes');
+    assert(await input('stepName0').isHidden());
+    await input('stateName0').fill('تدقيق');
+    await form.locator('[data-add-state]').click();
+    await input('stateName1').fill('الاعتماد المالي');
+    await form.locator('[data-add-route]').first().click();
+    await input('routeAction0').fill('إقرار صغير');
+    await choose('routeSelf0','yes');
+    await input('routeAction2').fill('رفع للمالية');
+    await choose('routeTo2','1');
+    await choose('routeSelf2','yes');
+    await choose('routeUser2','owner');
+    await choose('routeField2','qty');
+    await input('routeValue2').fill('10');
+    await input('routeAction3').fill('إقرار نهائي');
+    await choose('routeSelf3','yes');
+    await form.locator('[data-add-route]').last().click();
+    await input('routeAction4').fill('إعادة للمدقق');
+    await choose('routeTo4','0');
+    await choose('routeSelf4','yes');
+    await page.setViewportSize({width:390,height:844});
+    assert(await form.evaluate(f=>f.scrollWidth<=f.clientWidth+1));
+    assert.deepEqual(await form.evaluate(f=>[...f.querySelectorAll(':invalid')].map(el=>el.name)),[]);
+    const {values}=await submit(form,'inventory/document');
+    assert.deepEqual(values.workflow.states,['تدقيق','الاعتماد المالي']);
+    assert.deepEqual(values.workflow.transitions[2].condition,{field:'qty',operator:'gte',value:'10'});
+    await desk.getByText('مشتريات كبيرة',{exact:false}).first().waitFor();
+    await post('inventory/document',{kind:'stock-request',code:'MR-L',version:0,
+      values:{action:'submit',date,purpose:'purchase',lines:[{location:'MAIN',item:'F01',qty:10}]}});
+    await page.goto(path,{waitUntil:'domcontentloaded'});
+    await desk.getByRole('link',{name:'MR-L',exact:true}).click();
+    assert.equal(await desk.getByRole('button',{name:/إقرار صغير/}).count(),0);
+    await decide(/رفع للمالية/);
+    await decide(/إعادة للمدقق/,'مراجعة الرف');
+    await desk.getByText('مراجعة الرف',{exact:true}).waitFor();
+    assert(!(await records()).some(r=>r.code==='MR-L'));
+    await decide(/رفع للمالية/);
+    await decide(/إقرار نهائي/);
+    await desk.locator('.stock-approval-steps li.done').first().waitFor();
+    assert.equal((await records()).find(r=>r.code==='MR-L').status,'submitted');
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  },{timeout:130000});

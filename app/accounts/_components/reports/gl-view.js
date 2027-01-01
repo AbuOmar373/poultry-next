@@ -12,6 +12,7 @@ function ledgerTable(ctx,f) {
   const labels=partyTypes(tr);
   const details=f.detailed, dimensions=!f.flags.has('noDimensions');
   const transaction=f.flags.has('transaction');
+  const installments=details && f.items.some(r=>r.meta?.installmentNo);
   const activeRefs=new Set(state.events.map(e=>e.ref));
   const label=id=>f.accounts.get(id)?.label || [id,state.accounts?.[id]?.[0]].filter(Boolean).join(' · ');
   const account=(code,name)=>code?{account:code,text:name?code+' · '+name:label(code)}:'';
@@ -22,6 +23,7 @@ function ledgerTable(ctx,f) {
     ...(transaction?[tr('مدين بعملة المعاملة'),tr('دائن بعملة المعاملة'),tr('عملة المعاملة'),tr('سعر الصرف')]:[]),
     ...(details?[tr('نوع المستند'),tr('النوع الفرعي'),tr('رقم السند'),tr('الحساب المقابل'),tr('نوع الطرف'),
       tr('الطرف'),tr('نوع السند المقابل'),tr('السند المقابل'),tr('رقم فاتورة المورد')]:[]),
+    ...(installments?[tr('القسط')]:[]),
     ...(f.flags.has('remarks')?[tr('الملاحظات')]:[]),
     ...(f.flags.has('cancelled')?[tr('الحالة'),tr('سبب الإلغاء')]:[]),
     ...(details && dimensions ? [...(f.projectRule?[]:[tr('المشروع')]),tr('مركز تكلفة')] : []),
@@ -49,6 +51,7 @@ function ledgerTable(ctx,f) {
       ...(details?[m.voucherType,m.voucherSubtype,m.voucherRef || r.ref,r.against.map(label).join('، '),
         labels[m.partyType] || '',m.party,m.againstVoucherType,
         reference(m.againstVoucher,m.againstVoucher!==r.ref && activeRefs.has(m.againstVoucher)),m.billNo]:[]),
+      ...(installments?[m.installmentNo ? String(m.installmentNo) : '']:[]),
       ...(f.flags.has('remarks')?[m.remarks]:[]),
       ...(f.flags.has('cancelled')?[r.cancelled?tr('ملغى'):tr('معتمد'),r.voidReason || '']:[]),
       ...(details && dimensions?[...(f.projectRule?[]:[r.project]),r.center || '']:[]),

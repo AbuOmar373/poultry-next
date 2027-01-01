@@ -1,11 +1,18 @@
 import { baseCurrency, currencyPrecision } from '../../../../public/base-currency.js';
 import { cashSettlementAmounts, minorUnits, paymentAmounts } from '../../../../public/invoice-currency.js';
+import { discountPortion, discountedBill, installmentSettlement } from '../../../../public/installment-settlement.js';
 import { activePurchaseHolds } from '../parties/matching.js';
 import { matchesSearch } from '../../../../public/search-text.js';
 
 const compare = (a,b) => a<b ? -1 : a>b ? 1 : 0;
-const due = row => row.dueDate || row.date;
+const due = row => row.nextDueDate || row.dueDate || row.date;
+const chosen = (row,terms)=>row.installmentNo || terms.installments?.get(row.ref);
 export const outstanding = row => (row.foreign ?? row).balance;
+export function installmentLimit(row,installmentNo) {
+  if (!installmentNo) return outstanding(row);
+  const part=row.paymentSchedule?.[Number(installmentNo)-1];
+  return part?outstanding(part):0;
+}
 export const decimal = (value,precision) => {
   // Avoid rounding a large integer through a floating point quotient.
   const digits = String(value).padStart(precision+1,'0');
@@ -35,9 +42,24 @@ export function outstandingInvoices(state,party,date,filter={}) {
   }).sort((a,b)=>compare(due(a),due(b)) || compare(a.date,b.date) || compare(a.ref,b.ref));
 }
 
-// References use the invoice currency. The header and any advance use the
-// payment account currency, so always round at the same boundaries as posting.
+// A reference covers the gross invoice amount. A discount reduces the cash
+// needed before withholding and before pricing a payment in another currency.
 export function quoteAllocation(row,amount,terms) {
+  const installmentNo=chosen(row,terms);
+  if (!amount || amount>installmentLimit(row,installmentNo)) return null;
+  if (!row.paymentSchedule?.length) return quotePayment(row,amount,terms);
+  if (terms.date<row.date && row.paymentSchedule.some(r=>r.discountType)) return null;
+  const plan=installmentSettlement(row,{date:terms.date,amount,installmentNo,basePrecision:terms.basePrecision});
+  if (!plan) return null;
+  const baseDiscount=discountPortion(row,amount,plan.discounted);
+  if (plan.discounted && !baseDiscount) return null;
+  const adjusted=discountedBill(row,amount,plan.discounted);
+  const price=adjusted && quotePayment(adjusted,plan.net,terms);
+  return price?{...price,discounted:plan.discounted,applied:(price.applied ?? plan.net)+baseDiscount,
+    allocations:plan.allocations}:null;
+}
+
+function quotePayment(row,amount,terms) {
   const {basePrecision,wallet,rate,settlement,withholding} = terms;
   const invoiceRate = row.foreign ? settlement : 1_000_000;
   if (!amount || amount>outstanding(row) || !Number.isSafeInteger(withholding) ||
@@ -54,7 +76,7 @@ export function quoteAllocation(row,amount,terms) {
 // may round to zero, or consume the final ledger unit too soon. Only accept
 // shares that the posting arithmetic can represent in both currencies.
 function shareOf(row,terms,remaining) {
-  const max = outstanding(row);
+  const max = installmentLimit(row,chosen(row,terms));
   const full = quoteAllocation(row,max,terms);
   if (!full) return null;
   if (full.paymentAmount<=remaining) return {amount:max,spent:full.paymentAmount};
@@ -66,20 +88,44 @@ function shareOf(row,terms,remaining) {
     if (price && price.paymentAmount<=remaining) {
       result = {amount:mid,spent:price.paymentAmount};
       low = mid+1;
-    } else if (!price && mid<max/2) low = mid+1;
+    } else if (!price && (mid<max/2 || full.discounted && !installmentSettlement(row,{
+      date:terms.date,amount:mid,installmentNo:chosen(row,terms),basePrecision:terms.basePrecision,
+    }))) low = mid+1;
     else high = mid-1;
   }
   return result;
 }
 
+// Every leg of a voucher is posted in row order. Reprice the next leg
+// against the exact residual carrying amount, including prior discounts.
+// Distinct installment balances are independent within one voucher.
+export function paymentSequence(terms) {
+  const balances=new Map();
+  const current=row=>({...row,...balances.get(row.ref)});
+  function quote(row,amount) {
+    const bill=current(row);
+    const price=quoteAllocation(bill,amount,terms);
+    if (!price) return null;
+    const balance=bill.balance-(price.applied ?? amount);
+    const foreign=bill.foreign && {...bill.foreign,balance:bill.foreign.balance-amount};
+    if (balance<0 || foreign && (balance===0)!==(foreign.balance===0)) return null;
+    balances.set(row.ref,{balance,foreign});
+    return price;
+  }
+  return {quote,share:(row,limit)=>shareOf(current(row),terms,limit)};
+}
+
 export function distributePayment(rows,terms,limit=Infinity) {
   const entries = [];
+  const sequence=paymentSequence(terms);
   let total = 0;
   for (const row of rows) {
     if (total>=limit) break;
-    const share = shareOf(row,terms,limit-total);
-    if (!share) continue;
-    entries.push({invoice:row.ref,amount:decimal(share.amount,row.foreign?.precision ?? terms.basePrecision)});
+    const share = sequence.share(row,limit-total);
+    if (!share || !sequence.quote(row,share.amount)) continue;
+    const installmentNo=chosen(row,terms);
+    entries.push({invoice:row.ref,amount:decimal(share.amount,row.foreign?.precision ?? terms.basePrecision),
+      ...(installmentNo && {installmentNo})});
     total += share.spent;
   }
   return {entries,total};

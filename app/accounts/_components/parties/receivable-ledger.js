@@ -13,12 +13,23 @@ function safe(amount) {
 function allocateFuture(row,items) {
   const sorted=[...items.values()].filter(item=>item.amount>0).sort((a,b)=>
     a.date.localeCompare(b.date) || a.ref.localeCompare(b.ref));
+  const vouchers=new Map();
   row.remaining=row.outstanding;
   for (const item of sorted) {
     if (row.remaining<=0) break;
     const amount=Math.min(row.remaining,item.amount);
-    row.futurePayments.push({...item,amount});
-    row.futureRefs.push(item.ref);
+    // Unlinks apply to individual posting refs. Combine only the surviving
+    // legs here so a voucher paying two terms appears once in the summary.
+    const existing=vouchers.get(item.ref);
+    if (existing) {
+      existing.amount=safe(existing.amount+amount);
+      if (item.installments) existing.installments=[...(existing.installments ?? []),...item.installments];
+    } else {
+      const voucher={...item,amount};
+      vouchers.set(item.ref,voucher);
+      row.futurePayments.push(voucher);
+      row.futureRefs.push(item.ref);
+    }
     row.future+=amount;
     row.remaining-=amount;
   }
@@ -76,6 +87,18 @@ export function receivableVouchers(state,postings,future=[],options={}) {
   const settlement=payable?'pay':'receive';
   const events=index(state.events),headers=index(state.journalEntries);
   const bills=index((state.invoices ?? []).filter(b=>b.side===side));
+  // Keep the exact installment choices from the scoped control-account legs.
+  // A later settlement in the current invoice must not affect an earlier cut.
+  const installmentPayments=new Map();
+  for (const bill of bills.values()) for (const part of bill.paymentAllocations ?? []) {
+    if (!installmentPayments.has(part.ref)) installmentPayments.set(part.ref,[]);
+    installmentPayments.get(part.ref).push(part);
+  }
+  // An unlink removes the allocation from today's invoice. The original
+  // voucher retains it for reports ending before the unlink.
+  for (const source of [state.records,state.installmentPayments,state.collections?.allocations])
+    for (const entry of source ?? []) if (entry.installmentAllocations?.length)
+      installmentPayments.set(entry.ref,entry.installmentAllocations);
   const assets=new Map();
   if (payable) for (const bill of bills.values()) {
     const event=events.get(bill.ref);
@@ -131,6 +154,9 @@ export function receivableVouchers(state,postings,future=[],options={}) {
     const original=safe(snapshot?(reversal?1:-1)*snapshot.amount:
       meta.transactionCurrency?sign*(meta.transactionDebit-meta.transactionCredit):book);
     const amount=options.partyCurrency?original:book;
+    const parts=invoice && installmentPayments.get(ref)?.map(part=>options.partyCurrency ? part :
+      {...part,invoiceAmount:part.amount,invoiceDiscounted:part.discounted,
+        amount:part.baseAmount ?? part.amount,discounted:part.baseDiscounted ?? part.discounted});
 
     // A journal can reference a previous manual voucher. Do not bind to
     // an unrelated voucher with the same number on a different party/account.
@@ -152,6 +178,7 @@ export function receivableVouchers(state,postings,future=[],options={}) {
         const doc=payments.get(voucher) || headers.get(ref) || event;
         const cheque=cheques.get(ref);
         row.pending.set(paymentRef,{ref:voucher,date:line.date,amount:-amount,
+          ...(parts?.length && {installments:parts}),
           referenceNo:doc?.referenceNo || cheque?.chequeNo || '',referenceDate:doc?.referenceDate || cheque?.chequeDate || ''});
       }
       return;
@@ -164,6 +191,8 @@ export function receivableVouchers(state,postings,future=[],options={}) {
         invoice,event:doc,type:doc?.type || meta.voucherCode,advance,currency,precision:digits,
         invoiced:0,paid:0,credit:0,outstanding:0,baseOutstanding:0,byCurrency:new Map(),
         future:0,futureRefs:[],futurePayments:[],pending:new Map()};
+      if (!options.partyCurrency && invoice?.foreign && doc?.termRef)
+        row.scheduleForeign={currency:invoice.foreign.currency,precision:invoice.foreign.precision,paid:0};
       if (payable) {
         const header=headers.get(id) || doc;
         row.billNo=header?.supplierBill || header?.billNo || (!advance && meta.billNo) || '';
@@ -172,6 +201,10 @@ export function receivableVouchers(state,postings,future=[],options={}) {
       }
       rows.set(group,row);
     }
+    if (parts?.length && amount<0 && !row.paymentAllocations?.some(entry=>entry.ref===ref))
+      (row.paymentAllocations ??=[]).push(...parts);
+    if (type==='unlink_payment' && row.paymentAllocations)
+      row.paymentAllocations=row.paymentAllocations.filter(entry=>entry.ref!==event.transactionRef);
     setSource(row,line,id===ref);
     row.baseOutstanding=safe(row.baseOutstanding+book);
     const denomination=unit+':'+places;
@@ -179,7 +212,10 @@ export function receivableVouchers(state,postings,future=[],options={}) {
     if (!row.accounts.includes(account)) row.accounts.push(account);
     if (note) row.credit=safe(row.credit-amount);
     else if (type==='debit_note' || correction) row.invoiced=safe(row.invoiced+amount);
-    else if (advance || id!==ref || amount<0) row.paid=safe(row.paid-amount);
+    else if (advance || id!==ref || amount<0) {
+      row.paid=safe(row.paid-amount);
+      if (row.scheduleForeign) row.scheduleForeign.paid=safe(row.scheduleForeign.paid-original);
+    }
     else row.invoiced=safe(row.invoiced+amount);
   }
 
@@ -195,18 +231,35 @@ export function receivableVouchers(state,postings,future=[],options={}) {
     const row=rows.get(key(bill.account,bill.ref,bill.partyKey || bill.party,f?.currency || base,f?.precision ?? precision,
       payable?'supplier':'customer'));
     if (!row) continue;
-    const value=payable?(f?line.meta.transactionDebit:line.debit):(f?line.meta.transactionCredit:line.credit);
+    const refund=payable?(f?line.meta.transactionDebit:line.debit):(f?line.meta.transactionCredit:line.credit);
+    // A complete discounted return also reverses the non-cash part of the
+    // original settlement. The control leg already excludes that reversal.
+    const value=safe(refund+((f || change).discountReversal ?? 0));
     row.credit=safe(row.credit+value);
     row.paid=safe(row.paid-value);
+    if (row.scheduleForeign && change.foreign)
+      row.scheduleForeign.paid=safe(row.scheduleForeign.paid-change.foreign.refund-(change.foreign.discountReversal ?? 0));
   }
   for (const line of future) if (active(line)) apply(line,true);
 
   const result=[];
   for (const row of rows.values()) {
     row.outstanding=safe(safe(row.invoiced-row.paid)-row.credit);
+    // These are actual credits and returns in the selected ledger slice.
+    // Unlike write-offs, they change the invoice amount used for splitting.
+    if (row.event?.termRef && row.credit>0 && row.outstanding>=0 && row.credit<=row.invoiced)
+      row.scheduleCredit=row.credit;
     // A rounded account balance may be nil in only one denomination.
     // Never add dissimilar party currencies just to test for a remainder.
     const originals=[...row.byCurrency.values()];
+    const fx=row.scheduleForeign;
+    if (fx) {
+      // Only a homogeneous slice can be translated back to book currency.
+      const balance=row.byCurrency.get(fx.currency+':'+fx.precision);
+      if (originals.length===1 && balance>=0 && fx.paid>=0 && row.paid>=0 &&
+          !!balance===!!row.outstanding && !!fx.paid===!!row.paid) fx.balance=balance;
+      else delete row.scheduleForeign;
+    }
     delete row.byCurrency;
     row.partyOutstanding=originals.length===1?originals[0]:null;
     row.revaluation=!!row.baseOutstanding!==originals.some(Boolean);

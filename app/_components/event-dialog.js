@@ -1,4 +1,6 @@
 import { mountTracking, readTracking } from '../stock/_components/tracking.js';
+import { applyStandardFields, mountCustomFields, readCustomFields } from '../stock/_components/custom-fields.js';
+import { dimensionFields, readDimensions, showDimensionFields } from '../stock/_components/dimension-fields.js';
 import { bundleOptions, invoicePriceField } from '../../public/invoice-stock.js';
 import { currencyStep } from '../../public/base-currency.js';
 import { flockEvents } from '../flocks/_api/flocks.js';
@@ -154,6 +156,8 @@ export function createEvents(ui) {
     if (!eventForms.has(t) || !eventTypes().includes(t) || (t === 'asset_edit' && !asset)) return;
     const { fields, advanced, help } = eventFields(t, preset);
     const formId = target ? 'linked-asset-form' : 'event-form';
+    const inventory = Object.hasOwn(stockEvents,t) || t==='sale' ?
+      dimensionFields(ui,preset,'event',t==='transfer',['sale','purchase','adjust'].includes(t)) : '';
     if (target) for (const f of [...fields,...advanced]) f.id = 'linked-asset-' + f.name;
     const options = advanced.length ? `<details class="acc-options"><summary>${E(tr('خيارات محاسبية إضافية'))}</summary>
       <div class="form-grid">${advanced.map(field).join('')}</div></details>` : '';
@@ -163,12 +167,13 @@ export function createEvents(ui) {
       formHTML(
         formId,
         fields,
-        `${options}${invoiceTaxFields(accountingContext(),t,preset,true)}${withholdingFields(accountingContext(),t,preset)}<div class="callout">${E(help)}</div>${t === 'daily' ? '<div id="daily-preview" class="mini-grid"></div>' : ''}`,
+        `${inventory}${options}${invoiceTaxFields(accountingContext(),t,preset,true)}${withholdingFields(accountingContext(),t,preset)}<div class="callout">${E(help)}</div>${t === 'daily' ? '<div id="daily-preview" class="mini-grid"></div>' : ''}`,
         `data-type="${E(t)}"`,
       ),
       target,
     );
     const form = document.getElementById(formId);
+    if (ui.permissions.finance() && (t==='sale' || t==='purchase')) mountCustomFields(ui,form,t);
     if (preset.stockRequest) form.stockRequest = preset.stockRequest;
     if (preset.center && form.elements.center) form.elements.center.dataset.manualCenter='yes';
     if (preset.location && form.elements.location) form.elements.location.dataset.manualLocation='yes';
@@ -222,14 +227,29 @@ export function createEvents(ui) {
       });
     }
     stockUnits.mount(form);
+    if (inventory && (t==='sale' || t==='consume')) {
+      const sync=()=>showDimensionFields(form,false,t==='sale' ?
+        !!model.state.items.find(item=>item.code===form.elements.item.value)?.linkedToFlock :
+        form.elements.qty.valueAsNumber===0);
+      form.addEventListener('input',sync);
+      form.addEventListener('change',sync);
+      form.addEventListener('draft-restored',sync);
+      sync();
+    }
     if (Object.hasOwn(stockEvents,t) || t==='sale')
       mountTracking(form,{state:model.state,tr,E},()=>form.elements.namedItem('item')?.value);
     settlementInput(form, accountingContext());
+    if (ui.permissions.finance() && form.elements.installmentNo && ['pay','receive'].includes(t))
+      ui.accounts.payments.splitQuickPayment(form);
     suggestDueDate(form, model.state.accountingSettings, model.state.setup);
     if (t === 'daily') dailyPreview();
   }
   async function submitEvent(f, raw, save, saved) {
     const t = f.dataset.type;
+    if (t==='receive' || t==='pay') {
+      if (raw.installmentNo) raw.installmentNo=Number(raw.installmentNo);
+      else delete raw.installmentNo;
+    }
     if (t === 'expense') {
       const item = model.state.costItems.find(row => row.id === raw.costItemId);
       if (!isAccrualCostItem(item, model.state.items, raw.date))
@@ -241,6 +261,11 @@ export function createEvents(ui) {
     stockUnits.prepare(f, raw);
     const tracking=readTracking(f);
     if (tracking.length) raw.tracking=tracking;
+    for (const input of f.querySelectorAll('[data-dimension-side] select')) delete raw[input.name];
+    Object.assign(raw,readDimensions(f));
+    for (const input of f.querySelectorAll('.stock-custom-inputs [name]')) delete raw[input.name];
+    Object.assign(raw,readCustomFields(f));
+    applyStandardFields(f,raw);
     Object.assign(raw, collectDimensions(raw));
     for (const key of Object.keys(raw)) if (key.startsWith(dimensionPrefix)) delete raw[key];
     // An empty submitted rate would let the server reapply the very

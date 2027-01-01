@@ -116,6 +116,7 @@ export interface FinanceStore {
   cancelSales(mode: Mode, body: CancelInvoicesDto, actor: string, lang: string): Promise<{ count: number }>;
   organizeSales(mode: Mode, body: OrganizeSalesDto, actor: string): Promise<{ count: number } | null>;
   salesAssignees(language: string): Promise<{ username: string; name: string }[]>;
+  shopUsers(language: string): Promise<{ username: string; name: string }[]>;
   monthly: MonthlyArchive;
   rates: ExchangeRates;
   bank: BankFeed;

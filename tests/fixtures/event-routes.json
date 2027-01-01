@@ -10,6 +10,8 @@
   "consume": "inventory/consume",
   "transfer": "inventory/transfer",
   "waste": "inventory/waste",
+  "stock_issue": "inventory/material-issue",
+  "stock_receipt": "inventory/material-receipt",
   "adjust": "inventory/adjust",
   "open_stock": "inventory/open-stock",
   "asset": "assets",

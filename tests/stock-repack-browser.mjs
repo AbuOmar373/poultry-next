@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { itemBrowserTest } from './fixtures/item-browser.mjs';
+
+itemBrowserTest('استلام مواد ثم إعادة تعبئة موزعة على ناتجين وتصديرها وصرف أحد النواتج',
+  'stock-repack-web',async({page,origin,post})=>{
+    const date='2025-02-01',query='?month=2025-02';
+    await post('settings',{start:date,name:'مزرعة الواحة'});
+    const state=async()=>await (await page.request.get(origin+'/api/state'+query)).json();
+    const [first,second,third]=(await state()).inventory.slice(0,3);
+    await post('inventory/document',{kind:'stock-bom',code:'BOM',version:0,
+      values:{date,action:'submit',item:second.code,qty:1,lines:[{item:first.code,qty:2}]}});
+    const desk=page.locator('.stock-workspace'),form=page.locator('#dialog[open] #stock-voucher-edit');
+    const input=k=>form.locator('[name="'+k+'"]');
+    const start=async(code,purpose,day)=>{
+      await desk.locator('[data-action=stock-voucher-edit]').first().click();
+      await input('code').fill(code);
+      await input('purpose').selectOption(purpose);
+      await input('location').selectOption('MAIN');
+      await input('date').fill(day);
+    };
+    const save=async(draft=false)=>{
+      const before=await desk.elementHandle();
+      const [response]=await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/inventory/document')),
+        form.locator(draft?'[data-draft]':'button.primary[type=submit]').click()]);
+      assert(response.ok(),await response.text());
+      await page.waitForFunction(el=>!el.isConnected,before);
+      await before.dispose();
+      return response.json();
+    };
+    await page.goto(origin+'/stock/stock-entry'+query,{waitUntil:'domcontentloaded'});
+    await start('MATERIAL','stock_receipt',date);
+    assert(await input('to').isHidden());
+    await input('item_0').selectOption(first.code);
+    await input('qty_0').fill('8');
+    assert(await input('amount_0').evaluate(e=>e.required && Number(e.min)>0));
+    await input('amount_0').fill('80');
+    const receipt=await save();
+    assert.equal(receipt.status,'posted');
+    assert.equal(Number(receipt.lines[0].amount),80);
+
+    await page.setViewportSize({width:390,height:910});
+    await start('PACK','disassemble','2025-02-02');
+    await input('to').selectOption('MAIN');
+    assert(await input('transit').isHidden());
+    assert(await input('amount_0').isHidden());
+    await input('item_0').selectOption(first.code);
+    await input('qty_0').fill('4');
+    await input('output_0').selectOption('output');
+    const lines=form.locator('[data-voucher-line]');
+    assert.equal(await lines.first().getAttribute('data-track-type'),'stock_receipt');
+    await input('output_0').selectOption('input');
+    assert.equal(await lines.first().getAttribute('data-track-type'),'stock_issue');
+    await input('purpose').selectOption('repack');
+    await form.locator('[data-voucher-output]').click();
+    await input('item_1').selectOption(second.code);
+    await input('qty_1').fill('2');
+    assert.equal(await input('share_1').inputValue(),'100');
+    await input('share_1').fill('60.001');
+    assert(await form.locator('.stock-voucher-incomplete').isVisible());
+    await form.locator('details summary').first().click();
+    await form.locator('[data-voucher-paste]').fill(third.code+'\t1\toutput\t39.999');
+    await form.locator('[data-voucher-import]').click();
+    assert.equal(await lines.count(),3);
+    assert.equal(await form.locator('.stock-voucher-incomplete').count(),0);
+    assert(await form.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    const draft=await save(true);
+    assert.equal(draft.status,'draft');
+    assert.deepEqual(draft.lines.map(l=>l.output),[false,true,true]);
+    assert(draft.lines.every(l=>l.amount===undefined));
+    await desk.locator('[data-action=stock-voucher-edit][data-value=PACK]').click();
+    assert.equal(await input('share_1').inputValue(),'60.001');
+    assert.equal(await input('share_2').inputValue(),'39.999');
+    assert.equal((await save()).status,'posted');
+    await desk.locator('[data-action=stock-voucher-detail][data-value=PACK]').click();
+    assert.match(await page.locator('#dialog[open] .stock-paper').innerText(),/60\.001%/);
+    const [download]=await Promise.all([page.waitForEvent('download'),
+      page.locator('#dialog[open] [data-action=stock-voucher-export]').click()]);
+    const content=await readFile(await download.path(),'utf8');
+    assert(content.includes('39.999%') && content.includes(first.code));
+    await page.keyboard.press('Escape');
+    await start('ISSUE','stock_issue','2025-02-03');
+    assert(await input('to').isHidden());
+    assert(await input('amount_0').isHidden());
+    await input('item_0').selectOption(second.code);
+    await input('qty_0').fill('1');
+    assert.equal((await save()).status,'posted');
+    assert.equal((await state()).materialMoves.filter(m=>m.ref.startsWith('PACK-')).length,3);
+    await start('PROD','repack','2025-02-04');
+    await input('to').selectOption('MAIN');
+    await input('sourceBill').selectOption('BOM');
+    await input('copies').fill('2');
+    await form.locator('[data-add-bill]').click();
+    assert.equal(await lines.count(),2);
+    assert.equal(await lines.first().locator('[name^=qty_]').inputValue(),'4');
+    assert.equal(await lines.last().locator('[name^=qty_]').inputValue(),'2');
+    assert.equal((await save()).status,'posted');
+    const moves=(await state()).materialMoves.filter(m=>m.ref.startsWith('PROD-'));
+    assert.deepEqual(moves.map(m=>m.value),[-4000,4000]);
+  },{timeout:135000});

@@ -44,6 +44,12 @@ test('ترفض روابط دفتر الأستاذ التواريخ غير الف
     groupBy:'voucher', partyType:'other', glCurrency:'SAR', against:'A', glFlags:'remarks',
   });
   assert.equal(farmRoute(at + '?' + extra).url, at);
+  for (const account of ['GRNI','SDNB']) {
+    const glMulti=JSON.stringify({account:['111',account]});
+    assert.equal(route({account}).params.get('account'),account);
+    assert.equal(route({glMulti}).params.get('glMulti'),glMulti);
+  }
+  assert.equal(route({account:'FAKE'}).params.has('account'),false);
   assert.equal(farmRoute(ledger + '?account=111&from=2025-02&voucher=J1&day=2025-02-01').params.get('voucher'), 'J1');
 });
 

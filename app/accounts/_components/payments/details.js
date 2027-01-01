@@ -26,6 +26,7 @@ function receipt(ctx,row,print) {
     if (received!=null && row.amount!=null) summary.push([tr('الرسوم'),baseValue(row.amount-received)]);
   }
   if (kind==='posted' && !row.transfer) {
+    if (row.discount) summary.push([tr('خصم السداد المبكر'),baseValue(row.discount)]);
     if (row.tax) summary.push([tr('الاستقطاع'),baseValue(row.tax)]);
     summary.push([tr('صافي السداد'),baseValue(row.net)]);
     if (event.allocatedAmount) summary.push([tr('المبلغ المخصص عند الاعتماد'),item(event.allocatedAmount)]);
@@ -40,10 +41,23 @@ function receipt(ctx,row,print) {
   let content = '<h2>'+E(company)+'</h2><h3>'+E(row.type)+' · '+E(ref)+'</h3>'+list(summary);
   if (row.entries.length) {
     const bills = new Map(state.invoices.map(d=>[d.ref,d]));
-    content += table([tr('الفاتورة'),tr('المبلغ بعملة الفاتورة'),tr('سعر الصرف'),tr('المرجع'),tr('الحالة')],
-      row.entries.map(({invoice,amount},i)=>{
-        const part = parts[i],bill = bills.get(invoice);
-        return [bill ? document(invoice) : E(invoice || '—'),item(amount || '—',bill?.foreign?.currency ?? base),
+    const scheduled=row.entries.some(r=>r.installmentNo || bills.get(r.invoice)?.paymentSchedule?.length);
+    const showNet=scheduled && kind==='posted';
+    const legs=new Map(parts.map(part=>[part.e.ref,part]));
+    content += table([tr('الفاتورة'),...(scheduled?[tr('القسط')]:[]),tr('المبلغ بعملة الفاتورة'),
+      ...(row.discount?[tr('الخصم المطبق')]:[]),...(showNet?[tr('صافي السداد')]:[]),tr('سعر الصرف'),tr('المرجع'),tr('الحالة')],
+      row.entries.map(({invoice,amount,installmentNo},i)=>{
+        const part = legs.get(row.refs[i]),bill = bills.get(invoice);
+        const currency=bill?.foreign?.currency ?? base, digits=bill?.foreign?.precision ?? currencyPrecision(state);
+        const allocations=bill?.paymentAllocations?.filter(a=>a.ref===part?.e.ref);
+        const indexes=installmentNo || allocations?.map(a=>a.installmentNo).join('، ');
+        const discount=part?.e.postedAllocation?.discounted ?? part?.fx?.discounted ?? 0;
+        const payment=part?.e.postedAllocation;
+        const net=payment?.paymentAmount!=null?payment.paymentAmount-(payment.paymentTax ?? 0):part?.fx?.paymentNet ?? part?.value;
+        return [bill ? document(invoice) : E(invoice || '—'),...(scheduled?[E(indexes ||
+          (bill?.paymentSchedule?.length?tr('تلقائي حسب أقدم استحقاق'):'—'))]:[]),item(amount || '—',currency),
+          ...(row.discount?[item(F(discount/10**digits,digits),currency)]:[]),
+          ...(showNet?[net==null?'—':item(F(net/10**row.digits,row.digits))]:[]),
           E(part?.fx?.fxRate || '—'),part ? document(part.e.ref) : '—',
           part ? E(part.detached?tr('فُك الارتباط'):tr('مرتبط')) : E(row.statusText)];
       }),{compact:true});
@@ -127,7 +141,8 @@ export function paymentDetails(ctx,r) {
     for (const notice of state.collections.reminders ?? []) if (invoices.has(notice.invoice))
       tools.push(btn((ctx.TYPE[notice.type] || tr('معاينة'))+' · '+notice.ref,'acc-collections-preview',notice.ref,'small'));
     for (const p of r.parts) {
-      if (p.unlink) tools.push(btn(tr('فك ارتباط سند')+' · '+p.e.invoice,'acc-collections-unlink_payment',p.e.ref,'small'));
+      if (p.unlink) tools.push(btn(tr('فك ارتباط سند')+' · '+p.e.invoice+
+        (p.e.installmentNo?' · '+tr('القسط')+' '+p.e.installmentNo:''),'acc-collections-unlink_payment',p.e.ref,'small'));
       const a = p.advance;
       if (a?.balance) {
         if (available.has(a.ref)) tools.push(btn(tr('مطابقة دفعة')+' · '+a.ref,'acc-collections-allocate_advance',a.ref,'small primary'));

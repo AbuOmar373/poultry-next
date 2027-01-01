@@ -108,6 +108,10 @@ itemBrowserTest('تطبيق إعدادات المخازن على التصنيف 
     await save();
     await open('shipping-rule');
     await add('shipping-rule','RULE','شحن محلي');
+    await form.locator('.shipment-review summary').click();
+    await form.locator('[data-country-filter]').fill('SA');
+    await input('country-SA').check();
+    assert.equal(await input('country-US').isVisible(),false);
     await choose('basis','weight');
     await input('from-0').fill('0');
     await input('to-0').fill('5');
@@ -115,7 +119,9 @@ itemBrowserTest('تطبيق إعدادات المخازن على التصنيف 
     await form.locator('[data-add-band]').click();
     await input('from-1').fill('5');
     await input('amount-1').fill('15');
-    assert.equal((await save()).values.bands.length,2);
+    const rule=await save();
+    assert.equal(rule.values.bands.length,2);
+    assert.deepEqual(rule.values.countries,['SA']);
     await open('delivery-settings');
     await add('delivery-settings');
     await input('carrier').fill('شحن داخلي');
@@ -125,9 +131,10 @@ itemBrowserTest('تطبيق إعدادات المخازن على التصنيف 
     await open('shipment');
     await action('shipping-submit','shipment');
     assert.equal(await input('carrier').inputValue(),'شحن داخلي');
+    assert.equal(await input('destinationCountry').inputValue(),'SA');
     await input('destination').fill('الرياض');
     await input('target-BOX').check();
-    await save();
+    assert.equal((await save()).values.destinationCountry,'SA');
     await desk.locator('[data-action=stock-shipping-detail]').click();
     assert.match(await page.locator('#dialog .stock-paper').innerText(),/شحن محلي/);
   });

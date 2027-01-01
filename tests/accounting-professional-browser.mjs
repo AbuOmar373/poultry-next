@@ -91,6 +91,9 @@ test('حفظ إعدادات القائمة الاحترافية من المتص�
     await save('نموذج شروط الدفع','setup-payment_term',{ref:'TWO',name:'دفعتان',termCount:'2',
       portion1:'40',creditDays1:'0',portion2:'60',creditDays2:'30'});
     await save('طريقة الدفع','setup-payment_mode',{ref:'WIRE',name:'تحويل',modeType:'bank',defaultAccount:'111'});
+    await save('نموذج شروط الدفع','setup-payment_term',{ref:'EOM',name:'نهاية الشهر',basis:'invoice',termCount:'2',
+      portion1:'40',creditDays1:'0',creditBasis2:'months',creditDays2:'1',portion2:'60',
+      discountType2:'percentage',discount2:'1.50',discountBasis2:'month-end',discountValidity2:'4'});
     await page.locator('.sidebar .acc-nav-back').click();
     await page.locator('.sidebar [data-value=accounts]').click();
     await page.locator('[data-action=event][data-value=purchase]').click();
@@ -102,6 +105,8 @@ test('حفظ إعدادات القائمة الاحترافية من المتص�
     assert.equal(await invoice.locator('[name=dimension-PROJECT]').inputValue(),'P1');
     assert.equal(Number(await invoice.locator('[name=taxRate]').inputValue()),10);
     await invoice.locator('.acc-options summary').click();
+    await invoice.locator('[name=termRef]').selectOption('EOM');
+    assert.equal(await invoice.locator('[name=dueDate]').inputValue(),'2025-02-28');
     await invoice.locator('[name=termRef]').selectOption('TWO');
     assert.equal(await invoice.locator('[name=dueDate]').inputValue(),'2025-03-02');
     await invoice.locator('[name=dimension-PROJECT]').selectOption('P2');
@@ -120,6 +125,11 @@ test('حفظ إعدادات القائمة الاحترافية من المتص�
     assert.equal(state.journal.find(row=>row.ref==='PO-KWD').dimensions.PROJECT,'P2');
     assert.equal(state.budgets.length,12);
     assert.deepEqual(state.setup.find(row=>row.ref==='TWO').installments.map(r=>r.days),[0,30]);
+    assert.equal(state.setup.find(row=>row.ref==='EOM').installments[1].basis,'months');
+    assert.deepEqual(state.setup.find(row=>row.ref==='EOM').installments[1],{basis:'months',days:1,
+      percent:'60.00',discountType:'percentage',discount:'1.50',discountBasis:'month-end',discountValidity:4});
+    assert.deepEqual(state.invoices.find(row=>row.ref==='PO-KWD').paymentSchedule.map(r=>[r.date,r.balance]),
+      [['2025-01-31',26400],['2025-03-02',39600]]);
     await page.goto(origin+'/accounts/general-ledger?desk=professional&month=2025-01',{waitUntil:'domcontentloaded'});
     const filter = page.locator('[data-acc-filter=dimension-PROJECT]');
     await filter.selectOption('P1');

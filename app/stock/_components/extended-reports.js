@@ -1,12 +1,17 @@
 import { stockDiagnostics } from '../../../public/stock-diagnostics.js';
+import { simpleItemBalance,serialBatchBalance } from '../../../public/stock-detail-reports.js';
 import { bundleOptions } from '../../../public/invoice-stock.js';
+import { stockPriceCurrencies } from '../../../public/stock-pricing.js';
 import { productRows, stockPeriod, traceRows, splitCandidates } from '../../../public/stock-products.js';
 import { movementKey } from '../../../public/stock-trace.js';
 import { ledgerDate } from '../../../public/ledger-filters.js';
 import { stockControls } from './shared.js';
+import { stockOperation } from './report-data.js';
 
 // Columns drive the visible table, its filters and the CSV export together.
 const layout={
+  'item-balance-simple':'item groupName brand description location unit qty',
+  'serial-batch-balance':'item location batch numbers unit opening incoming outgoing qty openingValue value',
   'warehouse-item-age':'location item unit qty average oldest newest value last',
   'total-stock-summary':'item unit qty reserved available value',
   'stock-summary':'item location unit opening incoming outgoing qty openingValue value',
@@ -30,7 +35,7 @@ const layout={
   'item-where-used':'item source reference date location destination type qty unit',
   'product-bundle':'product name item unit required status',
   'cancelled-vouchers':'date ref type item location qty value',
-  'stock-valuation-comparison':'date ref item location qty balance expected value expectedValue variance balanceValue expectedBalance status',
+  'stock-valuation-comparison':'date ref item location destination qty balance expected difference value expectedValue variance balanceValue expectedBalance balanceDelta actualRate expectedRate status',
   'ledger-variance':'date ref item location balance expected difference balanceValue expectedBalance variance',
   'ledger-invariants':'date ref type item location destination status qty balance value balanceValue',
   'balance-errors':'date ref type item location qty balance expected difference',
@@ -47,11 +52,12 @@ const amounts=new Set('qty reserved available opening incoming outgoing demand d
 const integers=new Set('oldest newest lead delay serials daysLeft possible bundles'.split(' '));
 const terms=new Set(['serial-status','serial-warranty','serial-service']);
 const editable=new Set([...terms,'product-bundle','price-list-rates','batch-split-tree']);
-const ranged=new Set(['stock-summary','recommended-reorder','serial-batch-summary','serial-ledger','batch-history','item-where-used']);
+const ranged=new Set(['stock-summary','recommended-reorder','serial-batch-summary','serial-batch-balance','serial-ledger','batch-history','item-where-used']);
 const master=new Set(['product-bundle','price-list-rates']);
 
 function headings(tr) {
   return {
+    groupName:tr('مجموعة الصنف'),brand:tr('العلامة التجارية'),description:tr('الوصف'),numbers:tr('الأرقام التسلسلية'),
     date:tr('التاريخ'), location:tr('المستودع'), destination:tr('الموقع المستلم'), item:tr('الصنف'), unit:tr('وحدة المخزون'),
     qty:tr('الكمية'), available:tr('المتاح'), reserved:tr('المحجوز'), value:tr('القيمة'), average:tr('متوسط العمر بالأيام'),
     oldest:tr('الأقدم'), newest:tr('الأحدث'), last:tr('آخر حركة'), opening:tr('كمية الافتتاح'), incoming:tr('الوارد'),
@@ -68,6 +74,7 @@ function headings(tr) {
     source:tr('المصدر'), reference:tr('المرجع'), balance:tr('الرصيد بعد الحركة'), expected:tr('الرصيد المحسوب'),
     expectedValue:tr('القيمة المحسوبة'), variance:tr('فرق القيمة'), difference:tr('فرق الكمية'),
     balanceValue:tr('قيمة الرصيد'), expectedBalance:tr('قيمة الرصيد المحسوبة'), queue:tr('رصيد طبقات المستودع'), counted:tr('الكمية المتتبّعة'),
+    actualRate:tr('معدل التقييم'),expectedRate:tr('معدل التقييم المحسوب'),balanceDelta:tr('الفرق في قيمة الرصيد'),
   };
 }
 function statusLabels(tr) {
@@ -112,24 +119,49 @@ export function createExtendedReports(ui) {
     const from=hasFrom && valid(params.get('from')) ? params.get('from') : start;
     const criteria={from,to,location,batch,financial};
     const state=stockPeriod(model.state,to);
-    const report=audit?stockDiagnostics(view,state,criteria):section.id==='trace'?traceRows(view,state,criteria):
+    const detailed=view==='serial-batch-balance',simple=view==='item-balance-simple';
+    const report=detailed?serialBatchBalance(state,criteria):simple?simpleItemBalance(state,criteria):
+      audit?stockDiagnostics(view,state,criteria):section.id==='trace'?traceRows(view,state,criteria):
       {rows:productRows(view,state,criteria)};
-    const inventory=new Map(state.inventory.map(row=>[row.code,row]));
+    const inventory=new Map((simple?state.items:state.inventory).map(row=>[row.code,row]));
     const sites=new Map(state.locations.map(row=>[row.code,row.name]));
     const site=id=>sites.get(id) ?? id;
     const itemName=id=>inventory.get(id)?.name ?? id;
-    const statuses={};
+    const comparison=view==='stock-valuation-comparison';
+    const statuses=comparison?{first:tr('أول فرق لكل صنف ومستودع')}:{};
+    const seen=new Set();
     const data=report.rows.filter(row=>{
       if (row.status) statuses[row.status]=states[row.status];
-      if (item && row.item!==item || status && columns.includes('status') && row.status!==status) return false;
+      const first=comparison && status==='first';
+      if (item && row.item!==item || status && columns.includes('status') && row.status!==(first?'mismatch':status)) return false;
       if (view==='serial-ledger' && params.get('serial') && row.serial!==params.get('serial')) return false;
+      if (detailed && params.get('serial') && !row.numbers.includes(params.get('serial'))) return false;
       if (batch && view!=='batch-split-tree' && columns.includes('batch') && row.batch!==batch) return false;
       if (location && columns.includes('location') && row.location!==location && row.destination!==location) return false;
-      return matches(params,...columns.map(key=>row[key]),itemName(row.item),site(row.location),site(row.destination),row.price);
+      if (comparison) {
+        row.balanceDelta=row.balanceValue-row.expectedBalance;
+        if (row.balance) row.actualRate=row.balanceValue*1000/row.balance/state.moneyScale;
+        if (row.expected) row.expectedRate=row.expectedBalance*1000/row.expected/state.moneyScale;
+      }
+      if (!matches(params,...columns.map(key=>row[key]),itemName(row.item),site(row.location),site(row.destination),row.price)) return false;
+      if (first) {
+        const key=JSON.stringify([row.item,row.location]);
+        if (seen.has(key)) return false;
+        seen.add(key);
+      }
+      return true;
     });
     const link=(id,text,query)=>ui.stock.link(id,text,query,'stock-text');
-    const purpose={purchase:tr('شراء مواد'),transfer:tr('نقل مخزني'),issue:tr('استهلاك فعلي')};
+    const purpose={purchase:tr('شراء مواد'),transfer:tr('نقل مخزني'),issue:tr('استهلاك فعلي'),
+      production:tr('تصنيع'),'work-order':tr('تصنيع'),'subcontracting-order':tr('تعاقد من الباطن')};
     function cell(row,key) {
+      if (key==='numbers') {
+        if (exporting) return row.numbers.join(', ');
+        if (!row.numbers.length) return '—';
+        const numbers=row.numbers.map(serial=>link('serial-ledger',serial,{serial,to})).join(' · ');
+        return row.numbers.length<=3?numbers:`<details><summary>${E(F(row.numbers.length))}</summary>${numbers}</details>`;
+      }
+      if (detailed && key==='batch' && !row.batch) return tr('الإجمالي');
       if (row.unit==='bundle') {
         if (key==='unit') return tr('حزمة');
         if (key==='item') {
@@ -140,21 +172,26 @@ export function createExtendedReports(ui) {
       const value=key==='unit' ? inventory.get(row.item)?.unit ?? row.unit : row[key];
       if (value==null || value==='') return exporting?'':'—';
       if (amounts.has(key)) return exporting?value/1000:Q(value);
-      if (money.has(key)) return exporting?value/state.moneyScale:M(value);
+      if (money.has(key) || key==='balanceDelta') return exporting?value/state.moneyScale:M(value);
+      if (key==='actualRate' || key==='expectedRate') return exporting?value:N(value,6);
       if (integers.has(key) || key==='average' || key==='rate')
         return exporting?Number(value):N(value,key==='average'?1:key==='rate'?4:0);
       if (key==='item') return exporting?value+' · '+itemName(value):
-        link('stock-ledger',itemName(value),{item:value,from,to})+'<br>'+refText(value);
+        (detailed && row.batch?'↳ ':'')+link('stock-ledger',itemName(value),{item:value,from,to,
+          ...((detailed || simple) && row.location && {location:row.location}),...(detailed && row.batch && {batch:row.batch})})+
+          '<br>'+refText(value);
       if (key==='status') return exporting?states[value]:pill(states[value],
         ['active','matched','valid','available','picked'].includes(value)?'closed':'neutral');
       const text=key==='buying'?(value?tr('شراء'):tr('بيع')):key==='source'?titleOf(value):
-        key==='type'?model.TYPE?.[value] ?? value:key==='purpose'?purpose[value]:
+        key==='type'?stockOperation(row,model.TYPE,tr):key==='purpose'?purpose[value]:
         ['location','destination'].includes(key)?site(value):value;
       if (exporting) return text;
       if (key==='product') return link('product-bundle-balance',value,{term:value,to});
       if (key==='serial' && view!=='serial-batch-summary') return link('serial-ledger',value,{serial:value,to});
       if (key==='batch') return (row.depth?'↳ '.repeat(Math.min(row.depth,8)):'')+link('batch-history',value,{batch:value,to});
       if (key==='ref') return link('stock-ledger',value,{ref:value,item:row.item,from:start,to});
+      if (['request','reference'].includes(key) && ['work-order','subcontracting-order'].includes(row.source))
+        return link(row.source,value,{ref:value});
       if (key==='reference') return link(row.source,value,row.source==='stock-ledger'?{ref:value,from:start,to}:{term:value});
       if (key==='request') return link('material-request',value,{term:value});
       return E(text);
@@ -162,17 +199,21 @@ export function createExtendedReports(ui) {
     const heads=columns.map(key=>labels[key]);
     if (exporting) return csv(view,heads,data.map(row=>columns.map(key=>cell(row,key))));
     const priceView=['price-list-rates','item-price-stock'].includes(view);
-    const extras=[sf('item',labels.item,chooseItems().concat(priceView?bundleOptions(state,tr):[]),item,false)];
+    const choices=simple?state.items.map(i=>[i.code,i.name+' · '+i.code]):chooseItems();
+    const extras=[sf('item',labels.item,choices.concat(priceView?bundleOptions(state,tr):[]),item,false)];
     if (columns.includes('location') || view==='total-stock-summary')
       extras.push(sf('location',labels.location,locations(),location,false));
     if (columns.includes('batch'))
       extras.push(sf('batch',labels.batch,rows('batch').map(b=>[b.code,b.code]),batch,false));
-    if (view==='serial-ledger') extras.push(tf('serial',labels.serial,params.get('serial') || '',false));
+    if (view==='serial-ledger' || detailed) extras.push(tf('serial',labels.serial,params.get('serial') || '',false));
     if (hasFrom) extras.push({...df('from',labels.from,from),min:start,max:end});
     if (view!=='product-bundle') extras.push({...df('to',labels.to,to),min:start,max:end});
     const controls=filters(params,columns.includes('status')?statuses:null,extras);
     if (from>to) return header(title,tr('راجع تاريخي البداية والنهاية.'))+controls;
     const actions=[];
+    if (comparison && financial) actions.push(ui.stock.link('dimension-valuation',tr('تقييم المخزون حسب الأبعاد'),
+      {item:item || '',location:location || '',from,to,type:'ledger',status:status==='first'?'first':''}));
+    if (comparison) actions.push(ui.stock.link('repost-item-valuation',tr('إعادة ترحيل تقييم الصنف'),item?{term:item}:{}));
     if (financial && master.has(view)) actions.push(btn(tr('إضافة'),view==='product-bundle'?'stock-extra-product':'stock-extra-price','','primary','plus'));
     if (financial && view==='batch-split-tree') actions.push(btn(tr('ربط حزمة'),'stock-extra-split','','primary','plus'));
     if (view==='product-bundle') actions.push(ui.stock.link('product-bundle-balance',titleOf('product-bundle-balance')));
@@ -191,7 +232,10 @@ export function createExtendedReports(ui) {
       return btn(tr('تعديل'),'stock-extra-'+kind,code,'small','edit')+(row.status==='disabled'?'':
         btn(tr('تعطيل'),'stock-extra-disable',JSON.stringify([kind,code]),'small ghost'));
     }
-    const hint=view==='batch-split-tree'?splitHint():view.startsWith('product-bundle')?productHint():
+    const hint=detailed?[tr('صف الإجمالي يشمل الدفعات التابعة له. لا تجمع المستويين.'),
+        financial?tr('تُوزّع قيمة المستودع على الدفعات بنسبة كمية كل دفعة.'):''].filter(Boolean).join(' '):
+      comparison?tr('تخص الأرصدة ومعدلات التقييم الصنف على مستوى المزرعة، ويُحسب أول فرق حسب مستودع الحركة.'):
+      view==='batch-split-tree'?splitHint():view.startsWith('product-bundle')?productHint():
       view==='recommended-reorder'?tr('متوسط الاستهلاك والمبيعات اليومي × مهلة التوريد + مخزون الأمان.'):
       view==='serial-valuation'?tr('تُقارن تكلفة الصرف بتكلفة استلام الرقم التسلسلي. قد تفسّر طريقة التقييم بعض الفروق.'):
       view==='available-batches' || view==='available-serials'?tr('أرصدة التتبع قبل خصم حجوزات الصنف، باستثناء الدفعات المنتهية.'):'';
@@ -301,11 +345,13 @@ export function createExtendedReports(ui) {
       syncProduct(ui.root.querySelector('#stock-extra-product'));
       return;
     }
+    const currencies=stockPriceCurrencies(model.state);
     fields.push(sf('item',tr('الصنف'),chooseItems().concat(bundleOptions(model.state,tr)),row?.item),
       {...tf('list',tr('قائمة الأسعار'),row?.list),maxLength:120},
       {...tf('party',tr('الطرف'),row?.party || '',false),maxLength:160,help:tr('اتركه فارغًا لتطبيق السعر على جميع الأطراف.')},
       sf('buying',tr('النوع'),[['no',tr('بيع')],['yes',tr('شراء')]],row?.buying?'yes':'no'),
-      nf('rate',tr('سعر الوحدة')+' · '+model.state.baseCurrency,row?.rate,'0.0001','0.0001'),
+      sf('currency',tr('العملة'),[...currencies].map(c=>[c,c]),row?.currency ?? model.state.baseCurrency),
+      nf('rate',tr('سعر الوحدة'),row?.rate,'0.0001','0.0001'),
       df('from',tr('من تاريخ'),row?.from || asOf()),df('to',tr('إلى تاريخ'),row?.to,false),disabled);
     ui.fields.dialog(tr('قائمة الأسعار'),tr('بوحدة المخزون'),formHTML(name,fields,'',attrs(row)));
     const f=ui.root.querySelector('#stock-extra-price').elements;
@@ -320,6 +366,15 @@ export function createExtendedReports(ui) {
       if (sell.disabled && !buy.disabled) f.buying.value='yes';
     }
     f.namedItem('item').addEventListener('change',direction);
+    function availableCurrencies() {
+      const allowed=stockPriceCurrencies(model.state,f.from.value);
+      for (const option of f.currency.options) option.disabled=!!option.value && !allowed.has(option.value);
+      f.currency.setCustomValidity(f.currency.value && !allowed.has(f.currency.value)?tr('افتح حسابًا لهذه العملة أولًا.'):'');
+    }
+    f.from.addEventListener('input',availableCurrencies);
+    f.currency.addEventListener('input',availableCurrencies);
+    f.currency.form.addEventListener('draft-restored',availableCurrencies);
+    availableCurrencies();
     direction();
     return;
   }

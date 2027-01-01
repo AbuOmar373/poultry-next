@@ -27,6 +27,14 @@ export function currencyLocked(data) {
   return !!(data.currencyLocked || data.closedThrough || data.events?.some(e => !e.voided && !neutral.has(e.type)) ||
     data.budgets?.some(plan => plan.lines.length) || data.professional?.some(row => row.kind === 'annual-budget' || row.kind==='budget-document' && !row.deleted ||
       (row.kind==='company' && (row.monthlySalesTarget>0 || row.creditLimit>0)) ||
+      (row.kind==='stock-shipment' && row.standalone && row.valueOfGoods>0) ||
+      (['stock-standard-cost','stock-supplier-quote','stock-purchase-receipt','stock-delivery-note',
+        'stock-sales-order','stock-purchase-order'].includes(row.kind) && !row.cancelled) ||
+      (['stock-work-order','stock-subcontract-order'].includes(row.kind) && !row.cancelled && Number(row.rate)>0) ||
+      (row.kind==='stock-item' && Number(row.subcontract?.rate)>0) ||
+      (row.kind==='stock-bom' && !row.cancelled && row.secondary?.some(l=>Number(l.rate)>0)) ||
+      (['stock-workstation','stock-job-card'].includes(row.kind) && !row.cancelled && Number(row.hourlyRate ?? row.rate)>0) ||
+      (row.kind==='stock-voucher' && row.status==='draft' && row.lines.some(l=>l.amount || l.price)) ||
       (row.kind==='distribution-target' && !row.deleted && row.amount>0) ||
       (row.kind === 'tax-withholding-category' && !row.deleted && row.rates.some(rate=>Number(rate.singleThreshold) || Number(rate.cumulativeThreshold)))) ||
     data.items?.some(item => Number(item.standardRate) > 0 || Number(item.valuationRate) > 0));

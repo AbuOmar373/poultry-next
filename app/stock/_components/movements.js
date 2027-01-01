@@ -5,18 +5,25 @@ import { stockReport } from '../../../public/stock-reports.js';
 import { deliveryDialog } from '../../accounts/_components/invoices/sales-details.js';
 import { lineItem } from '../../accounts/_components/invoices/print.js';
 import { stockControls } from './shared.js';
+import { stockOperation } from './report-data.js';
+import { createVouchers } from './vouchers.js';
 
 // Matching counts have no ledger delta. Use the approved count as the
 // source and pair it with the adjustment movement, if any.
 export function stockCounts(state) {
+  const key=row=>JSON.stringify([row.ref,row.location]);
+  // The moving-average ledger allocates a single value change over all
+  // sites. The count belongs to its source site and shows the whole change.
+  const resets=new Map(state.materialMoves.filter(m=>m.valuationReset).map(m=>[key(m),m]));
   const changes = new Map(stockReport(state, { ledger:true }).rows.filter(m => m.type === 'adjust' || m.type === 'open_stock')
-    .map(m => [m.ref, m]));
+    .map(m => [key(m), m]));
   return state.events.filter(e => !e.voided && (e.type === 'adjust' || e.type === 'open_stock')).map(e => {
-    const move = changes.get(e.ref);
+    const move = changes.get(key(e)), reset=resets.get(key(e));
     const count = move?.balance ?? minorUnits(e.stockQty ?? e.qty, 3);
     const qty = move?.qty ?? 0;
     return { date:e.date, ref:e.ref, type:e.type, item:e.item, location:e.location, note:e.note,
-      before:count - qty, count, qty, value:move?.value ?? 0 };
+      before:count - qty, count, qty, value:reset?.value ?? move?.value ?? 0,
+      ...(reset && {valuationReset:true}) };
   });
 }
 
@@ -58,7 +65,8 @@ export function stockDimensions(state, moves, axis) {
   return [...groups.values()].sort((a,b) => a.tag.localeCompare(b.tag));
 }
 
-export function createMovements(ui) {
+export function createMovements(ui,fulfilments) {
+  const vouchers=createVouchers(ui);
   const { model } = ui;
   const { E, M, Q, F } = ui.format;
   const { tr } = ui.i18n;
@@ -94,6 +102,7 @@ export function createMovements(ui) {
     ]));
     const group = sf('group', tr('التجميع'), options.map(a => [a.code,a.name]), axis.code);
     return header(tr('أبعاد المخزون'), model.month + ' · ' + state.baseCurrency,
+      link('dimension-valuation',tr('تقييم المخزون حسب الأبعاد'))+
       btn(tr('تصدير CSV'), 'stock-move-export', '', '', 'download')) +
       filters(params, null, [group, choice(params, 'item', tr('الصنف'), chooseItems())]) +
       panel(axis.name, tr('يعتمد التجميع على أبعاد بنود الفواتير قبل توزيع مراكز التكلفة.'),
@@ -112,38 +121,43 @@ export function createMovements(ui) {
     const documents = !entry && !count;
     const title = count ? tr('جرد المخزون') : entry ? tr('قيد مخزون') :
       purchase ? tr('استلام المشتريات') : tr('إشعار التسليم');
-    const actions = count ? eventBtn('adjust', tr('جرد'), 'primary') + eventBtn('open_stock', tr('رصيد افتتاحي')) :
-      entry ? eventBtn('transfer', tr('نقل'), 'primary') + eventBtn('consume') + eventBtn('waste') +
+    const actions = count ? vouchers.create(true) + eventBtn('adjust', tr('جرد')) + eventBtn('open_stock', tr('رصيد افتتاحي')) :
+      entry ? vouchers.create(false) + eventBtn('transfer', tr('نقل')) + eventBtn('consume') + eventBtn('waste') +
         eventBtn('purchase') + eventBtn('sale') + link('stock-reconciliation',tr('جرد المخزون'),{},'btn') :
       purchase ? eventBtn('purchase',tr('شراء مواد'),'primary') : eventBtn('sale',tr('فاتورة بيع'),'primary');
     const units = new Map(state.inventory.map(i => [i.code,i.unit]));
     const source = periodRows(count ? stockCounts(state) : state.materialMoves)
       .filter(r => !documents || r.type === (purchase ? 'purchase' : 'sale'));
+    const operation=row=>stockOperation(row,TYPE,tr);
     const rows = source.filter(r =>
       (!params.get('type') || r.type === params.get('type')) &&
-      (!params.get('ref') || r.ref === params.get('ref')) &&
+      (!params.get('ref') || r.ref === params.get('ref') || r.conversion?.voucher === params.get('ref')) &&
       (!params.get('item') || r.item === params.get('item')) &&
       (!params.get('location') || [r.location,r.to].includes(params.get('location'))) &&
-      matches(params,r.ref,r.item,itemName(r.item),locName(r.location),r.to && locName(r.to),TYPE[r.type],r.flock,r.note)
+      matches(params,r.ref,r.item,itemName(r.item),locName(r.location),r.to && locName(r.to),operation(r),r.flock,r.note)
     ).reverse();
     const heads = [tr('التاريخ'), tr('المرجع'), tr('العملية'), tr('الصنف'), tr('الموقع'), tr('وحدة المخزون'),
       ...(count ? [tr('الرصيد الدفتري'),tr('الكمية الفعلية بعد الجرد')] : [tr('القطيع')]),
       tr('حركة المخزون'), ...(finance() ? [tr('قيمة الحركة')] : []), ...(count ? [tr('ملاحظة')] : [])];
     const sourceName = r => locName(r.location) + (r.to ? ' → ' + locName(r.to) : '');
-    if (exporting) return csv(view, heads, rows.map(r => [r.date,r.ref,TYPE[r.type],itemName(r.item),sourceName(r),
+    if (exporting) return csv(view, heads, rows.map(r => [r.date,r.ref,operation(r),itemName(r.item),sourceName(r),
       units.get(r.item), ...(count ? [r.before/1000,r.count/1000] : [r.flock]), r.qty/1000,
       ...(finance() ? [r.value/moneyScale(state)] : []), ...(count ? [r.note] : [])]));
     const fields = [choice(params,'item',tr('الصنف'),chooseItems()), choice(params,'location',tr('الموقع'),locations())];
-    if (!documents) fields.push(choice(params,'type',tr('نوع الحركة'),[...new Set(source.map(r=>r.type))].map(t=>[t,TYPE[t]])));
+    if (!documents) fields.push(choice(params,'type',tr('نوع الحركة'),[...new Set(source.map(r=>r.type))].map(type=>[type,operation({type})])));
     const body = table(heads, rows.map(r => [
-      E(r.date), count && !r.qty ? E(r.ref) : ledger(r), E(TYPE[r.type]), E(itemName(r.item)), E(sourceName(r)),
+      E(r.date), count && !r.qty && !r.valuationReset ? E(r.ref) : ledger(r), E(operation(r)), E(itemName(r.item)), E(sourceName(r)),
       E(units.get(r.item)), ...(count ? [Q(r.before),Q(r.count)] : [E(r.flock || '—')]), Q(r.qty),
       ...(finance() ? [M(r.value)] : []), ...(count ? [E(r.note || '—')] : []),
     ]), noResults());
     const tools = link('stock-ledger',tr('دفتر المخزون')) +
       (rows.length ? btn(tr('تصدير الحركات'),'stock-move-export','','small','download') : '');
-    return header(title, state.name + ' · ' + model.month, actions) + filters(params,null,fields) +
+    const independent=documents && finance() && fulfilments;
+    return header(title, state.name + ' · ' + model.month, (independent?fulfilments.create(purchase):'')+actions) +
+      filters(params,independent?fulfilments.status():null,fields) +
+      (independent ? fulfilments.register(purchase,params) : '') +
       (documents && finance() ? documentsRegister(purchase, params) : '') +
+      (!documents ? vouchers.register(count,params) : '') +
       panel(tr('حركات الشهر') + ' · ' + F(rows.length), count ? tr('تظهر نتائج الجرد حتى عند تطابق الرصيد مع العد الفعلي.') : '',
         body, tools);
   }
@@ -153,7 +167,7 @@ export function createMovements(ui) {
     const documents = notes(purchase);
     const taken = new Set(documents.filter(d => !d.cancelled).flatMap(d => d.invoices));
     const returns = new Set(state.events.filter(e => e.type === 'return_item' && !e.voided).map(e => e.invoice));
-    const invoices = state.events.filter(e => !e.voided && e.type === (purchase ? 'purchase' : 'sale'));
+    const invoices = state.events.filter(e => !e.voided && !e.postedStockBilling && e.type === (purchase ? 'purchase' : 'sale'));
     const byRef = new Map(invoices.map(event => [event.ref,event]));
     function visible(event, doc) {
       if (params.get('ref') && ![event?.ref,doc?.ref].includes(params.get('ref'))) return false;
@@ -241,5 +255,5 @@ export function createMovements(ui) {
     });
     if (form.id === 'stock-move-cancel') return ui.stock.note(purchase, true, { ref:form.dataset.ref, reason:raw.reason });
   }
-  return { render, action, submit, dialog };
+  return { render, action, submit, dialog, vouchers };
 }

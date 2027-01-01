@@ -1,4 +1,5 @@
 import { budgetYear, fiscalPeriodAt } from '../../../../public/budget-period.js';
+import { openInstallments } from '../../../../public/stock-payment-terms.js';
 import { fiscalStart, fiscalEnd, fiscalMonthEnd } from '../../../../public/fiscal-year.js';
 import { invoiceDocuments } from '../parties/invoice-documents.js';
 import { invoiceCutoff, paymentAmounts } from '../parties/statements.js';
@@ -13,9 +14,11 @@ function ageingAt(invoices,cutoff) {
   const end = Date.parse(cutoff);
   for (const invoice of invoices) {
     if (!invoice.balance || invoice.date > cutoff) continue;
-    const age = (end-Date.parse(invoice.dueDate || invoice.date))/86400000;
-    const bucket = age<0 ? 0 : age<=30 ? 1 : age<=60 ? 2 : age<=90 ? 3 : age<=120 ? 4 : 5;
-    ageing[invoice.side][bucket] += invoice.balance;
+    for (const part of openInstallments(invoice)) {
+      const age = (end-Date.parse(part.date))/86400000;
+      const bucket = age<0 ? 0 : age<=30 ? 1 : age<=60 ? 2 : age<=90 ? 3 : age<=120 ? 4 : 5;
+      ageing[invoice.side][bucket] += part.balance;
+    }
   }
   return ageing;
 }

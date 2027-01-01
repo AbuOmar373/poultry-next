@@ -1,0 +1,26 @@
+.stock-mail-settings textarea { min-height:116px; }
+.stock-mail-settings .caption { margin-block:10px; overflow-wrap:anywhere; }
+.stock-mail-item {
+  border:1px solid var(--line);
+  border-radius:12px;
+  background:var(--soft,#f5f9f6);
+  padding:12px 14px;
+  margin-block:10px;
+  overflow-wrap:anywhere;
+  break-inside:avoid;
+}
+.stock-mail-item > div, .stock-mail-item label {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:8px;
+}
+.stock-mail-item > div { justify-content:space-between; }
+.shipment-mail-address { margin-top:10px; }
+.shipment-mail-address input[type=email] { flex:1 1 190px; min-width:0; }
+.stock-mail-item strong { color:var(--green); font-weight:650; }
+.stock-mail-item label { cursor:pointer; min-height:36px; }
+.stock-mail-item label strong { min-width:0; }
+.stock-mail-item input[type=checkbox] { width:18px; height:18px; accent-color:var(--green); }
+.stock-mail-item:has(:checked) { border-color:var(--green); background:#e6f3e9; }
+.stock-mail-item p { margin:8px 0 0; white-space:pre-wrap; line-height:1.65; }

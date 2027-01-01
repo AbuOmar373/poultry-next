@@ -1,5 +1,7 @@
 import { minorUnits } from './invoice-currency.js';
-import { stockPriceLists, stockPriceQuote } from './stock-pricing.js';
+import { heldUnits } from './stock-reservations.js';
+import { priceListKey, stockPriceLists, stockPriceQuote } from './stock-pricing.js';
+import { baseCurrency } from './base-currency.js';
 
 // Bundles are virtual sales choices. Keep them out of the stock master,
 // warehouse balances, purchases and the individual component selectors.
@@ -22,9 +24,9 @@ export function saleItem(state,code,tr) {
 export function bundlePreview({state,tr,E},bundle,location,qty) {
   if (!bundle) return '';
   const reserved=new Map();
-  for (const request of state.stockRecords) if (request.kind==='stock-request' && request.reserved) {
+  for (const request of state.stockRecords) if (['stock-request','stock-sales-order'].includes(request.kind) && request.reserved) {
     for (const line of request.lines) if (line.location===location)
-      reserved.set(line.item,(reserved.get(line.item) ?? 0)+minorUnits(line.qty,3)-(minorUnits(line.fulfilled,3) || 0));
+      reserved.set(line.item,(reserved.get(line.item) ?? 0)+heldUnits(request,line));
   }
   const rows=bundle.lines.map(line=>{
     const item=state.inventory.find(i=>i.code===line.item);
@@ -52,11 +54,27 @@ export function invoicePriceField(state,type,tr,sf,prior='') {
   return [{...sf('priceList',tr('قائمة الأسعار'),options,prior,false),emptyLabel:tr('تلقائي')}];
 }
 
+// The select is shared by all invoice lines. Keep unavailable choices in the
+// DOM for draft restoration, and never substitute an unrelated list.
+export function syncPriceLists(state,type,field,currency,reset=false) {
+  if (!field) return;
+  const code=currency || baseCurrency(state);
+  if (field.dataset.listCurrency!==code) {
+    const available=new Set(stockPriceLists(state,type,code).map(priceListKey));
+    for (const option of field.options)
+      option.hidden=option.disabled=!!option.value && !available.has(priceListKey(option.value));
+    field.dataset.listCurrency=code;
+  }
+  if (reset && field.selectedOptions[0]?.disabled) field.value='';
+}
+
 // Changing the stock unit, list or currency is an explicit request for a
 // new quotation. Other edits preserve an operator's manual unit price.
 export function applyStockPrice(state,form,c,changed,tr) {
   const f=form.elements;
   if (!f.priceList || !c.price || !c.item) return;
+  const currency=state.fx?.rates?.find(r=>r.ref===f.invoiceRateRef?.value)?.currency;
+  syncPriceLists(state,form.dataset.type,f.priceList,currency,changed==='invoiceRateRef');
   const select=c.uom;
   const target=c.price;
   const day=f.date.value, explicit=f.priceList.value;

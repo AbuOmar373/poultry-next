@@ -1,0 +1,111 @@
+.shop-calendar {
+  padding: 4px 18px 14px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.shop-calendar-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr) minmax(0, 2fr) minmax(130px, 1fr);
+  gap: 12px;
+  padding: 10px 0;
+  align-items: center;
+}
+.shop-calendar-row > span { text-align: end; font-variant-numeric: tabular-nums; }
+.shop-calendar-row small { display: block; color: var(--muted); }
+.shop-hours { color: var(--muted); font-size: 12px; }
+.shop-hours > div {
+  display: flex;
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+.shop-machine { border-top: 1px solid var(--line); color: var(--green); }
+.shop-timeline {
+  position: relative;
+  height: 24px;
+  background: var(--light) repeating-linear-gradient(to right,var(--line) 0 1px, transparent 1px calc(100% / 6));
+  border-radius: 5px;
+  overflow: hidden;
+}
+.shop-timeline > i { position: absolute; height: 8px; min-width: 2px; border-radius: 2px; }
+.shop-timeline .shift { top: 5px; height: 14px; background: var(--green); opacity: .22; }
+.shop-timeline .planned { top: 3px; background: var(--gold); }
+.shop-timeline .actual { bottom: 3px; background: var(--green); }
+.shop-days, .shop-periods, .shop-preview {
+  min-width: 0;
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.shop-days, .shop-preview-head {
+  display: flex;
+  gap: 8px 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.shop-days label { display: inline-flex; align-items: center; gap: 5px; }
+.shop-days input[type="checkbox"] { width: 17px; height: 17px; accent-color: var(--green); }
+.shop-period { display: flex; gap: 8px; align-items: end; margin-bottom: 10px; }
+.shop-period .field { flex: 1; min-width: 0; }
+.shop-period .btn { margin-bottom: 1px; }
+.shop-periods legend, .shop-days legend { color: var(--green); padding-inline: 5px; font-weight: 700; }
+.shop-team {
+  min-width: 0;
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font-size: 14px;
+}
+.shop-team legend { color: var(--green); padding-inline: 5px; font-weight: 700; }
+.shop-team > div:not(.field) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(210px,100%),1fr));
+  gap: 8px;
+  max-height: 190px;
+  overflow: auto;
+  margin-block: 6px;
+}
+.shop-team label:has(input[type=checkbox]) {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 9px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.shop-team label:has(input:checked) { background: var(--light); border-color: var(--green); }
+.shop-team input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--green); flex: none; }
+.shop-team small { color: var(--muted); display: block; }
+.shop-preview .table-wrap { margin-top: 10px; }
+.shop-preview .table-wrap table { min-width: 0; }
+#dialog form[id^="stock-shop-"] :is(input[type=time],input[type=datetime-local],input[type=date]) {
+  direction: ltr;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+@media (min-width: 761px) {
+  #dialog:has(#stock-shop-station, #stock-shop-card, #stock-shop-corrective, #stock-shop-employee) { width: min(820px, 95vw); }
+}
+@media (max-width: 760px) {
+  #dialog[open].dialog form[id^="stock-shop-"] .form-foot { margin-inline: 0; padding-inline: 0; flex-wrap: wrap; }
+  #dialog form[id^="stock-shop-"] .form-foot .btn { min-width: 0; flex: 1 1 auto; padding-inline: 8px; }
+  #dialog form[id^="stock-shop-"] .form-grid { grid-template-columns: minmax(0,1fr); }
+  .shop-period { flex-wrap: wrap; }
+  .shop-period .field { flex-basis: 106px; }
+  .shop-calendar { padding-inline: 12px; }
+  .shop-calendar-row { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; }
+  .shop-timeline, .shop-hours > div { grid-column: 1 / -1; grid-row: 2; }
+  .shop-calendar-row > span { grid-column: 2; grid-row: 1; }
+}
+@media print {
+  .shop-calendar-row { break-inside: avoid; print-color-adjust: exact; }
+}

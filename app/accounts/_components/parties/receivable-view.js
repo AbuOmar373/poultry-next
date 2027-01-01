@@ -1,4 +1,5 @@
 import {receivableReport} from './receivable-report.js';
+import {discountLabel} from '../ledger/payment-terms.js';
 import {receivableControls,reportPartyTypes} from './receivable-controls.js';
 import {payableViews,receivableSelections} from '../../../../public/receivable-filters.js';
 import {currencyPrecision,moneyScale} from '../../../../public/base-currency.js';
@@ -31,11 +32,19 @@ function reportColumns(ctx,f) {
     add('due',tr('تاريخ الاستحقاق'));
     if (f.flags.has('terms')) {
       add('term',tr('شرط الدفع'));
+      if (f.rows.some(row=>row.discountType)) {
+        add('discount',tr('خصم السداد المبكر'));
+        add('discountDate',tr('آخر يوم للخصم'));
+      }
       amount('invoiceGrandTotal',tr('إجمالي الفاتورة'));
     }
   }
   amount('invoiced',tr('المبلغ المفوتر'));
   amount('paid',tr('المسدد'));
+  if (f.rows.some(row=>row.discounted)) {
+    amount('discounted',tr('الخصم المطبق'));
+    amount('netPaid',tr('المسدد بعد الخصم'));
+  }
   amount('credit',f.payable?tr('الإشعارات المدينة والمرتجعات'):tr('الإشعارات الدائنة'));
   amount('outstanding',tr('المبلغ المتبقي'));
   if (f.summary && f.flags.has('glBalance')) {
@@ -90,6 +99,8 @@ function value(ctx,row,key) {
     case 'account':return row.accounts?.join('، ') || '';
     case 'delivery':return row.delivery?.join('، ') || '';
     case 'term':return joined([row.term,row.termIndex && String(row.termIndex),row.percent && row.percent+'%']);
+    case 'discount':return discountLabel(row,row.invoice?.foreign?.currency ?? row.currency);
+    case 'netPaid':return row.netPaid ?? row.paid;
     case 'futureRefs':return row.futurePayments?.map(p=>joined([p.ref,p.date,p.referenceNo,p.referenceDate])).join('، ') || '';
     default:return row[key] ?? '';
   }
@@ -194,8 +205,9 @@ function reportTable(ctx,f,columns,rows) {
     } else if (!total) {
       if (key==='ref' && events.has(row.ref)) html=btn(row.ref,'detail',row.ref,'small ghost');
       if (key==='ref' && selectable && row.event?.type==='purchase' && row.invoice) {
-        const check='<input type="checkbox" data-ap-select value="'+E(row.ref)+'" aria-label="'+
-          E(tr('تحديد الفاتورة')+' '+row.ref)+'">';
+        const installment=row.termIndex?' data-ap-term="'+E(row.termIndex)+'"':'';
+        const check='<input type="checkbox" data-ap-select'+installment+' value="'+E(row.ref)+'" aria-label="'+
+          E(tr('تحديد الفاتورة')+' '+row.ref+(row.termIndex?' · '+tr('القسط')+' '+row.termIndex:''))+'">';
         html='<span class="ap-choice">'+check+html+'</span>'+
           (row.hold?'<small class="bad">'+E(tr('موقوفة السداد'))+'</small>':'');
       }
@@ -218,7 +230,8 @@ function reportTable(ctx,f,columns,rows) {
     'data-ar-search="'+key+'" aria-label="'+E(tr('بحث')+' · '+title)+'" placeholder="'+E(tr('بحث'))+'"></th>').join('');
   function line(row,i) {
     const attr=row.total?' class="ar-total"':row.subtotal?' class="ar-subtotal"':
-      ' data-ar-index="'+i+'" data-ar-ref="'+E(row.ref || '')+'"';
+      ' data-ar-index="'+i+'" data-ar-ref="'+E(row.ref || '')+'"'+
+      (row.termIndex?' data-ar-installment="'+E(row.termIndex)+'"':'');
     return '<tr'+attr+'>'+columns.map((col,j)=>cell(row,col,j)).join('')+
       (f.summary?'':'<td class="ar-tools">'+(row.total || row.subtotal?'':actions(row))+'</td>')+'</tr>';
   }

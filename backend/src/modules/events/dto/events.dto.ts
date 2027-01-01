@@ -25,6 +25,8 @@ export type FarmEvent =
   | ({ type: 'consume' } & Inventory.ConsumeDto)
   | ({ type: 'transfer' } & Inventory.TransferDto)
   | ({ type: 'waste' } & Inventory.WasteDto)
+  | ({ type: 'stock_issue' } & Inventory.MaterialIssueDto)
+  | ({ type: 'stock_receipt' } & Inventory.MaterialReceiptDto)
   | ({ type: 'adjust' } & Inventory.AdjustDto)
   | ({ type: 'open_stock' } & Inventory.OpenStockDto)
   | ({ type: 'asset' } & Assets.AssetDto)

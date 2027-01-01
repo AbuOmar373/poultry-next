@@ -59,6 +59,22 @@
 }
 #acc-payments-entry .pe-grid input:focus { outline: 2px solid var(--green); outline-offset: 1px; }
 #acc-payments-entry .pe-grid input:invalid { border-color: var(--bad); }
+#acc-payments-entry [data-pe-installment] {
+  max-width: min(280px, 62vw);
+  min-height: 36px;
+  margin-block: 4px;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface, white);
+  color: var(--ink);
+  font: inherit;
+  text-overflow: ellipsis;
+}
+#acc-payments-entry :is([data-pe-discount],[data-pe-payment]):not(:empty),
+#acc-feed-entry [data-entry-discount]:not(:empty) { display: block; color: var(--green); }
+#acc-payments-entry .pe-part-actions { display: flex; flex-wrap: wrap; gap: 4px; max-width: min(280px, 62vw); }
+#acc-feed-entry [data-entry-invoices] .btn { margin-block: 6px; }
 #acc-payments-entry .pe-summary {
   display: grid;
   grid-template-columns: repeat(auto-fit,minmax(min(145px,100%),1fr));

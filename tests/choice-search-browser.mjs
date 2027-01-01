@@ -4,7 +4,12 @@ import { itemBrowserTest } from './fixtures/item-browser.mjs';
 itemBrowserTest('تبقى قائمة البحث مفتوحة في شريط التنقل وفاتورة المبيعات بالفأرة واللمس',
   'choices-browser', async ({ page, origin, post }) => {
     const item = { code: 'TEST-CHOICE', name: 'صنف تجريبي', group: 'other', unit: 'قطعة' };
+    const date = '2025-03-01';
+    await post('settings', { start: date, name: 'المزرعة' });
     await post('master', { kind: 'item', value: item });
+    await post('locations', { code: 'NORTH', name: 'مستودع الشمال' });
+    await post('event', { event: { type: 'payment_term', ref: 'SPLIT', name: 'دفعتان', date,
+      installments: [{ days: 10, percent: 40 }, { days: 20, percent: 60 }] } });
     const url = origin + '/accounts/sales-invoices';
     await page.goto(url, { waitUntil: 'domcontentloaded' });
     const language = page.locator('#language');
@@ -32,6 +37,8 @@ itemBrowserTest('تبقى قائمة البحث مفتوحة في شريط ال�
       viewport: { width: 390, height: 844 },
     });
     phone.setDefaultTimeout(12000);
+    const phoneErrors = [];
+    phone.on('pageerror', error => phoneErrors.push(error.message));
     await phone.goto(url, { waitUntil: 'domcontentloaded' });
     const sheet = phone.locator('#choice-popup');
     async function tapChoice(field) {
@@ -65,5 +72,32 @@ itemBrowserTest('تبقى قائمة البحث مفتوحة في شريط ال�
     assert.equal(await product.inputValue(), item.code);
     assert.equal(await party.inputValue(), 'عميل تجريبي');
     assert.equal(await form.locator('[name=uom_1]').inputValue(), item.unit);
+
+    // Pick from a dynamically added line, then remove it. The first line must
+    // keep its selections when the invoice recalculates the payment schedule.
+    const field = name => form.locator('[name="' + name + '"]');
+    async function choose(name, label, expected) {
+      await tapChoice(field(name));
+      await sheet.getByRole('option', { name: label }).tap();
+      assert.equal(await sheet.count(), 0);
+      assert.equal(await field(name).inputValue(), expected);
+    }
+    await form.locator('[data-add-line]').tap();
+    await choose('item_2', /صنف تجريبي/, item.code);
+    await choose('location_2', /مستودع الشمال/, 'NORTH');
+    assert.equal(await field('location_1').inputValue(), 'MAIN');
+    await form.locator('[data-invoice-row="2"] [data-remove-line]').tap();
+    await field('qty_1').fill('1');
+    await field('price_1').fill('100');
+    await field('taxRate_1').fill('0');
+    await choose('termRef', /دفعتان/, 'SPLIT');
+    await field('includePayment').tap();
+    await choose('installmentNo', /القسط 2/, '2');
+    assert.equal(Number(await field('paidAmount').inputValue()), 60);
+    await choose('installmentNo', /القسط 1/, '1');
+    assert.equal(Number(await field('paidAmount').inputValue()), 40);
+    assert.equal(await product.inputValue(), item.code);
+    assert.equal(await party.inputValue(), 'عميل تجريبي');
+    assert.deepEqual(phoneErrors, []);
     await phone.close();
   });

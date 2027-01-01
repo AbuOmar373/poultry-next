@@ -1,0 +1,56 @@
+.stock-payroll, .payroll-review {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.stock-payroll small { display: block; color: var(--muted); }
+.stock-payroll summary { color: var(--green); cursor: pointer; }
+.stock-payroll summary:focus-visible { outline: 2px solid var(--green); outline-offset: 4px; }
+.payroll-connection, .payroll-review {
+  background: var(--light);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 16px;
+  font-size: 13px;
+  margin-bottom: 14px;
+}
+.payroll-connection strong { margin-inline-end: 12px; }
+.payroll-connection p { margin-block-start: 8px; color: var(--ink); }
+.payroll-connection code { display: inline-block; max-width: 100%; }
+.payroll-logs { margin-top: 12px; }
+.payroll-logs summary { padding-block: 6px; font-weight: 600; }
+.payroll-logs .table-wrap { margin-block-start: 4px; }
+.payroll-review { display: flex; gap: 8px 18px; flex-wrap: wrap; margin-top: 14px; }
+.payroll-review > :is(strong, label, p) { width: 100%; }
+.payroll-review label {
+  display: flex;
+  align-items: start;
+  gap: 10px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+  cursor: pointer;
+}
+.payroll-review input { flex: none; width: 18px; height: 18px; accent-color: var(--green); margin: 1px 0; }
+@media screen and (max-width: 760px) {
+  .payroll-connection summary span { display: block; margin-top: 4px; }
+  .stock-payroll .table-wrap table { min-width: 0; }
+  .stock-payroll thead { display: none; }
+  .stock-payroll tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    gap: 8px;
+    padding: 12px;
+    border-bottom: 1px solid var(--line);
+  }
+  .stock-payroll tbody tr:last-child { border: none; }
+  .stock-payroll .table-wrap tbody tr td { border: none; padding: 0; background: transparent; }
+  .stock-payroll td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-size: 11px; }
+  .stock-payroll tbody tr.total { background: var(--light); }
+  .stock-payroll tr.total td:not(:first-child,:last-child) { display: none; }
+  .stock-payroll tr.total td:last-child { text-align: end; }
+  #dialog[open].dialog form[id^="stock-payroll-"] .form-foot { margin-inline: 0; padding-inline: 0; flex-wrap: wrap; }
+}
+@media print {
+  .stock-payroll .table-wrap :is(td,th) { padding: 5px; white-space: normal; }
+  .stock-payroll tr { break-inside: avoid; }
+}

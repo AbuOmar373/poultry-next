@@ -29,7 +29,7 @@ export function entryForm(ctx,type,source,party,action) {
   const initial=paymentAccounts(state,type,source,method,action,date);
   const fields = [
     sf('type',tr('نوع السند'),[['receive',tr('قبض')],['pay',tr('دفع')],['transfer',tr('تحويل داخلي')]],type),
-    {...tf('ref',tr('رقم المستند'),draft ? source.ref : newRef('PAY')),maxLength:80},
+    {...tf('ref',tr('رقم المستند'),draft || action==='split' ? source.ref : newRef('PAY')),maxLength:80},
     df('date',tr('تاريخ الترحيل'),date),
     {...tf('party',tr('الطرف'),party?.name ?? source.party ?? ''),partyKey:party?.key ?? source.partyKey,partyType:'advance'},
     ...(mode ? [preset(mode)] : []),

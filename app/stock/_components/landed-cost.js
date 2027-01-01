@@ -86,7 +86,7 @@ export function createLandedCost(ui) {
   }
   function addCharge(form,id) {
     const {state} = model;
-    const controls = chargeFields(id,landedExpenses(state.events,state,vouchers()));
+    const controls = chargeFields(id,landedExpenses(state.events,state,state.stockRecords));
     form.querySelector('[data-extra-costs]').insertAdjacentHTML('beforeend',
       `<fieldset class="stock-line" data-charge="${E(id)}">${controls.map(fields.field).join('')}
        ${actionButton('remove',tr('حذف التكلفة'),'','small ghost','trash')}</fieldset>`);
@@ -106,10 +106,10 @@ export function createLandedCost(ui) {
   }
   function editor() {
     const {state} = model;
-    const receipts = state.materialMoves.filter(m=>m.type==='purchase' && !(m.date<=state.closedThrough)).reverse();
+    const receipts = state.materialMoves.filter(m=>!m.rejected && !m.recoveredFrom && ['purchase','stock_receipt'].includes(m.type) && !(m.date<=state.closedThrough)).reverse();
     if (!receipts.length) return fields.dialog(tr('سند جديد'),'',widgets.empty(tr('لا توجد حركات مطابقة'),
       tr('اختر بنود الاستلام لتوزيع التكلفة عليها.')));
-    const expenses = landedExpenses(state.events,state,vouchers());
+    const expenses = landedExpenses(state.events,state,state.stockRecords);
     const decimals = currencyPrecision(state), step = currencyStep(state);
     const controls = [
       {...tf('code',tr('المرجع'),newRef('COST')),maxLength:50},
@@ -120,7 +120,7 @@ export function createLandedCost(ui) {
     const choose = table([tr('الاستلام'),tr('الصنف'),tr('الكمية'),tr('قيمة الاستلام'),tr('التكلفة الموزعة')],
       receipts.map(m=>{
         const key = E(JSON.stringify([m.ref,m.lineNo ?? 0]));
-        const line = {ref:m.ref,lineNo:m.lineNo ?? 0,expectedQty:m.qty,expectedValue:m.value-(m.landedCost??0),
+        const line = {ref:m.ref,lineNo:m.lineNo ?? 0,expectedQty:m.qty,expectedValue:(m.acquisitionValue??m.value)-(m.landedCost??0),
           expectedDate:m.date,expectedItem:m.item,expectedLocation:m.location};
         const label = m.ref + (m.lineNo?' · '+m.lineNo:'');
         return [`<label><input type="checkbox" name="receipt-${key}" data-cost-line="${E(JSON.stringify(line))}"> ${E(label)}</label><br>${E(m.date)}`,

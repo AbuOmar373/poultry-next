@@ -126,6 +126,18 @@ test('إعدادات المخازن وروابط الفحص والشحن', async
     const fixed = await add('shipment','FIXED',{ ...order, rule:'FIX', tracking:'A', amount:1, parcel:'' });
     assert.equal(fixed.shipping.amount,700);
     await save('shipment','FIXED',1,{action:'cancel',date,reason:'تصحيح'});
+    const first={length:22,width:30,height:15,weight:1.375,count:2};
+    const grouped={...order,tracking:'BOXES',parcels:[first,{...first,count:1,weight:2.5}],
+      pickupDate:'2099-12-01',pickupFrom:'09:30',pickupTo:'12:00'};
+    for (const patch of [{parcels:[]},{parcels:[{...first,count:0}]},{parcels:[{...first,count:101}]},
+      {parcels:[{...first,weight:0}]},{pickupTo:'09:30'},{pickupFrom:'25:10'},{pickupDate:'2000-01-01'}])
+      await add('shipment','MULTI',{...grouped,...patch},400);
+    const groupedResult=await add('shipment','MULTI',grouped);
+    assert.equal(groupedResult.totalWeight,5250);
+    assert.equal(groupedResult.packages,3);
+    assert.equal(groupedResult.shipping.amount,2000);
+    assert.equal(groupedResult.pickupFrom,'09:30');
+    await save('shipment','MULTI',1,{action:'cancel',date,reason:'تصحيح'});
     const weight = await add('shipment','SH',{ ...order, tracking:'A' });
     assert.equal(weight.parcel.totalWeight,5000);
     assert.equal(weight.shipping.amount,2000);

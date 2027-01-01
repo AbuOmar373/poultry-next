@@ -83,7 +83,8 @@ test('عرض أسعار النقل وشراء الملصق ومزامنة الت
   use();
   await command('stock-shipment','OUT',0,ship,400);
   use(connection);
-  await command('stock-shipment','OUT',0,ship);
+  await command('stock-shipment','OUT',0,{...ship,destinationCountry:'US'});
+  assert.equal((await retrieve()).destinationCountry,'US');
   await command('stock-trip','ROUTE',0,trip,400);
   use();
   await call(1,quote,400);
@@ -188,7 +189,26 @@ test('عرض أسعار النقل وشراء الملصق ومزامنة الت
   clock.mock.restore();
   await send(released.version,buy,()=>{throw new Error('socket closed');},400);
   const paid=await send((await retrieve()).version,sync,booked);
-  const delivered=await send(paid.version,sync,{...booked,tracker:{status:'delivered'}});
-  await call(delivered.version,refund,400);
-  await command('stock-shipment','OUT',delivered.version,cancel,400);
+  const tracker={id:'trk_first',status:'in_transit',updated_at:'2026-12-06T05:00:00Z',
+    est_delivery_date:'2026-12-07T11:00:00+03:00',tracking_details:[
+      {datetime:'bad',status:'in_transit'},...Array.from({length:24},(_,i)=>({
+        datetime:new Date(Date.parse('2026-12-06T03:00:00Z')+i*60000).toISOString(),
+        status:'in_transit',message:'Checkpoint '+i,extra:'private',
+        tracking_location:{city:'Chicago',state:'IL',country:'US',street:'undisclosed'},
+      })),
+    ]};
+  const scanned=await send(paid.version,sync,{...booked,tracker});
+  assert.equal(scanned.external.estimatedDelivery,'2026-12-07T08:00:00.000Z');
+  assert.equal(scanned.external.trackingDetails.length,20);
+  assert.deepEqual(scanned.external.trackingDetails[0],{at:'2026-12-06T03:23:00.000Z',
+    message:'Checkpoint 23',place:'Chicago · IL · US',status:'in_transit'});
+  await send(scanned.version,sync,{...booked,tracker:{...tracker,id:'trk_wrong'}},400);
+  const delayed=await send(scanned.version,sync,{...booked,tracker:{...tracker,status:'pre_transit',updated_at:'2026-12-05T19:00:00Z'}});
+  assert.equal(delayed.external.trackingStatus,'in_transit');
+  const delivered=await send(delayed.version,sync,{...booked,tracker:{status:'delivered',signed_by:'Customer'}});
+  assert.equal(delivered.external.signedBy,'Customer');
+  const stale=await send(delivered.version,sync,booked);
+  assert.equal(stale.external.trackingStatus,'delivered');
+  await call(stale.version,refund,400);
+  await command('stock-shipment','OUT',stale.version,cancel,400);
 });

@@ -14,6 +14,8 @@ export class DashboardService {
     const totals = compute(data, month, t);
     const result = safeState(data, totals, u, allowedTypes(u), finance(u));
     if (finance(u)) {
+      const shipments = Array.isArray(result.stockRecords) ? result.stockRecords : undefined;
+      Object.assign(result, await store.carrierSettings.status(mode, shipments));
       result.documentEdits = await store.documentEdits(mode, data, month);
       if (url.searchParams.get('clearanceSummary') === '1')
         result.bankClearance = bankClearanceProjection(data, totals, t);
@@ -28,6 +30,8 @@ export class DashboardService {
       result.journalAutomation = await store.journalAutomation(mode, data);
       result.cancelledPayments = await store.cancelledPayments(mode, month);
       result.salesAssignees = await store.salesAssignees(lang);
+      result.shopUsers = await store.shopUsers(lang);
+      result.payroll = await store.payroll.status(mode);
       if (owner(u) && data.closedThrough) {
         const last = data.closedThrough.slice(0, 7);
         result.closedVersion = last === month
@@ -42,6 +46,7 @@ export class DashboardService {
       result.exchangeRates = await store.rates.status(mode);
       result.taxDocuments = await store.tax.status(mode, month, totals.baseCurrency);
     }
+    if (owner(u)) Object.assign(result, { frappeSync: await store.frappeSync.status(mode) });
     if (owner(u)) result.subscription = await store.subscription(u.username, language);
     result.userName = (await store.displayUser(u, lang)).name;
     return json(result);

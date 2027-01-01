@@ -1,3 +1,22 @@
+import {minorUnits} from './invoice-currency.js';
+
+// All offsets are in thousandths, including quantities of serialized units.
+// Only the serials belonging to the selected part of a lot may cross over.
+export function trackingSlice(rows,offset,amount) {
+  const result=[];
+  for (const lot of rows) {
+    if (!amount) break;
+    const qty=minorUnits(lot.qty,3) ?? 0;
+    if (qty<=offset) {offset-=qty;continue;}
+    const take=Math.min(amount,qty-offset);
+    if (lot.serials?.length && (offset%1000 || take%1000)) return [];
+    result.push({batch:lot.batch,qty:String(take/1000),serials:lot.serials?.slice(offset/1000,(offset+take)/1000) ?? []});
+    amount-=take;
+    offset=0;
+  }
+  return result;
+}
+
 // Each allocation refers to one posted line. Replay in ledger order, including
 // same-day transfers, even if the operator assigned the batches out of order.
 export const movementKey = row => JSON.stringify([row.ref,row.lineNo ?? 0]);
@@ -80,7 +99,7 @@ export function stockTrace(records, moves) {
       remaining -= row.qty;
       const batch = row.batch && batches.get(row.batch);
       if (batch) {
-        if (batch.expiry && move.date > batch.expiry && ['consume', 'sale'].includes(move.type))
+        if (batch.expiry && move.date > batch.expiry && ['consume', 'sale','stock_issue'].includes(move.type))
           return {invalid:row.code, reason:'expired'};
         // A batch cannot be partly serialized. Otherwise a batch-only issue
         // could leave its serial numbers available in the source warehouse.
@@ -98,16 +117,22 @@ export function stockTrace(records, moves) {
       for (const code of row.serials) {
         const prior = serials.get(code);
         if (prior && (prior.item !== move.item || prior.batch !== row.batch)) return {invalid:row.code};
+        const subcontract=move.stockNote?.kind==='stock-subcontract-order';
+        const recovered=move.recoveredFrom && move.recoveredFrom===prior?.ref && prior.type==='stock_issue';
+        const replacement=prior?.rejectedOrder && (subcontract && move.stockNote.phase==='rejected' &&
+          move.stockNote.code===prior.rejectedOrder || move.conversion?.purpose==='subcontract' &&
+          move.conversion.voucher?.slice(0,-7)==='SC-'+prior.rejectedOrder && /-\d{6}$/.test(move.conversion.voucher));
         if (outgoing ? prior?.location !== move.location : prior &&
-            (prior.location || prior.type !== 'sale' || move.type !== 'return_item')) return {invalid:row.code};
+            (prior.location || !(recovered || replacement || prior.type==='sale' && move.type==='return_item'))) return {invalid:row.code};
         // A return must reverse the correct invoice line, even for two sales
         // of the same item from the same warehouse and batch.
         if (move.type === 'return_item') {
           const source = outgoing ? prior?.receipt : prior;
-          if (source?.ref !== move.invoice || (source?.lineNo ?? 1) !== (move.lineNo ?? 1)) return {invalid:row.code};
+          if (source?.ref !== (move.originNote || move.invoice) || (source?.lineNo ?? 1) !== (move.originNote ? 1 : move.lineNo ?? 1)) return {invalid:row.code};
         }
         serials.set(code,{code, item:move.item, location:destination, batch:row.batch, ref:move.ref,
-          lineNo:move.lineNo, receipt:prior?.receipt ?? {ref:move.ref,lineNo:move.lineNo},
+          ...(subcontract && ['rejected-return','contract-return'].includes(move.stockNote.phase) && {rejectedOrder:move.stockNote.code}),
+          lineNo:move.lineNo, receipt:(!replacement && prior?.receipt) || {ref:move.ref,lineNo:move.lineNo},
           first:prior?.first ?? move.date, date:move.date, type:move.type});
       }
       history.push({...row,location:move.location,to:move.to,type:move.type,delta:outgoing ? -row.qty : row.qty});

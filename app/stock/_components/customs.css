@@ -1,0 +1,28 @@
+.stock-customs {
+  min-width:0;
+  margin:16px 0 0;
+  border:0;
+  padding:0;
+}
+.stock-customs legend {
+  padding:0;
+  color:var(--green);
+  font-weight:700;
+}
+.stock-customs :is(.form-grid, .caption) { margin-block:12px; }
+.stock-customs .field { min-width:0; }
+.stock-customs .field > span { font-size:13px; font-weight:600; }
+.stock-customs .field:has(:required) > span:first-child::after { content:" *"; color:var(--red); }
+.stock-customs :is([data-customs-field="origin"], [data-customs-field="currency"]) { text-transform:uppercase; }
+.stock-customs [data-customs-item] {
+  margin-block:12px;
+  padding:0 12px;
+  border:1px solid var(--line);
+  border-radius:10px;
+  background:var(--soft,#f5f9f6);
+}
+.stock-customs [data-customs-remove] { margin-block-end:10px; }
+.stock-customs .stock-carrier-confirm { margin-block-end:0; }
+@media (max-width:520px) {
+  .stock-customs .form-grid { grid-template-columns:minmax(0,1fr); }
+}

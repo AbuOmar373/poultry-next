@@ -1,6 +1,7 @@
 import {buckets,dimensions,periodIndex,statementScope} from './statement-report.js';
 import {cashTypes} from './cash-types.js';
 import {cashIfrs} from './cash-ifrs.js';
+import {statementTemplates} from './statement-templates.js';
 import {profitPeriod} from '../../../../public/profit-filters.js';
 
 function standard(types,tr) {
@@ -173,8 +174,7 @@ export function cashReport(ctx,from) {
   const flags=new Set((params.get('plFlags') || '').split(','));
   const direct=params.get('plView')==='direct';
   const ids=new Set(state.trial.map(row=>row.account));
-  const templates=(state.setup ?? []).filter(row=>row.type==='statement_template' && !row.disabled &&
-    row.accounts.some(id=>ids.has(id)));
+  const templates=statementTemplates(state).filter(row=>row.accounts.some(id=>ids.has(id)));
   // A user-defined template may already own the IFRS reference.
   const ref=templates.some(row=>row.ref==='IFRS')?'@IFRS':'IFRS';
   templates.unshift({ref,name:tr('التدفقات النقدية وفق نموذج IFRS'),standard:true});

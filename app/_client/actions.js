@@ -184,9 +184,13 @@ export function createActions(ui) {
         const i = model.state.invoices.find((x) => x.ref === v);
         if (i) {
           const t = i.side === 'ar' ? 'receive' : 'pay';
+          const installmentNo=Number(b.closest('[data-ar-installment]')?.dataset.arInstallment);
+          const part=i.paymentSchedule?.[installmentNo-1];
+          if (installmentNo && !(part?.foreign ?? part)?.balance) return toast(tr('راجع القسط ورصيده المتبقي.'),true);
           openDialog('event', t, {
             invoice: i.ref,
-            amount: invoiceAmount(i, model.state),
+            amount: invoiceAmount(part ?? i, model.state),
+            ...(part && {installmentNo}),
             date: defaultDate(t) < i.date ? i.date : defaultDate(t),
           });
         }

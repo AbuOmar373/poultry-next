@@ -87,7 +87,8 @@ function cells(ctx,report,row,exporting) {
     const {meta,account,date,debit,credit,balance}=line;
     const against=meta.againstVoucher;
     const counterpart=!against || against===line.ref?'':invoiceMap?.has(against)?detail(against):text(against);
-    return [text(date),text(meta.voucherType),reference(line),counterpart,ledger(label(account),{account}),
+    const type=meta.installmentNo ? meta.voucherType+' · '+tr('القسط')+' '+meta.installmentNo : meta.voucherType;
+    return [text(date),text(type),reference(line),counterpart,ledger(label(account),{account}),
       amount(debit),amount(credit),amount(balance),
       ...(payable?[meta.billNo,meta.billDate,meta.referenceNo,meta.referenceDate].map(value=>text(value || '')):[]),
       ...(flags.has('transaction')?[amount(meta.transactionDebit,meta.transactionPrecision),

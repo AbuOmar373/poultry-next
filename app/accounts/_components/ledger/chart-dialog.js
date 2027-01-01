@@ -49,7 +49,7 @@ export function adjustAccount(form,ctx,changed) {
   }
   for (const c of activeCategories(ctx.state)) {
     const option = [...category.options].find(o=>o.value===c.code);
-    option.hidden = option.disabled = c.group!==group.value;
+    option.hidden = option.disabled = !!c.group && c.group!==group.value;
     if (option.disabled && option.selected) category.value = '';
   }
   for (const [name,visible] of [

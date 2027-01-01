@@ -138,7 +138,8 @@ function release(advance,bill,amount,invoiceAmount) {
 // Wages and purchases share the AP side. An explicit employee advance
 // can settle wages only, even if a supplier has the same party identity.
 export function advanceAppliesTo(advance,bill) {
-  return advance.side===bill.side && (!advance.employee || bill.side==='ap' && bill.account==='212');
+  return advance.side===bill.side && (!advance.employee || bill.side==='ap' && bill.account==='212') &&
+    (!advance.creditInvoice || bill.account!=='212');
 }
 
 export function advanceAllocation(advance, bill, amount) {
@@ -165,10 +166,11 @@ export function advanceRate(rates,currency,side,date,ref,base='SAR') {
 // Convert once between the two minor units. When one invoice unit can be
 // bought with several advance units, cap the last installment at its nearest
 // inverse price. Never consume excess advance simply because it rounds away.
-function advanceConversion(advance,bill,rates,date,refs,base='SAR') {
+function advanceConversion(advance,bill,rates,date,refs,base='SAR',invoiceLimit=Infinity) {
   if (!bill || !advanceAppliesTo(advance,bill) || advance.date > date || bill.date > date ||
       ![advance,bill].every(row=>positiveInteger(outstanding(row)) && positiveInteger(row.balance))) return null;
-  const available = outstanding(advance), due = outstanding(bill);
+  const available = outstanding(advance), due = Math.min(invoiceLimit,outstanding(bill));
+  if (!positiveInteger(due)) return null;
   const source = advance.foreign?.currency ?? base, target = bill.foreign?.currency ?? base;
   if (source === target) {
     if (refs.paymentRateRef || refs.settlementRateRef || advance.foreign?.precision !== bill.foreign?.precision)
@@ -210,8 +212,8 @@ function safePartial(row,amount) {
   return amount < last ? amount : last;
 }
 
-export function maxAdvanceAllocation(advance,bill,rates,date,refs={},base) {
-  const conversion = advanceConversion(advance,bill,rates,date,refs,base);
+export function maxAdvanceAllocation(advance,bill,rates,date,refs={},base,invoiceLimit) {
+  const conversion = advanceConversion(advance,bill,rates,date,refs,base,invoiceLimit);
   if (!conversion?.limit) return null;
   const {limit,numerator,denominator} = conversion;
   let max = safePartial(advance,BigInt(limit));

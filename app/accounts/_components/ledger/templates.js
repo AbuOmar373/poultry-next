@@ -12,7 +12,9 @@ import { branchCenter, invoiceBranchField } from '../../../../public/invoice-bra
 import { taxRuleFields } from '../../../../public/tax-rule-details.js';
 import * as salesTax from './sales-tax-templates.js';
 import { invoiceTemplates, templateLabel } from '../../../../public/sales-tax-templates.js';
-import { bindInstallments, installmentEditor, paymentTermPayload } from './payment-terms.js';
+import { bindInstallments, installmentEditor, paymentTermDetails, paymentTermPayload } from './payment-terms.js';
+import { paymentDueDate } from '../../../../public/stock-payment-terms.js';
+import { statementTemplates } from '../reports/statement-templates.js';
 export function types(tr) {
   return {
     cost_center:tr('مركز تكلفة'), finance_book:tr('دفتر مالي'), payment_mode:tr('طريقة دفع'),
@@ -88,8 +90,7 @@ export function templateInput(el,state) {
   if (['date','billDate','termRef'].includes(el.name) && elements.termRef && elements.date.value) {
     const term = state.setup.find(row => row.ref === elements.termRef.value);
     if (term) {
-      const day = Date.parse((elements.billDate?.value || elements.date.value)+'T00:00:00Z') + term.days*86400000;
-      elements.dueDate.value = new Date(day).toISOString().slice(0,10);
+      elements.dueDate.value = paymentDueDate(term,elements.billDate?.value || elements.date.value);
       elements.dueDate.dataset.edited = 'yes';
     } else if (el.name === 'termRef') {
       delete elements.dueDate.dataset.edited;
@@ -98,8 +99,9 @@ export function templateInput(el,state) {
   }
 }
 
-function statement(ctx, rows, exporting) {
+function statement(ctx, exporting) {
   const { state, tr, E, panel, table, csv, params, M, btn, view, link } = ctx;
+  const rows = statementTemplates(state);
   const template = rows.find(r => r.ref === params.get('template')) ?? rows[0];
   const heads = [tr('الحساب'),tr('مدين'),tr('دائن'),tr('صافي الرصيد')];
   const lines = template?.accounts.map(account => {
@@ -108,13 +110,25 @@ function statement(ctx, rows, exporting) {
   }) ?? [];
   const totals = [1,2,3].map(i => lines.reduce((sum,r) => sum+r[i],0));
   const label = account => account + ' · ' + state.accounts[account][0];
-  if (exporting) return csv(view,heads,[...lines.map(([id,...v]) => [label(id),...v.map(n => n / moneyScale(state))]),
-    [tr('الإجمالي'),...totals.map(n => n / moneyScale(state))]]);
+  const categoryByAccount=new Map();
+  for (const row of template?.linked ?? []) for (const id of row.accounts) categoryByAccount.set(id,row);
+  if (exporting) {
+    if (template?.unavailable) return;
+    const categories=template?.linked?.length;
+    if (categories) heads.push(tr('تصنيف الحساب'));
+    return csv(view,heads,[...lines.map(([id,...v]) => [label(id),...v.map(n => n / moneyScale(state)),
+      ...(categories?[categoryByAccount.get(id)?.name || '']:[])]),
+      [tr('الإجمالي'),...totals.map(n => n / moneyScale(state)),...(categories?['']:[])]]);
+  }
   const picker = rows.length ? `<select class="select-top" data-acc-filter="template" aria-label="${E(tr('قالب قائمة مالية'))}">
     ${rows.map(r => `<option value="${E(r.ref)}" ${template === r ? 'selected' : ''}>${E(r.name)} · ${E(r.ref)}</option>`).join('')}</select>` : '';
-  return panel(template?.name ?? tr('القوائم المالية المخصصة'),tr('رصيد الحسابات المختارة حتى نهاية الفترة. الرصيد الدائن سالب.'),
+  const links=template?.linked?.map(row=>link('settings',row.name,
+    {section:'account-category',acCode:row.code},'btn small')).join('');
+  const body=template?.unavailable ? E(tr('راجع حسابات القائمة المالية.')) :
+    (links?'<div class="actions">'+E(tr('تصنيف الحساب'))+' '+links+'</div>':'')+
     table(heads,lines.map(([id,...v]) => [link('general-ledger',label(id),{account:id}),...v.map(M)]),
-      {total:[tr('الإجمالي'),...totals.map(M)], hint:tr('أنشئ قالبًا لاختيار الحسابات.')}),
+      {total:[tr('الإجمالي'),...totals.map(M)], hint:template?'':tr('أنشئ قالبًا لاختيار الحسابات.')});
+  return panel(template?.name ?? tr('القوائم المالية المخصصة'),tr('رصيد الحسابات المختارة حتى نهاية الفترة. الرصيد الدائن سالب.'),body,
     picker + btn(tr('قالب قائمة مالية'),'acc-setup-statement_template','','primary','plus'));
 }
 
@@ -154,9 +168,9 @@ export function render(ctx, exporting) {
   if (withholding && exporting && wh.useCategoryExport(ctx)) return wh.render(ctx,true);
   const categories=withholding && !exporting ? wh.render(ctx,false) : '';
   const appliesTo = taxScopes.get(section);
+  if (type === 'statement_template') return statement(ctx,exporting);
   const rows = (type==='tax_template' ? invoiceTemplates(state) : state.setup)
     .filter(row => row.type === type && (!appliesTo || row.appliesTo === appliesTo));
-  if (type === 'statement_template') return statement(ctx,rows,exporting);
   if (type === 'cost_center') return costCenterChart(ctx, rows, exporting);
   const tag = type === 'finance_book' ? 'book' : '';
   const movements = tag ? ctx.periodRows(state.journal).filter(row => row.periodClosing !== true).flatMap(dimensionEntries) : [];
@@ -172,8 +186,7 @@ export function render(ctx, exporting) {
     ].filter(Boolean).join(' · ');
     if (journal) detail = r.lines.map(l => [l.account, state.accounts[l.account][0], scopeLabel(state,r,l)].filter(Boolean).join(' · ') +
       ' ' + (Number(l.debit) ? tr('مدين') + ' ' + l.debit : tr('دائن') + ' ' + l.credit)).join(' / ');
-    if (type === 'payment_term') detail = tr('مهلة السداد بالأيام') + ' · ' +
-      (r.installments?.map(row => row.days + ' (' + row.percent + '%)').join(' / ') ?? r.days);
+    if (type === 'payment_term') detail = paymentTermDetails(r,tr);
     if (type === 'tax_template') detail = TYPE[r.appliesTo] + ' · ' + (r.complex ? tr('الضرائب والرسوم')+' · '+r.rows.length : r.percent + '%') +
       (r.journalThreshold ? ' · '+tr('حد الاستقطاع للقيد')+' '+r.journalThreshold : '');
     const values = [r.ref,r.date,r.name,detail || '—'];
@@ -215,7 +228,14 @@ export function open(ctx, action, appliesTo = '') {
     if (operations.includes('pay')) fields.push({...nf('journalThreshold',tr('حد الاستقطاع للقيد')),required:false});
   }
   if (type === 'statement_template') {
-    extra = '<fieldset class="acc-choices"><legend>'+E(tr('الحسابات'))+'</legend>' +
+    const categories=state.professional?.filter(c=>c.kind==='account-category' && !c.disabled && !c.deleted);
+    if (categories?.length) {
+      extra='<fieldset class="acc-choices"><legend>'+E(tr('تصنيف الحساب'))+'</legend>'+
+        categories.map((c,i)=>`<label class="checkbox-row"><input type="checkbox" name="category${i}" value="${E(c.code)}">
+          ${E(c.name)} · ${c.accounts.length}</label>`).join('')+'</fieldset>'+
+        '<p class="caption">'+E(tr('يتبع القالب الحسابات المرتبطة بالتصنيف، ويحسب كل حساب مرة واحدة.'))+'</p>';
+    }
+    extra += '<fieldset class="acc-choices"><legend>'+E(tr('الحسابات'))+'</legend>' +
       state.trial.map((a,i) => `<label class="checkbox-row"><input type="checkbox" name="include${i}" value="${E(a.account)}">
         ${E(a.account)} · ${E(a.name)}</label>`).join('') + '</fieldset>';
   }
@@ -231,7 +251,7 @@ export function open(ctx, action, appliesTo = '') {
     f.appliesTo.addEventListener('change',change);
     change();
   }
-  if (type === 'payment_term') bindInstallments(document.getElementById(action));
+  if (type === 'payment_term') bindInstallments(document.getElementById(action),tr);
 }
 
 export function payload(form,raw) {
@@ -242,7 +262,16 @@ export function payload(form,raw) {
     event.modeType='bank';
     event.isCheque=true;
   }
-  if (type === 'statement_template') event.accounts = [...form.querySelectorAll('input:checked')].map(el => el.value);
+  if (type === 'statement_template') {
+    event.accounts=[];
+    const categories=[];
+    for (const el of form.querySelectorAll('input:checked')) {
+      if (el.name?.startsWith('category')) categories.push(el.value);
+      else event.accounts.push(el.value);
+      delete event[el.name];
+    }
+    if (categories.length) event.categories=categories;
+  }
   return ['event',{event}];
 }
 

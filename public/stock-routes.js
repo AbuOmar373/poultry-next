@@ -1,6 +1,7 @@
 import { ledgerDate } from './ledger-filters.js';
 
 export const extraStockViews = new Set([
+  'item-balance-simple', 'serial-batch-balance',
   'cancelled-vouchers','stock-valuation-comparison','batch-split-tree',
   'warehouse-item-age', 'total-stock-summary', 'stock-summary', 'recommended-reorder', 'reserved-stock', 'product-bundle-balance',
   'serial-batch-summary', 'serial-status', 'serial-ledger', 'serial-warranty', 'serial-service', 'batch-history', 'available-batches', 'available-serials',
@@ -12,10 +13,13 @@ export const setupStockViews = new Set([
   'manufacturer', 'item-manufacturer', 'customs-tariff-number', 'stock-entry-type', 'quality-inspection-parameter', 'quality-inspection-template', 'shipping-rule', 'shipment-parcel-template', 'delivery-settings', 'item-variant-settings',
 ]);
 export const stockViews = new Set([
+  'custom-fields',
   ...extraStockViews, ...setupStockViews,
+  'approvals','dimension-valuation','work-order', 'subcontracting-order','subcontract-purchase','workstation','job-card','employee','payroll',
+  'item-standard-cost', 'unquoted-requests', 'bom-search',
   'landed-cost-voucher', 'stock-closing-entry', 'repost-item-valuation', 'stock-reposting-settings',
   'dashboard', 'item', 'warehouse', 'material-request', 'stock-entry', 'stock-reconciliation',
-  'purchase-receipt', 'delivery-note', 'stock-ledger', 'stock-balance', 'stock-projected-qty',
+  'purchase-order', 'sales-order', 'purchase-receipt', 'delivery-note', 'stock-ledger', 'stock-balance', 'stock-projected-qty',
   'stock-ageing', 'stock-analytics', 'warehouse-balance', 'item-shortage', 'consumption',
   'stock-audit', 'landed-cost', 'quick-stock-balance', 'pick-list', 'quality-inspection',
   'packing-slip', 'serial-no', 'batch', 'serial-and-batch-bundle', 'warehouse-type',
@@ -26,7 +30,7 @@ export const stockViews = new Set([
 ]);
 
 export function stockParams(input, params) {
-  for (const key of ['item','location','group','type','ref','term','status','batch','serial','whTerm','whType','whGroup','source','qty']) {
+  for (const key of ['item','location','group','type','tag','ref','term','status','batch','serial','supplier','order','station','employee','whTerm','whType','whGroup','source','qty','ageRanges','component2','component3','nested']) {
     const value = input.get(key)?.trim();
     if (value && value.length <= 160 && !/[\p{Cc}\p{Cf}]/u.test(value)) params.set(key,value);
   }

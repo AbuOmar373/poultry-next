@@ -69,6 +69,12 @@ itemBrowserTest('مقارنة أسعار الشحن وطلب الملصق وتح
     await action('carrier-sync');
     await send('sync');
     assert.equal((await shipment()).external.trackingStatus,'pre_transit');
+    await action('detail');
+    await details.locator('.shipment-history summary').click();
+    assert.match(await details.innerText(),/2027-04-03 19:00 UTC/);
+    assert.match(await details.innerText(),/Oakland · CA · US/);
+    assert.match(await details.innerText(),/Label ready/);
+    await details.locator('[data-action=close-dialog]').first().click();
     await action('carrier-refund');
     await operation('refund').locator('[name=confirm]').check();
     assert.equal((await send('refund')).confirm,true);

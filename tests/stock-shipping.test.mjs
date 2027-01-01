@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isolate } from './fixtures/isolate.mjs';
 import { date, feed, start, stockFixture } from './fixtures/stock-api.mjs';
+import { unpackedStock } from '../app/stock/_components/tools.js';
 
 test('قوائم التعبئة والشحنات ورحلات التسليم', async t=>{
   await isolate(t);
@@ -57,7 +58,54 @@ test('قوائم التعبئة والشحنات ورحلات التسليم', a
   assert.deepEqual(before.journal,after.journal);
   assert.deepEqual(before.inventory,after.inventory);
   await t.test('تُخصم مرتجعات كل بند من المتاح للتعبئة والشحن والانطلاق دون تغيير التسليم السابق',returnedStock);
+  await t.test('تُحفظ إيصالات المحطات فرادى ويُغلق المسار بعد آخر تسليم',confirmedStops);
+  await t.test('تعبئة إشعار التسليم قبل الفوترة وربط العميل وخصم المرتجع المفوتر وغير المفوتر',earlyDelivery);
 });
+
+async function confirmedStops() {
+  const {command,post,state,staff}=await stockFixture('stock-trip-stops');
+  await staff('warehouse');
+  await post({type:'purchase',ref:'PO',party:'المورد',...feed,qty:5,price:10});
+  for (const ref of ['A','B','C']) {
+    await post({type:'sale',ref,party:ref,product:'item',...feed,qty:1,price:15});
+    await command('stock-packing','P'+ref,0,{ref,qty:1,packages:1});
+    await command('stock-shipment','S'+ref,0,{action:'submit',date,carrier:'نقل',destination:ref,refs:['P'+ref]});
+  }
+  const save=(...args)=>command('stock-trip','STOPS',...args);
+  const route=async month=>(await state('owner',month)).stockRecords.find(r=>r.kind==='stock-trip');
+  const planned={action:'submit',date,driver:'سالم',vehicle:'123',refs:['SA','SB']};
+  const first={shipment:'SB',date:'2025-03-01',deliveryTime:'13:25',receivedBy:'عبدالله'};
+  const second={shipment:'SA',date:'2025-02-22',deliveryTime:'11:30',receivedBy:'أحمد'};
+  const stop={action:'deliverstop',...first};
+  const bulk={action:'deliver',date:first.date,receivedBy:'مندوب'};
+  await save(0,planned);
+  await save(1,stop,400);
+  await save(1,{action:'dispatch',date:'2025-01-15'});
+  await save(2,stop,403,'warehouse');
+  await save(2,{...bulk,shipment:'SB'},400);
+  for (const changes of [{shipment:'SC'},{shipment:'missing'},{shipment:null},{date},
+    {receivedBy:' '},...['24:00','12:60','9:20','',null,1234].map(deliveryTime=>({deliveryTime}))])
+    await save(2,{...stop,...changes},400);
+  const partial=await save(2,stop);
+  assert.deepEqual(partial.receipts,[first]);
+  assert.equal(partial.delivered,undefined);
+  await save(2,{action:'deliverstop',...second},409);
+  await save(3,{...stop,receivedBy:'تعديل'},400);
+  await save(3,bulk,400);
+  await save(3,{action:'cancel',date:first.date,reason:'إلغاء'},400);
+  const complete=await save(3,{action:'deliverstop',...second});
+  assert.deepEqual(complete.refs,planned.refs);
+  assert.deepEqual(complete.receipts,[first,second]);
+  assert.equal(complete.delivered,first.date);
+  assert.equal(complete.receivedBy,undefined);
+  await save(4,bulk,400);
+  await save(4,stop,400);
+  assert.equal((await route('2025-01')).receipts,undefined);
+  const february=await route('2025-02');
+  assert.deepEqual(february.receipts,[second]);
+  assert.equal(february.delivered,undefined);
+  assert.deepEqual((await route('2025-03')).receipts,[first,second]);
+}
 
 async function returnedStock() {
   const {command,post,state}=await stockFixture('stock-ship-returns');
@@ -104,4 +152,37 @@ async function returnedStock() {
   const after=await state('owner','2025-02');
   assert.equal(after.stockRecords.find(r=>r.kind==='stock-trip').delivered,later);
   assert.equal(after.materialMoves.find(m=>m.ref==='R-FULL').qty,2000);
+}
+
+async function earlyDelivery() {
+  const {command,post,state}=await stockFixture('stock-ship-early');
+  await post({type:'purchase',ref:'PO',party:'المورد',...feed,qty:10,price:6});
+  const party='عميل التسليم';
+  const line={...feed,qty:4,price:10};
+  const note=(version,values)=>command('stock-delivery-note','DN',version,{date,...values});
+  const delivery=await note(0,{action:'submit',party,lines:[line,line]});
+  const [first,second]=delivery.lines;
+  const pack=(code,ref,qty,status)=>command('stock-packing',code,0,{ref,qty,packages:1},status);
+  const ship=(code,refs,extra={},status)=>command('stock-shipment',code,0,
+    {action:'submit',date,carrier:'النقل الداخلي',destination:'الرياض',refs,...extra},status);
+  await pack('A',first.ref,1);
+  const address={phone:'+966500000000',street1:'الملك فهد',city:'الرياض',country:'SA'};
+  const pickupParty={type:'company',...address},deliveryParty={type:'customer',ref:first.ref,...address};
+  await ship('SHORT',['A'],{pickupParty,deliveryParty:{...deliveryParty,name:'عميل آخر'}},400);
+  const shipment=await ship('SA',['A'],{pickupParty,deliveryParty});
+  assert.equal(shipment.deliveryParty.name,party);
+  assert.equal(shipment.valueOfGoods,1000);
+  await note(1,{action:'return',ref:'DR',lines:[{index:0,qty:1}]});
+  await note(2,{action:'bill',ref:'SI',lines:[{index:0,qty:2},{index:1,qty:3}]});
+  await post({type:'return_item',ref:'CREDIT',invoice:'SI',lineNo:2,qty:1,note:'إرجاع للعميل'});
+  const ledger=await state();
+  assert.equal(ledger.materialMoves.find(m=>m.ref==='CREDIT').originNote,second.ref);
+  const remaining=unpackedStock(ledger.stockRecords,ledger.materialMoves);
+  assert.equal(remaining.get(JSON.stringify([first.ref,0])),2000);
+  assert.equal(remaining.get(JSON.stringify([second.ref,0])),3000);
+  await pack('B',first.ref,3,400);
+  await pack('C',second.ref,4,400);
+  await pack('B',first.ref,2);
+  await pack('C',second.ref,3);
+  assert.equal((await ship('SB',['B','C'])).valueOfGoods,5000);
 }

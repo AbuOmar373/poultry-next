@@ -48,6 +48,8 @@ export class EventsService {
       case 'consume': return this.inventory.consume(ctx, event);
       case 'transfer': return this.inventory.transfer(ctx, event);
       case 'waste': return this.inventory.waste(ctx, event);
+      case 'stock_issue': return this.inventory.materialIssue(ctx, event);
+      case 'stock_receipt': return this.inventory.materialReceipt(ctx, event);
       case 'adjust': return this.inventory.adjust(ctx, event);
       case 'open_stock': return this.inventory.openStock(ctx, event);
       case 'asset': return this.assets.create(ctx, event);

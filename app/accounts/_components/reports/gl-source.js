@@ -4,6 +4,7 @@ import {voucherTypes} from '../journals/types.js';
 import {netSource} from '../journals/withholding.js';
 import {partyDirectory} from '../parties/statements.js';
 import {payableAdvanceSources} from '../parties/receivable-ledger.js';
+import {paymentVoucherIndex} from '../ledger/payment-terms.js';
 
 const index = rows=>new Map(rows?.filter(row=>row.ref).map(row=>[row.ref,row]));
 const partyAccounts = new Set(['112','211','212','AD1','AD2','BG1']);
@@ -64,7 +65,9 @@ function invoiceUnits(e,entry,line,bill,source,change,original) {
   if (!f || !bill) return;
   const account=line.account;
   let amount;
-  if (account===bill.account) amount=f.total-(f.refund || 0);
+  // The credit restores both the cash actually refunded and any discount
+  // reversed. Only the unpaid remainder clears the party account.
+  if (account===bill.account) amount=f.total-(f.refund || 0)-(f.discountReversal || 0);
   else if (account==='113' || account==='213') amount=f.tax;
   else if (e.type==='return_item') {
     if (account===e.cashAccount) amount=f.refund;
@@ -120,9 +123,7 @@ export function ledgerSource(state,tr=String,TYPE={},through) {
       specificParty.set(doc,doc.lines?.some(l=>l.party || isPartyAccount(l.account)));
     return !specificParty.get(doc);
   }
-  const payments=new Map();
-  for (const payment of [...(state.cancelledPayments ?? []),...(state.paymentEntries ?? [])])
-    for (const ref of payment.refs ?? [payment.ref]) payments.set(ref,payment);
+  const payments=paymentVoucherIndex([...(state.cancelledPayments ?? []),...(state.paymentEntries ?? [])]);
   const bills=index(state.invoices);
   const assetBills=new Map((state.events ?? []).filter(e=>e.type==='asset' && bills.has(e.ref)).map(e=>[e.code,e.ref]));
   const payableAdvance=payableAdvanceSources(state,through);
@@ -186,12 +187,21 @@ export function ledgerSource(state,tr=String,TYPE={},through) {
     const subtype=manual && (doc?.voucherType || (e.transfer?'contra':e.opening?'opening':'journal'));
     const voucherType=types[code] || entry.desc?.split(' · ')[0] || types.automatic;
     const meta={voucherCode:code,voucherType,voucherRef:payment?.ref || ref,
+      ...(e?.installmentNo && {installmentNo:e.installmentNo}),
       ...(line.fxControl && {fxControl:line.fxControl}),
       subtypeCode:subtype || '',voucherSubtype:subtype && subtypes[subtype] || '',
       systemNote:code==='credit_note' || code==='debit_note',
       partyType,party,partyKey,partyRef,voucherParty,voucherPartyType,
       againstVoucher,againstVoucherType:types[(events.get(againstVoucher) ?? cancelled.get(againstVoucher))?.type] || '',
       billNo,billDate,referenceNo,referenceDate,remarks};
+
+    // A dimension offset is a base-currency GL line, never a second
+    // receivable, payment, or transaction with the voucher's counterparty.
+    if (line.offsetDimension) return {...meta,partyType:'',party:'',partyKey:'',partyRef:'',
+      voucherParty:'',voucherPartyType:'',againstVoucher:'',againstVoucherType:'',
+      remarks:tr('تسوية البعد المحاسبي')+' · '+line.offsetDimension,
+      transactionCurrency:base,transactionPrecision:digits,transactionDebit:line.debit,
+      transactionCredit:line.credit,rate:1};
 
     let units;
     if (manual && source) {
@@ -219,7 +229,10 @@ export function ledgerSource(state,tr=String,TYPE={},through) {
         amount:tax.paymentTax,fxRate:tax.paymentFxRate};
     } else if (isAdvance) {
       const f=advance?.foreign;
-      if (f) units={...f,amount:allocation ? allocation.advanceAmount ?? allocation.foreign?.amount : f.total};
+      // Unlinking a payment creates an advance for its cash portion. Its
+      // invoice leg still reverses the gross amount, including the discount.
+      if (f) units={...f,amount:allocation && advance.ref!==ref ?
+        allocation.advanceAmount ?? allocation.foreign?.amount : f.total};
     } else if (partyAccount && settlement) units=settlement;
     else if (partyAccount && allocation?.foreign) units={...allocation.foreign,fxRate:bill?.foreign?.fxRate};
     if (units?.currency && Number.isSafeInteger(units.amount) && units.amount>=0)

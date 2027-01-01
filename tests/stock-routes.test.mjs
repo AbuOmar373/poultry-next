@@ -17,7 +17,7 @@ test('كل رابط مخازن مسجل مرة واحدة ويحفظ الشهر 
     assert.ok(!url.includes('desk'));
   }
   const warehouse=links(false);
-  for (const view of ['item-prices','stock-audit','cogs-by-group','packing-slip','shipment','delivery-trip','stock-dimension'])
+  for (const view of ['item-prices','stock-audit','cogs-by-group','packing-slip','shipment','delivery-trip','stock-dimension','employee','payroll','subcontract-purchase','approvals','dimension-valuation','purchase-order','sales-order'])
     assert.ok(!warehouse.includes(view),view);
   for (const view of ['stock-ledger','stock-balance','warehouse','material-request','pick-list','stock-trace-balance'])
     assert.ok(warehouse.includes(view),view);

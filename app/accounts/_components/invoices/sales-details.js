@@ -1,5 +1,6 @@
 import { baseCurrency } from '../../../../public/base-currency.js';
 import { lineItem, invoicePrint } from './print.js';
+import {stockBillLinks} from './order-returns.js';
 
 function deliveryLines(ctx,events) {
   const {E,tr,table} = ctx;
@@ -95,7 +96,8 @@ export function salesDetail(ctx,row) {
       if (row.total && !row.writtenOff) tools.push(btn(tr('إشعار دائن أو مدين'),'acc-lines-note',ref,'small'));
       if (row.writeOffRef) tools.push(link('general-ledger',tr('قيد شطب')+' · '+row.writeOffRef,
         {voucher:row.writeOffRef,from:row.date.slice(0,7)},'btn small'));
-      if (row.delivery) tools.push(btn(receipt+' · '+row.delivery.ref,'acc-sales-delivery-view',row.delivery.ref,'small'));
+      if (row.stockBill) tools.push(stockBillLinks(ctx,row,true));
+      else if (row.delivery) tools.push(btn(receipt+' · '+row.delivery.ref,'acc-sales-delivery-view',row.delivery.ref,'small'));
       else if (!row.returned) tools.push(btn(receipt,'acc-sales-delivery',ref,'small'));
       if (purchase && row.total && !row.taxDocument && !state.collections.electronic.some(e=>e.invoice===ref))
         tools.push(btn(tr('تسجيل مرجع إلكتروني'),'acc-collections-electronic_record',ref,'small'));
@@ -104,7 +106,7 @@ export function salesDetail(ctx,row) {
         tools.push(btn(tr('فاتورة ضريبية'),'acc-tax-standard',ref,'small'),
           btn(tr('مبسطة'),'acc-tax-simplified',ref,'small'));
       if (event.amendedFrom) tools.push(btn(tr('الفاتورة الأصلية')+' · '+event.amendedFrom,'acc-sales-open',event.amendedFrom,'small'));
-      if (!row.delivery && !row.taxDocument && !row.loan && !row.paid && !row.writtenOff && !row.returned && !row.adjusted && row.date>(state.closedThrough || ''))
+      if (!row.stockBill && !row.delivery && !row.taxDocument && !row.loan && !row.paid && !row.writtenOff && !row.returned && !row.adjusted && row.date>(state.closedThrough || ''))
         tools.push(btn(tr('إلغاء الفاتورة'),'acc-sales-cancel',ref,'small danger'));
     }
     if (row.total) tools.push(link(purchase?'suppliers':'customers',purchase?tr('كشف حساب المورد'):tr('كشف حساب العميل'),

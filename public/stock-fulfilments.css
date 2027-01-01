@@ -1,0 +1,65 @@
+@media screen and (min-width:721px) {
+  #dialog:has(#stock-fulfil-edit, #stock-fulfil-bill, #stock-fulfil-return, .stock-fulfil-paper) {
+    width:min(990px,calc(100vw - 40px));
+  }
+}
+.stock-fulfil-line {
+  min-width:0;
+  padding:14px;
+  margin:12px 0;
+  background:var(--light);
+  border:1px solid var(--line);
+  border-radius:10px;
+  overflow-wrap:anywhere;
+}
+.stock-fulfil-line legend { padding-inline:6px; color:var(--green); font-size:13px; font-weight:700; }
+.stock-fulfil-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:end; gap:10px; }
+.stock-fulfil-grid .field, .stock-fulfil-grid :is(select,input) { min-width:0; }
+.stock-fulfil-grid select { text-overflow:ellipsis; }
+.stock-fulfil-grid.rejected-fields { margin-top:12px; padding-top:12px; border-top:1px solid var(--line); }
+.stock-fulfil-line [data-remove] { margin-top:8px; }
+.stock-fulfil-choice, .stock-fulfil-bar {
+  display:flex; align-items:center; flex-wrap:wrap; gap:10px; font-size:14px; color:var(--green); margin-bottom:12px;
+}
+.stock-fulfil-choice { cursor:pointer; }
+.stock-fulfil-choice input[type=checkbox] { width:18px; height:18px; accent-color:var(--green); }
+.stock-fulfil-choice span { margin-inline-start:auto; color:var(--muted); font-size:13px; }
+.stock-fulfil-bar { justify-content:space-between; }
+.stock-fulfil-select, .stock-fulfil-source { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.stock-fulfil-select input[type=checkbox] { width:18px; height:18px; margin:3px; accent-color:var(--green); cursor:pointer; }
+.stock-workspace tr:has(.stock-fulfil-select input:checked) td { background:var(--light); }
+.stock-fulfil-source { margin:18px 0 8px; color:var(--green); font-size:16px; overflow-wrap:anywhere; }
+.stock-fulfil-source small { font-weight:400; color:var(--muted); direction:ltr; }
+.stock-fulfil-hint { margin:10px 0; padding:10px 14px; background:var(--light); color:var(--green); font-size:14px; border-radius:8px; }
+.stock-fulfil-hint b { display:block; margin-top:6px; overflow-wrap:anywhere; }
+.stock-fulfil-paper td small { display:block; color:var(--muted); }
+.stock-workspace td .stock-fulfil-check:not(:empty), .stock-fulfil-paper td .stock-fulfil-check:not(:empty) {
+  display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin-top:5px;
+}
+.stock-fulfil-paper .actions { margin-top:16px; display:flex; flex-wrap:wrap; gap:8px; }
+@media (min-width:940px) {
+  #stock-fulfil-bill .stock-fulfil-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .stock-fulfil-line [data-accepted] .stock-fulfil-grid {
+    grid-template-columns:minmax(0,1.7fr) minmax(0,1.3fr) repeat(2,minmax(156px,1fr));
+  }
+}
+@media (max-width:720px) {
+  #dialog #stock-fulfil-edit .form-foot,
+  #dialog #stock-fulfil-bill .form-foot,
+  #dialog #stock-fulfil-return .form-foot,
+  #dialog[open].dialog form[id^="stock-fulfil-"] .form-foot { margin-inline:0; padding-inline:0; flex-wrap:wrap; }
+  .stock-fulfil-line { padding:10px; }
+  .stock-fulfil-grid .field:has(select,[name^="taxRate_"]) { grid-column:1/-1; }
+  .stock-fulfil-choice span { margin-inline-start:0; }
+  .stock-fulfil-line .number-stepper { min-width:0; }
+}
+@media (max-width:375px) {
+  .stock-fulfil-grid { grid-template-columns:minmax(0,1fr); }
+}
+@media print {
+  .stock-fulfil-hint, .stock-fulfil-select input { display:none; }
+  .stock-fulfil-paper :is(.actions,button) { display:none !important; }
+  .stock-fulfil-paper .table-wrap { overflow:visible; }
+  .stock-fulfil-paper :is(td,th) { font-size:9pt; padding:4px; white-space:normal; }
+  .stock-fulfil-paper tr { break-inside:avoid; }
+}

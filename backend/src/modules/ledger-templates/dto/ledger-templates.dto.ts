@@ -46,7 +46,8 @@ export class JournalTemplateDto extends EventDto {
 
 export class StatementTemplateDto extends EventDto {
   name!: string;
-  accounts!: string[];
+  accounts?: string[];
+  categories?: string[];
 }
 
 export class DunningTypeDto extends EventDto {

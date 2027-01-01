@@ -31,8 +31,11 @@ export async function localMailbox(t, auth, beforeAck) {
     createInterface({ input: socket, crlfDelay: Infinity }).on('line', async (line) => {
       if (lines) {
         if (line !== '.') return lines.push(line.replace(/^\.\./, '.'));
-        const text = plainText(lines.join('\r\n'));
-        messages.push({ sender, recipient, text, code: text.match(/\b\d{8}\b/)?.[0] });
+        const raw = lines.join('\r\n');
+        const text = plainText(raw);
+        const pdf = raw.split(/\r\n--[^\r\n]+\r\n/).find(block=>/^content-type:\s*application\/pdf/im.test(block));
+        messages.push({ sender, recipient, text, code: text.match(/\b\d{8}\b/)?.[0],
+          ...(pdf && {pdf:Buffer.from(pdf.split('\r\n\r\n')[1],'base64')}) });
         lines = sender = recipient = undefined;
         if (beforeAck) await beforeAck();
         reply('250 Stored locally');

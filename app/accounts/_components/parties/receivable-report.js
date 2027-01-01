@@ -59,8 +59,10 @@ function aggregate(rows) {
   const total={currency,precision,buckets:buckets.map(()=>0),count:new Set(rows.map(r=>r.ref)).size};
   for (const row of rows) {
     for (const key of sumFields) total[key]=add(total[key],row[key]);
+    if (row.discounted) total.discounted=add(total.discounted,row.discounted);
     row.buckets.forEach((n,i)=>total.buckets[i]=add(total.buckets[i],n));
   }
+  if (total.discounted) total.netPaid=total.paid-total.discounted;
   return total;
 }
 

@@ -41,7 +41,10 @@ test('تتوافق معاينة الأرصدة الافتتاحية ومجامي
   const totals = {};
   const form = {
     id:'acc-journal',dataset:{value:''},
-    elements:{debit0:{value:'1.003'},credit0:{value:''},debit1:{value:''},credit1:{value:'1.002'}},
+    elements:{
+      debit0:{value:'1.003'},credit0:{value:''},debit1:{value:''},credit1:{value:'1.002'},
+      namedItem(name) { return this[name] ?? null; },
+    },
     querySelectorAll:key=>key==='[data-line]'?[{dataset:{line:'0'}},{dataset:{line:'1'}}]:[],
     querySelector:key=>key==='.acc-line-totals'?totals:{},
   };

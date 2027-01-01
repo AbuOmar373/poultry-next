@@ -25,6 +25,8 @@ printf "CREATE ROLE poultry_test LOGIN PASSWORD '%s';\nCREATE DATABASE poultry_t
 uri="postgresql://poultry_test:$password@db/poultry_test"
 runner=(docker run --rm --init --network "$network" --shm-size=256m
   --security-opt no-new-privileges:true --cap-drop=ALL
+  --mount "type=bind,src=$PWD/docs/stock-parity.json,dst=/app/docs/stock-parity.json,readonly"
+  --mount "type=bind,src=$PWD/docs/stock-parity.md,dst=/app/docs/stock-parity.md,readonly"
   --mount "type=bind,src=$PWD/tests,dst=/app/tests,readonly")
 for attempt in 1 2; do
   "${runner[@]}" -e DATABASE_URL="$uri" "$IMAGE" node scripts/migrate.mjs

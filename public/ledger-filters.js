@@ -7,7 +7,7 @@ export const ledgerFlags = ['noDimensions','noOpening','showOpening','defaultBoo
 export const ledgerDate = value => /^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(value) &&
   new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
 const safe = value => typeof value==='string' && value.length<=160 && !/[\u0000-\u001f]/.test(value);
-const account = value => /^(?:\d{1,12}|[A-Z]{2}\d{1,3}|asset|liability|equity|income|expense)$/.test(value);
+const account = value => /^(?:\d{1,12}|[A-Z]{2}\d{1,3}|GRNI|SDNB|asset|liability|equity|income|expense)$/.test(value);
 
 // JSON preserves names containing separators. An empty dimension value means
 // "not assigned", distinct from an absent filter which includes all values.

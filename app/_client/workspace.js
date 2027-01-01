@@ -81,7 +81,7 @@ export function createWorkspace(ui) {
     const restoreUnits = stockUnits.capture(dialog?.querySelector('#event-form'));
     const lineEditor = dialog?.querySelector('form[id^="acc-lines-"], #acc-feed-allocate, #acc-feed-statement, #acc-feed-entry, #acc-feed-rule-save, #acc-ba-save');
     const stockDraft = dialog?.querySelector('form[id^="stock-"][data-version]');
-    const professional = dialog?.querySelector('form:is([id^="acc-p"], [id^="acc-cc-"], #acc-costitem, #acc-banking-template, #acc-banking-publish)[data-version]');
+    const professional = dialog?.querySelector('form:is([id^="acc-p"], [id^="acc-ad-"], [id^="acc-ac-"], [id^="acc-cc-"], #acc-costitem, #acc-banking-template, #acc-banking-publish)[data-version]');
     const restoreLines = lineEditor && extensionFor(lineEditor.id)?.capture?.(lineEditor);
     const previousPlan = dialog?.querySelector('#renewal-form input[name=plan]:checked');
     const active = document.activeElement;
@@ -219,7 +219,7 @@ export function createWorkspace(ui) {
         if (first?.form.id.startsWith('acc-pbudget-')) first.form.dispatchEvent(new Event('draft-restored'));
         if (first?.form.id === 'acc-feed-auto') first.form.dispatchEvent(new Event('draft-restored'));
         if (first?.form.id === 'acc-payments-entry') first.form.dispatchEvent(new Event('draft-restored'));
-        if (first?.form.id === 'acc-pconfig-fiscal-year') first.form.dispatchEvent(new Event('draft-restored'));
+        if (first?.form.id === 'acc-pconfig-fiscal-year' || first?.form.id === 'acc-pconfig-account-category') first.form.dispatchEvent(new Event('draft-restored'));
         if (first?.form.id === 'acc-costitem') first.form.dispatchEvent(new Event('draft-restored'));
         if (first?.form.dataset.journalEntry || first?.form.id==='acc-journals-quick') first.form.dispatchEvent(new Event('draft-restored'));
         const restored = professional && document.getElementById(professional.id);

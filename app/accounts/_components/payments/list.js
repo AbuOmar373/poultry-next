@@ -74,7 +74,7 @@ function value(ctx,r,key) {
       '">'+E(r.statusText)+'</button>'+(r.clearanceKey==='partial'?'<small class="si-tag">'+E(r.clearance)+'</small>':'');
     case 'amount': return paymentAmount(ctx,r)+(r.net!=null && (r.currency!==baseCurrency(state) || r.tax)?
       '<small class="si-tag" dir="ltr">'+M(r.net)+' '+E(baseCurrency(state))+'</small>':'');
-    case 'net': case 'tax': case 'unallocated': return r.kind==='posted'?M(r[key])+' '+E(baseCurrency(state)):'—';
+    case 'net': case 'tax': case 'unallocated': case 'discount': return r.kind==='posted'?M(r[key])+' '+E(baseCurrency(state)):'—';
     default: return E(r[key] || '—');
   }
 }

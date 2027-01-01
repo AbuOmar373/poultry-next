@@ -138,7 +138,7 @@ export function createAccounts(ui) {
       const picked=a.startsWith('acc-feed-') || a.startsWith('acc-ba-') || a.startsWith('acc-br-')?bankSelected(ui.root):null;
       d.reopen = () => {
         const ctx=accountingContext();
-        if (a.startsWith('acc-cc-') || a.startsWith('acc-fy-') || a.startsWith('acc-bdoc-') || a.startsWith('acc-cca-') || a==='acc-pbudget-allocation' ||
+        if (a.startsWith('acc-ac-') || a.startsWith('acc-ad-') || a.startsWith('acc-cc-') || a.startsWith('acc-fy-') || a.startsWith('acc-bdoc-') || a.startsWith('acc-cca-') || a==='acc-pbudget-allocation' ||
             a.startsWith('acc-md-') || a.startsWith('acc-mdtarget-') || a==='acc-pbudget-distribution')
           return extension.open(accountingPageContext(ctx,model.accountingPath),a,v);
         if (picked || a.startsWith('acc-bcommit-') || a.startsWith('acc-wh-') || a.startsWith('acc-trule-') || a.startsWith('acc-itpl-') || a.startsWith('acc-ptpl-') || a.startsWith('acc-ptax-')) {
@@ -181,6 +181,11 @@ export function createAccounts(ui) {
       return openAccounting('/accounts/bank-accounts?'+params,false);
     }
     if (f.id==='acc-cc-filters') return openAccounting(accountingURL('cost-centers',new URLSearchParams(new FormData(f)),true),false);
+    if (f.id==='acc-ad-filters' || f.id==='acc-ac-filters') {
+      const params=new URLSearchParams(new FormData(f));
+      params.set('section',f.id==='acc-ac-filters'?'account-category':'accounting-dimension');
+      return openAccounting(accountingURL('settings',params,true),false);
+    }
     if (f.id==='acc-fy-filters') {
       const params=new URLSearchParams(new FormData(f));
       params.set('section','fiscal-year');
@@ -259,6 +264,14 @@ export function createAccounts(ui) {
         ...(selected && f.id!=='acc-cc-delete' && {ccRef:selected})};
       model.accountingPath=accountingURL('cost-centers',filters,true);
     }
+    const category=f.id==='acc-pconfig-account-category' || f.id.startsWith('acc-ac-');
+    if (category) {
+      const selected=result.mergedInto || (!result.deleted && result.code);
+      model.accountingPath=accountingURL('settings',{section:'account-category',...(selected && {acCode:selected})},true);
+    }
+    const dimension=f.id==='acc-pconfig-custom-dimension' || f.id.startsWith('acc-ad-');
+    if (dimension) model.accountingPath=accountingURL('settings',{section:'accounting-dimension',
+      ...(!result.deleted && {adCode:result.code})},true);
     const fiscal=f.id==='acc-pconfig-fiscal-year' || f.id.startsWith('acc-fy-');
     if (fiscal) {
       const fyCode=f.id==='acc-pconfig-fiscal-year'?result.code:'';
@@ -274,8 +287,10 @@ export function createAccounts(ui) {
       model.accountingPath=accountingURL('bank-accounts',filters,isProfessional(model.accountingPath));
     }
     await refresh();
-    if (center || fiscal || monthly || allocation || path==='accounting/bank-account' || f.id.startsWith('acc-bdoc-')) openAccounting(model.accountingPath);
-    if (draft) saved(tr('حُفظت المسودة دون ترحيل.'));
+    if (category || dimension || center || fiscal || monthly || allocation || path==='accounting/bank-account' || f.id.startsWith('acc-bdoc-')) openAccounting(model.accountingPath);
+    if (category && result.imported!==undefined)
+      saved(tr('تم الاستيراد')+' · '+result.imported+' — '+tr('تم تخطي المكرر')+' · '+result.skipped);
+    else if (draft) saved(tr('حُفظت المسودة دون ترحيل.'));
     else if (path==='accounting/purchase-draft' && result.paymentRef)
       saved(tr('تم الحفظ بنجاح')+' · '+tr('دفع')+' '+result.paymentRef);
     else if (path==='accounting/sales-draft' && result.paymentRef)

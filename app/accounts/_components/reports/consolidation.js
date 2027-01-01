@@ -1,5 +1,6 @@
 import { baseCurrency, currencyPrecision, currencyStep, moneyScale } from '../../../../public/base-currency.js';
 import { minorUnits } from '../../../../public/invoice-currency.js';
+import { openInstallments } from '../../../../public/stock-payment-terms.js';
 import { consolidationMenu as menu } from '../extension-menus.js';
 import { invoiceCutoff } from '../parties/statements.js';
 
@@ -31,11 +32,13 @@ function agingTotals(ctx) {
   const aging = { cutoff, ar: side(), ap: side() };
   for (const bill of ctx.state.invoices) {
     if (!bill.balance) continue;
-    const days = (Date.parse(cutoff) - Date.parse(bill.dueDate || bill.date)) / 86400000;
-    const index = [0, 30, 60, 90, 120, Infinity].findIndex(limit => days <= limit);
     const row = aging[bill.side];
     row.count++;
-    row.buckets[index] = checked(row.buckets[index] + bill.balance, ctx.tr);
+    for (const part of openInstallments(bill)) {
+      const days = (Date.parse(cutoff) - Date.parse(part.date)) / 86400000;
+      const index = [0, 30, 60, 90, 120, Infinity].findIndex(limit => days <= limit);
+      row.buckets[index] = checked(row.buckets[index] + part.balance, ctx.tr);
+    }
   }
   return aging;
 }

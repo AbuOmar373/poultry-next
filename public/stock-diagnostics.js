@@ -1,5 +1,7 @@
 import { movementKey, stockTrace, traceBalances } from './stock-trace.js';
 import { stockReport } from './stock-reports.js';
+import { dimensionReplay } from './stock-inventory-dimensions.js';
+import { contractReceiptCosts } from './stock-contract-rejections.js';
 
 const id = (...fields)=>JSON.stringify(fields);
 function share(value,qty,total) {
@@ -20,7 +22,8 @@ function layerBook(method) {
   function receive(row,location,qty,value) {
     const bin=store(row,location);
     const lot={qty,value,used:0};
-    if (row.type==='purchase') receipts.set(id(row.ref,row.lineNo||1,location),lot);
+    if (row.type==='purchase' || row.type==='stock_receipt' && row.conversion?.purpose==='subcontract')
+      receipts.set(id(row.ref,row.lineNo||1,location),lot);
     bin.layers.push(lot);
     bin.qty+=qty;
   }
@@ -34,7 +37,7 @@ function layerBook(method) {
       remaining-=qty;
       bin.qty-=qty;
     }
-    const original=row.invoice && receipts.get(id(row.invoice,row.lineNo||1,row.location));
+    const original=row.invoice && receipts.get(id(row.originNote || row.invoice,row.originNote ? 1 : row.lineNo||1,row.location));
     if (original) take(original);
     while (remaining && bin.head<bin.layers.length) {
       const lot=method==='LIFO'?bin.layers.at(-1):bin.layers[bin.head];
@@ -46,7 +49,60 @@ function layerBook(method) {
     }
     return {cost,short:remaining};
   }
-  return {store,receive,issue};
+  function reset(row) {
+    const bin=store(row,row.location);
+    let before=0,qty=0,allocated=0;
+    // Keep the receipt objects used by supplier returns and use their
+    // original posting order for cumulative rounding under both policies.
+    for (let i=bin.head;i<bin.layers.length;i++) {
+      const lot=bin.layers[i];
+      if (lot.qty===lot.used) continue;
+      before+=lot.value-share(lot.value,lot.used,lot.qty);
+      lot.qty-=lot.used;
+      lot.used=0;
+      qty+=lot.qty;
+      const through=share(row.resetValue,qty,bin.qty);
+      lot.value=through-allocated;
+      allocated=through;
+    }
+    return allocated-before;
+  }
+  return {store,receive,issue,reset};
+}
+
+// Compute the expected adjustment from source lots and assignments. Keep
+// this independent of the amounts posted to the journal, including when
+// a policy starts or ends after an earlier issue.
+function dimensionAudit(state) {
+  const policies=state.stockRecords?.filter(p=>p.kind==='stock-dimension-posting') ?? [];
+  if (!policies.length) return;
+  const costs=new Map();
+  for (const dimension of new Set(policies.map(p=>p.dimension))) {
+    const periods=policies.filter(p=>p.dimension===dimension);
+    let correction,received;
+    const replay=dimensionReplay(state,{dimension,onEntry:(bin,delta,value)=>{
+      correction+=delta;
+      if (value>0) received+=value;
+    }});
+    for (const move of state.materialMoves) {
+      const meta=move.dimensionPosting;
+      if (meta?.boundary) {
+        if (meta.dimension!==dimension) continue;
+        let adjustment=0;
+        for (const part of meta.parts) {
+          const bin=replay.bins.get(id(move.item,part.location,part.tag,false));
+          if (bin) adjustment+=meta.boundary==='stop'?bin.variance:-bin.variance;
+        }
+        costs.set(move,{correction:adjustment});
+        continue;
+      }
+      correction=received=0;
+      replay.add(move);
+      if (periods.some(p=>p.date<=move.date && (!p.stopDate || move.date<p.stopDate)))
+        costs.set(move,{correction,received});
+    }
+  }
+  return costs;
 }
 
 function ledger(view,state,from) {
@@ -54,20 +110,48 @@ function ledger(view,state,from) {
   const cancelled=new Set(state.events?.filter(e=>e.voided).map(e=>e.ref));
   const method=state.valuationMethod ?? 'Moving Average';
   const average=method==='Moving Average';
-  const book=layerBook(view==='fifo-comparison'?'FIFO':method);
+  const standard=method==='Standard Cost';
+  const book=layerBook(view==='fifo-comparison' || standard?'FIFO':method);
+  const audit=dimensionAudit(state);
+  const receiptCost=contractReceiptCosts();
   for (const move of state.materialMoves) {
-    const total=totals.get(move.item) ?? {qty:0,value:0,expected:0};
+    const total=totals.get(move.item) ?? {qty:0,value:0,expected:0,adjustment:0};
+    const dimension=audit?.get(move);
+    const boundary=move.dimensionPosting?.boundary;
+    // Rejected stock belongs to the supplier. Check its physical balance
+    // and its zero value, without diluting the cost of the owned stock.
+    const owned=total.qty-(total.rejected ?? 0);
     const transfer=move.type==='transfer';
     const outgoing=move.qty<0 || transfer;
     const qty=Math.abs(move.qty), delta=transfer ? 0 : move.qty;
     const {cost,short}=outgoing ? book.issue(move,qty) : {cost:0,short:0};
-    const expectedIssue=average ? share(total.expected,qty,total.qty) : cost;
-    const expectedValue=transfer ? 0 : outgoing ? -expectedIssue : move.value;
+    // Rebuild the standard pool from quantities and the effective rate,
+    // independently of the posted value. Fractional issues release the
+    // difference between rounded balances, not rounded issue amounts.
+    const rated=standard && Number.isSafeInteger(move.standardRate) && move.standardRate>=0;
+    const expectedIssue=move.rejected ? 0 : rated ? share(move.standardRate,qty,1000) :
+      average ? receiptCost(move,owned,total.expected) ?? share(total.expected,qty,owned) :
+      standard ? share(total.expected,qty,owned) : cost;
+    const reset=move.valuationReset && !standard && move.type==='adjust' && qty===0 &&
+      Number.isSafeInteger(move.resetValue) && move.resetValue>=0 &&
+      (average?owned:book.store(move,move.location).qty)>0;
+    const basisValue=boundary || move.rejected ? 0 : reset ? (average ? move.resetValue-total.expected : book.reset(move)) :
+      transfer ? 0 : rated ?
+      share(move.standardRate,owned+delta,1000)-total.expected :
+      outgoing ? -expectedIssue : move.dimensionPosting?.value ?? move.value;
+    const expectedValue=basisValue+(dimension?.correction ?? 0);
+    const transferCost=dimension?.received ?? expectedIssue;
+    const invalidRate=(move.valuationReset && !reset) ||
+      standard && !boundary && !move.rejected && (!rated || (move.revaluation ? move.type!=='adjust' || qty!==0 :
+      share(move.standardRate,owned,1000)!==total.expected));
     if (transfer) book.receive(move,move.to,qty,expectedIssue);
-    else if (!outgoing) book.receive(move,move.location,qty,expectedValue);
+    else if (!outgoing && qty) book.receive(move,move.location,qty,basisValue);
     total.qty+=delta;
+    if (move.rejected) total.rejected=(total.rejected ?? 0)+delta;
     total.value+=move.value;
-    total.expected+=expectedValue;
+    total.expected+=basisValue;
+    total.adjustment+=dimension?.correction ?? 0;
+    const expectedBalance=total.expected+total.adjustment;
     totals.set(move.item,total);
     if (move.date<from) continue;
     const difference=move.balance-total.qty, variance=move.balanceValue-total.value;
@@ -82,9 +166,10 @@ function ledger(view,state,from) {
       if (difference || variance) rows.push(row);
     } else if (view==='stock-valuation-comparison') {
       const value=transfer ? move.transferValue ?? expectedIssue : move.value;
-      const expected=transfer ? expectedIssue : expectedValue;
-      rows.push({...row,value,expectedValue:expected,variance:value-expected,expectedBalance:total.expected,
-        status:value!==expected || total.expected!==move.balanceValue || difference ? 'mismatch':'matched'});
+      const expected=transfer ? transferCost : expectedValue;
+      rows.push({...row,value,expectedValue:expected,variance:value-expected,expectedBalance,
+        status:invalidRate || value!==expected || expectedBalance!==move.balanceValue || difference ||
+          (transfer && move.value!==0) ? 'mismatch':'matched'});
     } else if (view==='fifo-comparison') {
       const queue=book.store(move,move.location).qty;
       // The farm balance includes all warehouses. Compare it with the
@@ -95,7 +180,9 @@ function ledger(view,state,from) {
       const status=cancelled.has(move.ref)?'cancelled':short || total.qty<0?'negative':
         transfer && (!move.to || move.to===move.location || move.value)?'transfer':
         difference?'quantity':variance?'value':total.value<0 || (!total.qty && total.value)?'residual':
-        move.value!==expectedValue || (transfer && !average && move.transferValue!==expectedIssue)?'cost':'matched';
+        invalidRate || move.value!==expectedValue ||
+        (transfer && (dimension || !average && (!standard || move.transferValue!=null)) &&
+          (move.transferValue ?? (average?expectedIssue:undefined))!==transferCost)?'cost':'matched';
       if (status!=='matched') rows.push({...row,status});
     }
   }
@@ -155,23 +242,53 @@ function allocationChecks(view,state,from,trace) {
 // Allocate each posted line's cost cumulatively so splitting one minor unit
 // across several serial numbers cannot create extra cost by rounding.
 function serialValuation(state,from,trace) {
-  const moves=new Map(state.materialMoves.map(m=>[movementKey(m),m])), receipt=new Map(), rows=[];
-  let last='', allocated=0;
+  const links=new Map(), receipt=new Map(), balances=new Map(), rows=[];
+  const pooled=!state.valuationMethod || state.valuationMethod==='Moving Average';
   for (const link of trace.history) {
-    const key=movementKey(link), move=moves.get(key);
-    if (move.type==='transfer') continue;
-    if (last!==key) { last=key; allocated=0; }
+    const key=movementKey(link);
+    if (!links.has(key)) links.set(key,[]);
+    links.get(key).push(link);
+  }
+  for (const move of state.materialMoves) {
+    const balanceKey=location=>pooled?move.item:id(move.item,location);
+    const update=(location,delta)=>{
+      const key=balanceKey(location);
+      balances.set(key,(balances.get(key) ?? 0)+delta);
+    };
+    if (move.type==='transfer') {
+      update(move.location,-move.qty);
+      update(move.to,move.qty);
+    } else update(move.location,move.qty);
+    // A value-only count creates no tracking bundle. Apply its effect to
+    // units still held in the adjusted pool before the next issue.
+    if (move.valuationReset && move.resetValue!=null) {
+      const total=balances.get(balanceKey(move.location));
+      const units=[...receipt.values()].filter(r=>r.item===move.item && (pooled || r.location===move.location));
+      units.forEach((r,i)=>{
+        r.value=share(move.resetValue,(i+1)*1000,total)-share(move.resetValue,i*1000,total);
+      });
+      continue;
+    }
+    let allocated=0;
     const qty=Math.abs(move.qty), value=Math.abs(move.value);
-    if (!link.serials.length) { allocated+=link.qty; continue; }
-    for (const serial of link.serials) {
-      const portion=share(value,allocated+1000,qty)-share(value,allocated,qty);
-      allocated+=1000;
-      if (move.qty>0) receipt.set(serial,portion);
-      else {
-        const expectedValue=receipt.get(serial);
-        if (move.date>=from && expectedValue!==portion)
-          rows.push({...move,serial,batch:link.batch,value:portion,expectedValue,variance:portion-expectedValue});
-        receipt.delete(serial);
+    for (const link of links.get(movementKey(move)) ?? []) {
+      if (!link.serials.length) { allocated+=link.qty; continue; }
+      for (const serial of link.serials) {
+        if (move.type==='transfer') {
+          const prior=receipt.get(serial);
+          if (prior) prior.location=move.to;
+          continue;
+        }
+        const portion=share(value,allocated+1000,qty)-share(value,allocated,qty);
+        allocated+=1000;
+        if (move.qty>0) receipt.set(serial,{item:move.item,location:move.location,value:portion});
+        else {
+          const expectedValue=state.valuationMethod==='Standard Cost' && move.standardRate!=null?
+            move.standardRate:receipt.get(serial)?.value;
+          if (move.date>=from && expectedValue!==portion)
+            rows.push({...move,serial,batch:link.batch,value:portion,expectedValue,variance:portion-expectedValue});
+          receipt.delete(serial);
+        }
       }
     }
   }

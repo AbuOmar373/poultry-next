@@ -101,6 +101,9 @@ export function createLocaleSync(ui) {
         initial = false;
       };
       if (owner()) source.addEventListener('subscription', invalidateView);
+      source.addEventListener('shipping', () => {
+        if (model.state?.mode === 'live' && (model.page === 'stock' || model.page === 'audit')) invalidateView();
+      });
       source.addEventListener('translations', ({ data }) => {
         if (data === 'live' || data === 'global') invalidateView();
       });
@@ -150,6 +153,13 @@ export function createLocaleSync(ui) {
         }
         if (listing) return ui.settings.syncUserLanguageRows(listing);
         if (target !== model.language || viewChanged(view)) {
+          // A carrier update can arrive while a key, parcel list or payment
+          // confirmation is being edited. Never rebuild those forms in place.
+          const shipping = document.querySelector('dialog[open] form[id^="stock-shipping-"]');
+          if (shipping && target === model.language) {
+            shipping.closest('dialog').addEventListener('close', invalidateView, { once: true, signal });
+            return;
+          }
           const restore = captureWorkspace();
           if (target !== model.language) {
             account.language = target;

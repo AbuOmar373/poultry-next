@@ -1,6 +1,6 @@
 import { postingCenter, postingCenterOptions } from '../../../../public/center-options.js';
-import { dimensionDefinitions, dimensionEntries, dimensionKey, dimensionTypes, lineScope, projectTypes, rowPrefix } from '../../../../public/accounting-dimensions.js';
-import { focusDialogField } from '../../../../public/dialog-focus.js';
+import { dimensionDefinitions, dimensionKey, dimensionTypes, lineScope, projectTypes, rowPrefix } from '../../../../public/accounting-dimensions.js';
+export { dimensionPayload, dimensionSourceLabel, openDimension } from './dimension-editor.js';
 
 const label = option => option.name + ' · ' + option.code;
 
@@ -29,8 +29,16 @@ function projectChoices(state) {
 export function customDimensionFields(type, state, sf, tr) {
   if (!dimensionTypes.has(type)) return [];
   const rules = !state.professional && type === 'purchase' ? state.purchaseDimensions ?? [] : dimensionDefinitions(state);
-  const fields = rules.filter(rule => !rule.disabled).map(rule => sf(dimensionKey(rule.code), rule.name,
-    rule.options.filter(o => !o.disabled).map(o => [o.code, label(o)]), rule.defaultRef || '', rule.required));
+  const fields = rules.filter(rule => !rule.disabled && !rule.deleted).map(rule => {
+    // The invoice branch can change after this form opens. Only an explicit
+    // dimension selection overrides it, then the configured default applies.
+    const automatic = rule.documentType==='Branch' && ['purchase','sale'].includes(type) &&
+      state.professional?.some(row=>row.kind==='company' && row.branches?.some(branch=>!branch.disabled));
+    const field = sf(dimensionKey(rule.code),rule.name,rule.options.filter(o=>!o.disabled).map(o=>[o.code,label(o)]),
+      automatic ? '' : rule.defaultRef || '',automatic ? false : rule.required);
+    if (automatic) field.emptyLabel=tr('فرع الفاتورة أو القيمة الافتراضية');
+    return field;
+  });
   const projects = projectTypes.has(type) ? projectChoices(state) : [];
   if (projects.length) fields.unshift(sf('project',tr('المشروع'),projects,'',false));
   return fields;
@@ -59,10 +67,17 @@ export function rowDimensionFields({ state, tr, sf, field }, index) {
 }
 
 export function updateRowDimensions(form, { state, tr }) {
-  const required = new Map();
+  const required = new Map(), inherited = new Map();
+  const branch = form.elements.namedItem('branch');
   if (form.dataset.value !== 'template') {
     for (const row of state.professional ?? []) {
-      if (row.disabled || !row.required) continue;
+      if (row.disabled || row.deleted) continue;
+      if (branch && row.kind==='custom-dimension' && row.documentType==='Branch') {
+        const primary=state.professional.find(r=>r.kind==='company')?.defaultBranch;
+        const option=row.options.find(o=>!o.disabled && o.code===(branch.value || primary || row.defaultRef));
+        if (option) inherited.set(dimensionKey(row.code),label(option));
+      }
+      if (!row.required) continue;
       if (row.kind === 'custom-dimension') required.set(dimensionKey(row.code),row.defaultRef);
       if (row.kind === 'dimension' && form.id === 'acc-journal') {
         const usable = row.code !== 'center' || state.setup?.some(c => postingCenter(c) && c.ref === row.defaultRef);
@@ -73,7 +88,7 @@ export function updateRowDimensions(form, { state, tr }) {
   for (const input of form.querySelectorAll('[data-dimension-row] select')) {
     const name = input.name.replace(/^row-\d+-/,'');
     const header = form.elements.namedItem(name);
-    const selected = header?.value ? header.selectedOptions[0].textContent : '';
+    const selected = header?.value ? header.selectedOptions[0].textContent : inherited.get(name);
     input.required = required.has(name) && !selected && !required.get(name);
     const text = selected ? tr('حسب المستند') + ' · ' + selected : input.required ? tr('— اختر —') : tr('حسب المستند');
     if (input.options[0].textContent !== text) input.options[0].textContent = text;
@@ -91,102 +106,6 @@ export function scopeLabel(state, header, line) {
     if (value) names.push(rule.name + ' · ' + (rule.options.find(o => o.code === value)?.name || value));
   }
   return names.join(' / ');
-}
-
-export function customDimensionPanel(ctx) {
-  const { state, E, tr, panel, table, btn, link, periodRows, pill } = ctx;
-  const rules = dimensionDefinitions(state);
-  const counts = new Map();
-  for (const entry of periodRows(state.journal).flatMap(dimensionEntries)) {
-    for (const [key, value] of Object.entries(entry.dimensions ?? {})) {
-      const tag = key + ':' + value;
-      counts.set(tag, (counts.get(tag) ?? 0) + 1);
-    }
-  }
-  const action = 'acc-pconfig-custom-dimension';
-  const intro = panel(tr('الأبعاد المحاسبية المخصصة'),
-    tr('صنّف القيود والفواتير والمصروفات وسندات القبض والصرف حسب المشروع أو الفرع أو أي بُعد تضيفه.'),
-    '', btn(tr('إضافة بُعد مخصص'), action, '', 'primary', 'plus'));
-  return intro + rules.map(rule => {
-    const rows = rule.options.map(option => [
-      E(option.code), link('general-ledger', option.name, { [dimensionKey(rule.code)]:option.code }),
-      counts.get(rule.code + ':' + option.code) ?? 0,
-      option.code === rule.defaultRef ? tr('نعم') : '—',
-      rule.disabled || option.disabled ? pill(tr('معطّل'),'closed') : pill(tr('نشط'),'open'),
-    ]);
-    const status = rule.disabled ? tr('معطّل') : rule.required ? tr('إلزامي') : tr('اختياري');
-    return panel(rule.name, rule.code + ' · ' + status,
-      table([tr('الرمز'), tr('الاسم'), tr('قيود الشهر'), tr('القيمة الافتراضية'), tr('الحالة')], rows),
-      btn(tr('تعديل'), action, rule.code, 'small', 'edit'));
-  }).join('');
-}
-
-export function openDimension(ctx, action, row) {
-  const { tr, E, I, state, tf, sf, field, formHTML, dialog } = ctx;
-  const flag = (key, title) => sf(key, title, [['no',tr('لا')],['yes',tr('نعم')]], row?.[key] ? 'yes' : 'no');
-  const fields = [
-    { ...tf('code', tr('الرمز'), row?.code), maxLength:50, readOnly:!!row },
-    tf('name', tr('الاسم'), row?.name),
-    flag('required', tr('إلزامي')), flag('disabled', tr('تعطيل')),
-  ];
-  const optionRow = (index, option) => {
-    const suffix = ' · ' + index;
-    const code = tf('optionCode' + index, tr('رمز القيمة') + suffix, option?.code, index === 1 || !!option);
-    const name = tf('optionName' + index, tr('اسم القيمة') + suffix, option?.name, index === 1 || !!option);
-    const status = sf('optionStatus' + index, tr('الحالة') + suffix,
-      [['active',tr('نشط')],['disabled',tr('معطّل')]], option?.disabled ? 'disabled' : 'active');
-    return `<div class="form-grid acc-dimension-row" data-dimension-option="${index}">
-      ${field({ ...code, maxLength:50, readOnly:!!option })}${field(name)}${field(status)}
-    </div>`;
-  };
-  const count = Math.max(row?.options.length ?? 0, 2);
-  const rows = Array.from({length:count}, (_, i) => optionRow(i + 1, row?.options[i]));
-  const extra = `<p class="caption">${E(tr('تبقى الرموز ثابتة بعد الحفظ. يمكنك تعطيل قيمة دون التأثير على القيود السابقة.'))}</p>
-    <div data-dimension-options>${rows.join('')}</div>
-    <button type="button" class="btn small" data-dimension-add>${I('plus')}${E(tr('إضافة صف'))}</button>
-    ${field(sf('defaultRef', tr('القيمة الافتراضية'), [], '', false))}`;
-  dialog(tr('بُعد محاسبي مخصص'), state.name, formHTML(action, fields, extra, `data-version="${row?.version ?? 0}"`));
-  const form = document.getElementById(action);
-  const add = form.querySelector('[data-dimension-add]');
-  const container = form.querySelector('[data-dimension-options]');
-  const selection = form.elements.defaultRef;
-  function choices(selected) {
-    selection.length = 1;
-    for (const { dataset } of container.children) {
-      const index = dataset.dimensionOption;
-      const code = form.elements['optionCode' + index].value.trim();
-      const name = form.elements['optionName' + index].value.trim();
-      if (code && name && form.elements['optionStatus' + index].value === 'active')
-        selection.add(new Option(label({ code, name }), code));
-    }
-    selection.value = selected;
-    if (selection.selectedIndex < 0) selection.selectedIndex = 0;
-    add.disabled = container.children.length >= 500;
-  }
-  function append() {
-    const index = container.children.length + 1;
-    container.insertAdjacentHTML('beforeend', optionRow(index));
-    add.disabled = index >= 500;
-    return form.elements['optionCode' + index];
-  }
-  add.addEventListener('click', () => focusDialogField(append()));
-  container.addEventListener('input', () => choices(selection.value));
-  choices(row?.defaultRef ?? '');
-  form.addEventListener('dimension-draft', ({ detail:previous }) => {
-    const size = previous.querySelectorAll('[data-dimension-option]').length;
-    while (container.children.length < size) append();
-    queueMicrotask(() => choices(previous.elements.defaultRef.value));
-  });
-}
-
-export function dimensionPayload(raw) {
-  const options = [];
-  for (let i = 1; Object.hasOwn(raw, 'optionCode' + i); i++) {
-    const code = raw['optionCode' + i].trim(), name = raw['optionName' + i].trim();
-    if (code || name) options.push({ code, name, disabled:raw['optionStatus' + i] === 'disabled' });
-  }
-  return { name:raw.name, required:raw.required === 'yes', disabled:raw.disabled === 'yes',
-    defaultRef:raw.defaultRef ?? '', options };
 }
 
 function reportBook(state, tr) {

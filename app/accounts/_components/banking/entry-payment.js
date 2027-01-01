@@ -2,7 +2,8 @@ import {baseCurrency,currencyPrecision} from '../../../../public/base-currency.j
 import {minorUnits} from '../../../../public/invoice-currency.js';
 import {partyDirectory} from '../parties/statements.js';
 import {payableAdvanceSources} from '../parties/receivable-ledger.js';
-import {decimal,distributePayment,outstanding,outstandingInvoices,quoteAllocation} from '../payments/allocation.js';
+import {decimal,distributePayment,installmentLimit,outstanding,outstandingInvoices,paymentSequence} from '../payments/allocation.js';
+import {addPaymentPart,automaticLabel,fillOpenParts,fillPaymentLines,installmentOptions,openParts,partSelections,paymentLine} from '../payments/installments.js';
 
 // Invoices keep their own currency. The bank row fixes the gross cash amount
 // and any residual is an advance only after explicit confirmation.
@@ -59,12 +60,13 @@ export function bankPayment(ctx,source,defaults,total) {
     const distribute=form.querySelector('[data-entry-distribute]');
     let bills=[],places=basePrecision;
     const key=i=>'invoiceAmount'+i;
+    const part=i=>'installmentNo'+i;
     const rate=id=>minorUnits(rates.find(r=>r.ref===id)?.fxRate ?? '',6);
     const purpose=incoming?'sell':'buy';
     function terms() {
       const price=rate(f.paymentRateRef.value);
       const same=wallet && wallet.currency===f.invoiceCurrency.value;
-      return {basePrecision,wallet,rate:price,withholding:0,
+      return {basePrecision,wallet,rate:price,withholding:0,date:f.referenceDate.value || f.postingDate.value,
         settlement:same?price:rate(f.settlementRateRef.value)};
     }
     function render(preferred,restored) {
@@ -81,18 +83,62 @@ export function bankPayment(ctx,source,defaults,total) {
         choices.length?currency(choices[0]):'';
       f.invoiceCurrency.value=code;
       setRate(f.settlementRateRef,code!==base && code!==wallet?.currency?code:'',purpose,restored?.settlementRateRef);
-      bills=choices.filter(bill=>currency(bill)===code);
+      const saved=new Map();
+      for (const entry of restored?.entries ?? []) {
+        if (!saved.has(entry.invoice)) saved.set(entry.invoice,[]);
+        saved.get(entry.invoice).push(entry);
+      }
+      bills=choices.filter(bill=>currency(bill)===code).flatMap(bill=>
+        (saved.get(bill.ref) ?? [undefined]).map(entry=>paymentLine(bill,entry)));
       places=bills[0]?.foreign?.precision ?? basePrecision;
       distribute.disabled=!bills.length;
-      const saved=new Map(restored?.entries.map(entry=>[entry.invoice,entry.amount]));
-      target.innerHTML=bills.length?'<div class="form-grid">'+bills.map((bill,i)=>{
-        const max=outstanding(bill);
-        const label=[bill.ref,bill.dueDate || bill.date,F(max/10**places,places),code].join(' · ');
-        return field({...nf(key(i),label,saved.get(bill.ref) || '',String(10**-places)),
-          max:decimal(max,places),required:false});
-      }).join('')+'</div>':'<p class="caption">'+E(tr('لا توجد ذمم مفتوحة ضمن الفلاتر المحددة.'))+'</p>';
+      draw();
       f.asAdvance.checked=!!restored?.asAdvance;
     }
+    function draw() {
+      const selections=partSelections(bills);
+      target.innerHTML=bills.length?'<div class="form-grid">'+bills.map((bill,i)=>{
+        const max=installmentLimit(bill,bill.installmentNo);
+        const label=[bill.ref,bill.nextDueDate || bill.dueDate || bill.date,F(outstanding(bill)/10**places,places),currency(bill)].join(' · ');
+        const options=installmentOptions(ctx,bill,bill.installmentNo);
+        const selector=options.length?field({...sf(part(i),tr('القسط')+' · '+bill.ref,options,bill.installmentNo,false),
+          emptyLabel:automaticLabel(tr)}):'';
+        const last=bills[i+1]?.ref!==bill.ref;
+        const add=last && selections.canAdd(bill)?'<button class="btn small ghost" type="button" data-entry-add-part="'+i+'">'+
+          E(tr('إضافة قسط'))+'</button>':'';
+        const all=last && openParts(bill).length>1?'<button class="btn small ghost" type="button" data-entry-all-parts="'+i+'">'+
+          E(tr('تعبئة جميع الأقساط المفتوحة'))+'</button>':'';
+        const remove=!last || bills[i-1]?.ref===bill.ref?'<button class="btn small ghost" type="button" data-entry-remove-part="'+i+'">'+
+          E(tr('إزالة'))+'</button>':'';
+        return '<div>'+selector+field({...nf(key(i),label,bill.entryAmount,String(10**-places)),
+          max:decimal(max,places),required:false})+'<small class="caption" data-entry-discount></small>'+add+all+remove+'</div>';
+      }).join('')+'</div>':'<p class="caption">'+E(tr('لا توجد ذمم مفتوحة ضمن الفلاتر المحددة.'))+'</p>';
+    }
+    target.addEventListener('click',event=>{
+      const add=event.target.closest('[data-entry-add-part]');
+      const all=event.target.closest('[data-entry-all-parts]');
+      const remove=event.target.closest('[data-entry-remove-part]');
+      if (!add && !remove && !all) return;
+      const i=Number(add?.dataset.entryAddPart ?? all?.dataset.entryAllParts ?? remove.dataset.entryRemovePart);
+      if (add && !addPaymentPart(bills,i,places)) return f[key(i)].reportValidity();
+      if (all) bills=fillOpenParts(bills,i,places);
+      if (remove) bills.splice(i,1);
+      draw();
+      f.asAdvance.checked=false;
+      const input=f[key(Math.min(add?i+1:i,bills.length-1))];
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+      input.focus();
+    });
+    target.addEventListener('input',event=>{
+      const select=event.target;
+      if (!select.name.startsWith('installmentNo')) return;
+      const i=Number(select.name.slice('installmentNo'.length));
+      const input=f[key(i)];
+      bills[i].installmentNo=Number(select.value) || undefined;
+      input.max=decimal(installmentLimit(bills[i],select.value),places);
+      input.value=input.max;
+      f.asAdvance.checked=false;
+    });
     function update(kind,restored) {
       // A deposit into a wallet buys currency, but a customer receipt sells
       // it for the purpose of pricing the related invoice.
@@ -103,22 +149,33 @@ export function bankPayment(ctx,source,defaults,total) {
       const prices=terms();
       if ((wallet && !prices.rate) || (bills[0]?.foreign && !prices.settlement)) return;
       const {entries}=distributePayment(bills.slice(0,100),prices,total);
-      const amounts=new Map(entries.map(e=>[e.invoice,e.amount]));
-      bills.forEach((bill,i)=>{f[key(i)].value=amounts.get(bill.ref) || '';});
+      fillPaymentLines(bills,entries);
+      bills.forEach((bill,i)=>{f[key(i)].value=bill.entryAmount;});
       f.asAdvance.checked=false;
     }
     function read() {
       const entries=[];
       const prices=terms();
-      let spent=0,invalid=!!wallet && !prices.rate;
+      const sequence=paymentSequence(prices),selections=partSelections(bills);
+      let spent=0,invalid=!selections.valid || !!wallet && !prices.rate;
       bills.forEach((bill,i)=>{
-        const amount=f[key(i)].value;
+        const amount=bill.entryAmount=f[key(i)].value;
+        if (f[part(i)]) selections.options(bill,f[part(i)]);
+        const preview=f[key(i)].closest('.field').parentElement.querySelector('[data-entry-discount]');
+        preview.textContent='';
         if (!amount || Number(amount)===0) return;
-        entries.push({invoice:bill.ref,amount});
+        const {installmentNo}=bill;
+        entries.push({invoice:bill.ref,amount,...(installmentNo && {installmentNo})});
         if (invalid || (bill.foreign && !prices.settlement)) {invalid=true;return;}
-        const quote=quoteAllocation(bill,minorUnits(amount,places),prices);
+        const quote=sequence.quote(bill,minorUnits(amount,places));
         if (!quote) invalid=true;
-        else spent+=quote.paymentAmount;
+        else {
+          spent+=quote.paymentAmount;
+          if (quote.discounted) preview.textContent=tr('خصم السداد المبكر')+' · '+
+            F(quote.discounted/10**places,places)+' '+currency(bill);
+          if (installmentNo) preview.textContent+=(preview.textContent?' · ':'')+tr('صافي السداد')+' '+
+            F(quote.paymentNet/10**(wallet?.precision ?? basePrecision),wallet?.precision ?? basePrecision)+' '+(wallet?.currency || base);
+        }
       });
       const advanceAmount=total-spent;
       invalid ||= entries.length>100 || advanceAmount<0 ||

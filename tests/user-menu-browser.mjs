@@ -57,3 +57,40 @@ itemBrowserTest('قائمة المستخدم تفتح إعدادات الحسا�
     await page.locator('#login-form').waitFor();
     assert.equal(new URL(page.url()).pathname, '/login');
   });
+
+itemBrowserTest('يطبّق شريط التنقل اختيار السنة والشهر واللغة باللمس ويحفظ الفترة عند فتح قائمة المستخدم',
+  'mobile-nav-touch', async ({ page, origin, post }) => {
+    await post('settings', { start: '2024-01-01', name: 'مزرعة الاختبار' });
+    const phone = await page.context().browser().newPage({
+      storageState: await page.context().storageState(), hasTouch: true, isMobile: true,
+      viewport: { width: 320, height: 568 },
+    });
+    phone.setDefaultTimeout(12000);
+    const errors = [];
+    phone.on('pageerror', error => errors.push(error.message));
+    await phone.goto(origin + '/?month=2024-01', { waitUntil: 'domcontentloaded' });
+    async function choose(id, value) {
+      const field = phone.locator('.topbar #' + id);
+      const label = await field.locator('option[value="' + value + '"]').innerText();
+      await field.tap();
+      const popup = phone.locator('#choice-popup');
+      await popup.getByRole('option', { name: label, exact: true }).tap();
+      await popup.waitFor({ state: 'detached' });
+      await phone.waitForFunction(() => !history.state?.farmOverlay);
+    }
+    await choose('year', '2025');
+    await phone.waitForURL(/month=2025-01/);
+    await choose('month', '2025-02');
+    await phone.waitForURL(/month=2025-02/);
+    await choose('language', 'en');
+    await phone.locator('html[lang=en][dir=ltr] #language').waitFor();
+    await phone.locator('.userbox > summary').tap();
+    await phone.locator('.user-menu [data-action=user-settings]').tap();
+    await phone.waitForURL(url => url.pathname === '/settings' && url.searchParams.get('month') === '2025-02');
+    assert.equal(await phone.locator('#year').inputValue(), '2025');
+    assert.equal(await phone.locator('#month').inputValue(), '2025-02');
+    assert.equal(await phone.locator('#language').inputValue(), 'en');
+    assert(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert.deepEqual(errors, []);
+    await phone.close();
+  });

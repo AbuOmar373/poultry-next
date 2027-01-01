@@ -1,12 +1,27 @@
 import { minorUnits } from './invoice-currency.js';
 import { movementKey, stockTrace, batchStatus } from './stock-trace.js';
 import { stockReport } from './stock-reports.js';
+import { heldUnits, pickedUnits } from './stock-reservations.js';
+import { stockPriceCurrencies } from './stock-pricing.js';
+import { productionPlan,productionTracking } from './stock-production.js';
 
 const key = (a,b) => JSON.stringify([a,b]);
 const units = value => minorUnits(value,3) ?? 0;
 const days = (a,b) => (Date.parse(b)-Date.parse(a))/86400000;
 const index = records => new Map(records.map(row=>[row.code,row]));
 const byKind = (state,kind) => state.stockRecords.filter(row=>row.kind==='stock-'+kind && !row.cancelled);
+const orderRoute=kind=>kind==='stock-work-order'?'work-order':kind==='stock-subcontract-order'?'subcontracting-order':undefined;
+
+// Each line delivered before billing owns a separate physical reference.
+// A later invoice can put that reference on any line, including a partial bill.
+export const saleMovement = move => move.type==='sale' ||
+  move.stockNote?.kind==='stock-delivery-note' && move.stockNote.phase==='delivery';
+
+export function saleReturnSource(move) {
+  if (move.qty<=0) return;
+  if (move.originNote) return {ref:move.originNote,lineNo:0};
+  if (move.type==='return_item') return {ref:move.invoice,lineNo:move.lineNo};
+}
 
 // The selected month may include fulfilments after the report date. Rebuild
 // the open lines as at the reporting cut-off before calculating projections.
@@ -22,13 +37,21 @@ export function stockPeriod(state,to) {
       const links=line.links.filter(link=>link.date<=to);
       return {...line,links,fulfilled:String(links.reduce((n,l)=>n+units(l.qty),0)/1000)};
     });
-    stockRecords.push({...record,lines,status:lines.some(l=>l.links.length)?'partial':'submitted'});
+    stockRecords.push({...record,lines,status:record.status==='stopped'?'stopped':lines.some(l=>l.links.length)?'partial':'submitted'});
   }
   return {...state,stockRecords,materialMoves:state.materialMoves.filter(row=>row.date<=to)};
 }
 
 function requests(view,state,to) {
   const rows=[];
+  if (view==='reserved-stock') for (const record of state.stockRecords) {
+    const plan=productionPlan(record,to);
+    if (!plan) continue;
+    const source=orderRoute(record.kind);
+    for (const {item,location,reserved} of plan.inputs) if (reserved)
+      rows.push({item,location,request:record.code,date:record.date,purpose:source || 'production',
+        remaining:reserved,source,status:'reserved'});
+  }
   for (const record of byKind(state,'request')) {
     if (!['submitted','partial'].includes(record.status)) continue;
     if (view==='reserved-stock' && !record.reserved) continue;
@@ -37,9 +60,12 @@ function requests(view,state,to) {
     for (const line of record.lines) {
       const qty=units(line.qty), fulfilled=units(line.fulfilled);
       if (qty<=fulfilled) continue;
-      rows.push({item:line.item,location:line.location,destination:line.to,qty,fulfilled,remaining:qty-fulfilled,
+      const reserved=heldUnits(record,line),picked=pickedUnits(record,line);
+      if (view==='reserved-stock' && !reserved) continue;
+      rows.push({item:line.item,location:line.location,destination:line.to,qty,fulfilled,
+        remaining:view==='reserved-stock'?reserved:qty-fulfilled,
         request:record.code,date:record.date,due:record.requiredBy,purpose:record.purpose,
-        delay:Math.max(0,days(record.requiredBy,to)),status:record.picked?'picked':record.reserved?'reserved':record.status});
+        delay:Math.max(0,days(record.requiredBy,to)),status:reserved?(picked===reserved?'picked':'reserved'):record.status});
     }
   }
   return rows;
@@ -83,6 +109,10 @@ function whereUsed(state,from) {
     if (row.kind==='stock-request') for (const line of row.lines)
       rows.push({item:line.item,request:row.code,source:'material-request',reference:row.code,
         qty:units(line.qty),date:row.date,location:line.location,destination:line.to});
+    const order=orderRoute(row.kind);
+    if (order && row.status!=='draft') for (const line of row.lines)
+      rows.push({item:line.item,source:order,reference:row.code,qty:units(line.qty),date:row.date,
+        location:row.source,destination:row.wip});
     if (row.kind==='stock-alternative') for (const item of [row.item,row.alternative])
       rows.push({item,source:'item-alternative',reference:row.code});
     if (row.kind==='stock-reorder')
@@ -99,8 +129,8 @@ function prices(view,state,bins,to,location) {
   const rates=byKind(state,'price').map(row=>({...row,price:row.code,
     status:row.disabled?'disabled':row.from>to?'future':row.to && row.to<to?'expired':'active'}));
   if (view==='price-list-rates') return rates;
-  const masters=index(state.items), active=new Map();
-  for (const price of rates) if (price.status==='active' && price.currency===state.baseCurrency) {
+  const masters=index(state.items), active=new Map(), currencies=stockPriceCurrencies(state,to);
+  for (const price of rates) if (price.status==='active' && currencies.has(price.currency)) {
     if (!active.has(price.item)) active.set(price.item,[]);
     active.get(price.item).push(price);
   }
@@ -144,7 +174,7 @@ export function productRows(view,state,{from,to,location,financial}) {
   if (view!=='recommended-reorder') return bins;
   const masters=index(state.items), demand=new Map();
   for (const move of state.materialMoves) {
-    if (move.date<from || move.qty>=0 || !['sale','consume'].includes(move.type)) continue;
+    if (move.date<from || move.date>to || move.qty>=0 || !['sale','consume','stock_issue'].includes(move.type)) continue;
     const id=key(move.item,move.location);
     demand.set(id,(demand.get(id)??0)-move.qty);
   }
@@ -166,7 +196,7 @@ export function serialCoverage(serial,master,override) {
 }
 
 export function splitCandidates(records,moves) {
-  const incoming=new Set(moves.filter(m=>m.qty>0 && ['purchase','open_stock'].includes(m.type)).map(movementKey));
+  const incoming=new Set(moves.filter(m=>m.qty>0 && ['purchase','open_stock','stock_receipt'].includes(m.type)).map(movementKey));
   return records.filter(row=>!row.cancelled && row.kind==='stock-bundle' && row.batch && incoming.has(movementKey(row)));
 }
 
@@ -214,20 +244,26 @@ export function traceRows(view,state,{from,to,batch}) {
     }
     return {rows:[...bins.values()]};
   }
+  const held=['available-batches','available-serials','serial-status'].includes(view) &&
+    productionTracking(state.stockRecords,to);
   if (view==='available-batches') {
     for (const row of batches.values()) {
       const status=batchStatus(row,to,horizon);
       if (status==='expired') continue;
-      for (const [location,qty] of row.bins) if (qty>0)
-        rows.push({item:row.item,batch:row.code,location,qty,status,expiry:row.expiry,manufactured:row.manufactured});
+      for (const [location,balance] of row.bins) {
+        const qty=balance-(held.batches.get(row.code)?.get(location) ?? 0);
+        if (qty>0) rows.push({item:row.item,batch:row.code,location,qty,status,expiry:row.expiry,manufactured:row.manufactured});
+      }
     }
     return {rows:rows.sort((a,b)=>(a.expiry || '9999').localeCompare(b.expiry || '9999'))};
   }
   if (view==='serial-batch-summary' || view==='serial-ledger') {
+    const conversions=new Map(state.materialMoves.filter(m=>m.conversion).map(m=>[movementKey(m),m.conversion]));
     for (const entry of history) {
       if (entry.date<from) continue;
+      const conversion=conversions.get(movementKey(entry));
       const movement={date:entry.date,item:entry.item,ref:entry.ref,batch:entry.batch,bundle:entry.code,
-        location:entry.location,destination:entry.to,type:entry.type};
+        location:entry.location,destination:entry.to,type:entry.type,...(conversion && {conversion})};
       if (view==='serial-ledger') {
         for (const serial of entry.serials) rows.push({...movement,serial,qty:Math.sign(entry.delta)*1000});
       } else rows.push({...movement,qty:entry.delta,serial:entry.serials.join(', '),serials:entry.serials.length});
@@ -240,9 +276,10 @@ export function traceRows(view,state,{from,to,batch}) {
     const terms=serialCoverage(serial,masters.get(serial.item),coverage.get(serial.code));
     const expiry=terms[field], batchExpiry=batches.get(serial.batch)?.expiry;
     if (field && !expiry) continue;
-    if (view==='available-serials' && (!serial.location || batchExpiry && batchExpiry<to)) continue;
+    const reserved=held && held.serials.has(serial.code);
+    if (view==='available-serials' && (!serial.location || reserved || batchExpiry && batchExpiry<to)) continue;
     const status=field ? batchStatus({expiry},to,horizon) : !serial.location ? 'issued' :
-      batchExpiry && batchExpiry<to ? 'expired' : 'available';
+      batchExpiry && batchExpiry<to ? 'expired' : reserved?'reserved':'available';
     rows.push({...serial,...terms,serial:serial.code,expiry:field?expiry:batchExpiry,status,
       daysLeft:expiry?days(to,expiry):undefined});
   }

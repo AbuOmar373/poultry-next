@@ -8,6 +8,10 @@ import { combineItemTaxes,itemTaxMatch,itemTaxSources,postedTemplates,draftItemT
 import { invoiceTemplates } from '../../../../public/sales-tax-templates.js';
 import { invoiceTax } from '../../../../public/professional-tax.js';
 import { accountLabel } from '../ledger/account-scope.js';
+import { discountedBill, installmentSettlement } from '../../../../public/installment-settlement.js';
+import { invoiceSchedule } from '../../../../public/stock-payment-terms.js';
+import { decimal, installmentLimit } from '../payments/allocation.js';
+import { installmentField, installmentLabel } from '../payments/installments.js';
 
 // Company headers come from the posting snapshot. Keep the trading party's
 // details on the individual document, separate from the company address.
@@ -42,13 +46,16 @@ export function invoicePayment({state,tr,E,field,nf,sf},type) {
   const cash = sf('cashAccount',tr('الحساب النقدي')+' · '+baseCurrency(state),accounts,state.accountingSettings.cashAccount);
   const purchase = type==='purchase';
   const paid = nf('paidAmount',purchase ? tr('المبلغ المدفوع') : tr('المبلغ المحصّل'));
+  const schedules=(state.setup ?? []).filter(t=>t.type==='payment_term').map(t=>({paymentSchedule:t.installments || [t]}));
+  const choice=installmentField(state,sf,tr,schedules);
   const label = purchase ? tr('سداد دفعة عند الاعتماد') : tr('تحصيل دفعة عند الاعتماد');
   const hint = purchase ? tr('يُنشأ سند صرف بتاريخ الفاتورة عند الاعتماد فقط. لا تُحفظ الدفعة في المسودة.') :
     tr('يُنشأ سند قبض بتاريخ الفاتورة عند الاعتماد فقط. لا تُحفظ الدفعة في المسودة.');
   return '<div class="sales-addresses"><label class="checkbox-row">'+
     '<input type="checkbox" name="includePayment" autocomplete="off">'+E(label)+'</label>'+
     '<div data-invoice-payment hidden><div class="form-grid">'+
-    field({...cash,disabled:true})+field({...paid,disabled:true,autocomplete:'off'})+'</div>'+
+    field({...cash,disabled:true})+field({...paid,disabled:true,autocomplete:'off'})+
+    choice.map(f=>field({...f,disabled:true})).join('')+'</div>'+
     '<p class="caption">'+E(hint)+'</p>'+
     '<div class="acc-line-totals" data-payment-preview role="status"></div></div></div>';
 }
@@ -68,13 +75,16 @@ export function receiptPreview(total,quote,precision,value,side='ar') {
   return {cash,balance:total.total-paid};
 }
 
-export function updateInvoicePayment({state,tr,E,M},form,total,quote,amount) {
-  const {includePayment,cashAccount,paidAmount} = form.elements;
+export function updateInvoicePayment(ctx,form,total,quote,amount) {
+  const {state,tr,E,M}=ctx;
+  const {includePayment,cashAccount,paidAmount,installmentNo,termRef,billDate,date} = form.elements;
   if (!includePayment) return '';
+  form.previewAllocations=undefined;
   form.querySelector('[data-invoice-payment]').hidden = cashAccount.disabled = paidAmount.disabled = !includePayment.checked;
   const output = form.querySelector('[data-payment-preview]');
   paidAmount.setCustomValidity('');
   if (!includePayment.checked) {
+    if (installmentNo) {installmentNo.value='';installmentNo.disabled=true;}
     delete paidAmount.dataset.edited;
     paidAmount.value = '';
     output.replaceChildren();
@@ -82,16 +92,48 @@ export function updateInvoicePayment({state,tr,E,M},form,total,quote,amount) {
   }
   const precision = quote?.precision ?? currencyPrecision(state);
   const purchase = form.dataset.type==='purchase';
+  const term=termRef?.value && state.setup.find(t=>t.type==='payment_term' && t.ref===termRef.value);
+  let bill;
+  if (term && total?.total && date.value) {
+    const balance=total.bookTotal ?? total.bookNet+total.bookTax;
+    bill={balance,total:balance,date:date.value,paid:0,side:purchase?'ap':'ar',
+      ...(quote && {foreign:{...quote,paid:0,total:total.total,balance:total.total}})};
+    bill.paymentSchedule=invoiceSchedule(bill,{term,billDate:billDate?.value});
+  }
+  if (installmentNo) {
+    installmentNo.disabled=installmentNo.closest('.field').hidden=!bill?.paymentSchedule?.length;
+    if (!term || installmentNo.value && Number(installmentNo.value)>(term.installments?.length ?? 1)) installmentNo.value='';
+    for (const option of installmentNo.options) if (option.value) {
+      const label=installmentLabel(ctx,bill,Number(option.value));
+      option.hidden=option.disabled=!label || !installmentLimit(bill,option.value);
+      option.textContent=label;
+    }
+  }
+  const selected=installmentNo?.value || undefined;
   paidAmount.closest('.field').querySelector('label').textContent =
-    (purchase ? tr('المبلغ المدفوع') : tr('المبلغ المحصّل'))+' · '+(quote?.currency ?? baseCurrency(state))+' *';
+    (bill ? tr('المبلغ قبل خصم السداد المبكر') : purchase ? tr('المبلغ المدفوع') : tr('المبلغ المحصّل'))+
+    ' · '+(quote?.currency ?? baseCurrency(state))+' *';
   paidAmount.step = paidAmount.min = String(1 / 10 ** precision);
-  paidAmount.max = ((total?.total ?? 0) / 10 ** precision).toFixed(precision);
+  paidAmount.max = decimal(bill?installmentLimit(bill,selected):total?.total ?? 0,precision);
   if (!paidAmount.dataset.edited) paidAmount.value = total?.total ? paidAmount.max : '';
   const preview = receiptPreview(total,quote,precision,paidAmount.value,purchase ? 'ap' : 'ar');
-  const error = preview ? '' : purchase ? tr('أدخل مبلغ سداد موجبًا ضمن إجمالي الفاتورة وبدقة عملتها.') :
+  if (preview && bill) {
+    const gross=total.total-preview.balance;
+    const plan=installmentSettlement(bill,{date:date.value,amount:gross,installmentNo:selected,basePrecision:currencyPrecision(state)});
+    if (plan) {
+      form.previewAllocations=plan.allocations;
+      preview.discounted=plan.discounted;
+      // An immediate settlement always uses the invoice's own quote.
+      if (plan.discounted) preview.cash=discountedBill(bill,gross,plan.discounted).balance;
+    }
+  }
+  const error = preview && (!bill || form.previewAllocations && preview.cash) ? '' :
+    preview && bill ? tr('راجع القسط والمبلغ المتبقي بعد الخصم.') :
+    purchase ? tr('أدخل مبلغ سداد موجبًا ضمن إجمالي الفاتورة وبدقة عملتها.') :
     tr('أدخل مبلغ تحصيل موجبًا ضمن إجمالي الفاتورة وبدقة عملتها.');
   paidAmount.setCustomValidity(error);
   output.innerHTML = error ? '<span class="bad">'+E(error)+'</span>' :
+    (preview.discounted?'<span>'+E(tr('خصم السداد المبكر'))+' '+amount(preview.discounted)+'</span>':'')+
     '<span>'+E(purchase ? tr('صافي السداد') : tr('صافي التحصيل'))+' '+M(preview.cash)+'</span>'+
     '<strong>'+E(tr('الرصيد بعد السند'))+' '+amount(preview.balance)+'</strong>';
   return error;

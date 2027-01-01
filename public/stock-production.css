@@ -1,0 +1,94 @@
+.stock-order-progress {
+  display: inline-grid;
+  gap: 5px;
+  min-width: 100px;
+  font-variant-numeric: tabular-nums;
+}
+.stock-order-progress progress {
+  width: 100%;
+  height: 6px;
+  border: none;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--line);
+  color: var(--green, #258059);
+  accent-color: var(--green, #258059);
+}
+.stock-order-progress progress::-webkit-progress-bar { background: var(--line); }
+.stock-order-progress progress::-webkit-progress-value { background: currentColor; }
+.stock-order-progress progress::-moz-progress-bar { background: currentColor; }
+
+.stock-order-preview {
+  margin-block: 14px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.stock-order-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px 12px;
+  font-size: 14px;
+}
+.stock-order-material {
+  border-block-start: 1px solid var(--line);
+  margin-block-start: 10px;
+  padding-block-start: 10px;
+}
+.stock-order-material small { color: var(--muted); }
+.stock-order-preview .table-wrap { margin-block-start: 12px; }
+.stock-order-preview .table-wrap table { min-width: 0; }
+.stock-order-preview :is([data-plan-incoming],[data-plan-contracts]),
+.stock-plan-supplier + .stock-plan-supplier {
+  padding-block-start: 14px;
+  margin-block-start: 14px;
+  border-block-start: 1px solid var(--line);
+}
+.stock-plan-supplier { min-width: 0; overflow-wrap: anywhere; }
+.stock-plan-supplier .stock-order-heading {
+  margin-block: 8px;
+  padding-inline-start: 10px;
+  border-inline-start: 3px solid var(--green);
+}
+.stock-plan-supplier .stock-order-heading span { color: var(--muted); }
+.stock-order-preview [data-plan-incoming] > .caption { margin-block-end: 0; }
+@media (min-width: 761px) {
+  #dialog:has(form[id^="stock-production-"] .stock-order-preview) {
+    width: min(840px, 96vw);
+  }
+}
+@media (max-width: 760px) {
+  #dialog[open].dialog form[id^="stock-production-"] .form-foot {
+    margin-inline: 0;
+    padding-inline: 0;
+    flex-wrap: wrap;
+  }
+  #dialog form[id^="stock-production-"] .form-foot .btn { min-width: 0; flex: 1 1 auto; padding-inline: 8px; }
+  .stock-order-preview { padding: 10px; }
+}
+
+.stock-output-row, .stock-output-summary {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 12px;
+  align-items: end;
+  min-width: 0;
+}
+.stock-output-row { margin: 12px 0; }
+.stock-output-row .field, .stock-output-row :is(input,select,.number-stepper) { min-width: 0; }
+.stock-output-summary strong { align-self: center; text-align: end; color: var(--green); }
+.stock-output-row [data-output-delete] { justify-self: start; }
+.stock-output-options fieldset { padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: white; }
+@media (min-width: 850px) {
+  #dialog:has(#stock-supply-bom) { width: min(850px,94vw); }
+  .stock-order-material .stock-output-row { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .stock-order-material .stock-output-row:has(.field:nth-child(4)) { grid-template-columns: repeat(4,minmax(0,1fr)); }
+}
+@media (max-width: 560px) {
+  .stock-output-row, .stock-output-summary { grid-template-columns: minmax(0,1fr); }
+  .stock-output-summary strong { text-align: start; }
+}

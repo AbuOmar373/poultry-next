@@ -1,12 +1,14 @@
 import { batchStatus, movementKey, stockTrace, traceBalances, unassignedStock } from '../../../public/stock-trace.js';
 import { stockControls } from './shared.js';
+import { qualityValues,qualityDecision } from '../../../public/stock-quality.js';
+import { saleMovement, saleReturnSource } from '../../../public/stock-products.js';
 
 const viewKind = { 'serial-and-batch-bundle':'bundle','quality-inspection':'quality','packing-slip':'packing' };
 
 // Keep the physical line key for submission. A single-line sale uses line
 // zero, but a return can explicitly name its first line as line one.
 export function unpackedStock(records,moves) {
-  const available=new Map(moves.filter(m=>m.type==='sale').map(m=>[movementKey(m),-m.qty]));
+  const available=new Map(moves.filter(saleMovement).map(m=>[movementKey(m),-m.qty]));
   const subtract=(ref,lineNo,qty)=>{
     let key=movementKey({ref,lineNo});
     if (lineNo===1 && !available.has(key)) key=movementKey({ref});
@@ -14,7 +16,10 @@ export function unpackedStock(records,moves) {
     if (rest>0) available.set(key,rest);
     else available.delete(key);
   };
-  for (const m of moves) if (m.type==='return_item' && m.qty>0) subtract(m.invoice,m.lineNo,m.qty);
+  for (const m of moves) {
+    const source=saleReturnSource(m);
+    if (source) subtract(source.ref,source.lineNo,m.qty);
+  }
   for (const row of records) if (row.kind==='stock-packing' && !row.cancelled) subtract(row.ref,row.lineNo,row.qty);
   return available;
 }
@@ -26,6 +31,8 @@ export function createTools(ui) {
   const titles=()=>({quality:tr('فحص الجودة'),packing:tr('قائمة التعبئة'),batch:tr('الدفعات المخزنية'),
     bundle:tr('حزمة التسلسل والدفعة'),settings:tr('إعدادات المخزون')});
   const accepted=r=>r.result==='accepted'?tr('مقبول'):tr('مرفوض');
+  const inspectionType=key=>({incoming:tr('فحص وارد'),outgoing:tr('فحص صادر'),process:tr('فحص أثناء التشغيل')})[key];
+  const criterionLabel=c=>c.manual?tr('قرار يدوي'):c.formula || c.expected || c.min+' – '+c.max;
   const unit=code=>model.state.inventory.find(i=>i.code===code)?.unit;
   const quantity=r=>Q(r.qty)+' '+E(unit(r.item));
   const componentLabel=m=>m?.bundle ? tr('حزمة المنتج')+' '+m.bundle+' · '+tr('الصنف')+' ' : '';
@@ -42,7 +49,9 @@ export function createTools(ui) {
       [tr('التنبيه قبل الصلاحية بالأيام'),F(row.expiryDays)],
       [tr('اشتراط فحص الجودة قبل التعبئة'),E(row.requireInspection?tr('نعم'):tr('لا'))],
     ];
-    if (finance) facts.push([tr('طريقة التقييم'),E(model.state.valuationMethod)]);
+    if (finance) facts.push([tr('طريقة التقييم'),E(model.state.valuationMethod)],
+      [tr('السماح بسعر صرف مختلف عن إشعار الاستلام'),E(row.allowReceiptRateChange?tr('نعم'):tr('لا'))],
+      [tr('اقتراح سعر يوم الفاتورة عند فوترة أمر الشراء مباشرة'),E(row.purchaseInvoiceDateRate?tr('نعم'):tr('لا'))]);
     const controls=finance ? btn(tr('تعديل'),'stock-tool-settings','','primary','edit'):'';
     const links=finance ? `<a class="btn small" href="${E(ui.routing.withPeriod('/accounts/settings?desk=professional&section=company'))}">${E(tr('الشركة'))}</a>`:'';
     return header(titles().settings,model.state.name,controls)+
@@ -131,8 +140,12 @@ export function createTools(ui) {
     const parts=new Map(model.state.materialMoves.filter(m=>m.bundle).map(m=>[movementKey(m),m]));
     const product=r=>componentLabel(parts.get(movementKey(r)))+itemName(r.item);
     const statuses={active:tr('معتمدة'),cancelled:tr('ملغاة')};
-    const records=rows(kind).filter(r=>matches(params,r.code,r.ref,r.item,product(r),r.batch,r.serials,r.note,r.carrier,r.inspection) &&
-      (!params.get('status') || params.get('status')===(r.cancelled?'cancelled':'active'))).sort((a,b)=>b.date.localeCompare(a.date));
+    if (quality) Object.assign(statuses,{accepted:tr('فحوص مقبولة'),rejected:tr('فحوص مرفوضة')});
+    const status=params.get('status');
+    const records=rows(kind).filter(r=>matches(params,r.code,r.ref,r.item,product(r),r.batch,r.serials,r.serial,r.note,r.carrier,
+      r.inspection,r.inspectedBy,inspectionType(r.inspectionType),r.sampleBundle) &&
+      (!status || status===(r.cancelled?'cancelled':'active') || quality && !r.cancelled && status===r.result))
+      .sort((a,b)=>b.date.localeCompare(a.date));
     const columns=bundle?[tr('رقم الدفعة'),tr('الأرقام التسلسلية')]:quality?[tr('الفحص'),tr('النتيجة')]:[tr('عدد الطرود'),tr('الناقل')];
     const cells=r=>bundle?[r.batch?trace(r.batch):'—',E(r.serials.join(' · ')||'—')]:quality?[E(r.inspection),pill(accepted(r),r.result==='accepted'?'closed':'open')]:
       [F(r.packages),E(r.carrier||'—')];
@@ -155,6 +168,7 @@ export function createTools(ui) {
   }
   function dialog(action,id,preset) {
     if (action==='stock-tool-assign') return dialog('stock-tool-bundle','',id);
+    if (action==='stock-tool-inspect') return dialog('stock-tool-quality','',id);
     const kind=action.slice('stock-tool-'.length);
     if (kind==='cancel' || kind==='detail') {
       const [type,code]=JSON.parse(id),row=rows(type).find(r=>r.code===code);
@@ -166,13 +180,22 @@ export function createTools(ui) {
       const source=model.state.materialMoves.find(m=>movementKey(m)===movementKey(row));
       if(source?.bundle) details.push([tr('حزمة المنتج'),E(source.bundle)]);
       if(type==='packing') details.push([tr('عدد الطرود'),F(row.packages)],[tr('الناقل'),E(row.carrier)]);
-      if(type==='quality') details.push([tr('الفحص'),E(row.inspection)],[tr('النتيجة'),E(accepted(row))]);
+      if(type==='quality') {
+        details.push([tr('الفحص'),E(row.inspection)],[tr('النتيجة'),E(accepted(row))]);
+        if(row.inspectionType) details.push([tr('نوع الفحص'),E(inspectionType(row.inspectionType))],
+          [tr('حجم العينة'),Q(row.sampleSize)+' '+E(unit(row.item))],
+          [tr('الفاحص'),E(row.inspectedBy)],[tr('تاريخ الفحص'),E(row.inspectedOn)]);
+        if(row.sampleBundle) details.push([tr('حزمة العينة'),refText(row.sampleBundle)]);
+        if(row.batch) details.push([tr('رقم الدفعة'),trace(row.batch)]);
+        if(row.serial) details.push([tr('الرقم التسلسلي'),trace(row.serial,'serial')]);
+      }
       if(type==='bundle') details.push([tr('رقم الدفعة'),E(row.batch)],[tr('الأرقام التسلسلية'),E(row.serials.join(' · '))]);
       if(row.note) details.push([tr('ملاحظة / سبب الحركة'),E(row.note)]);
       if(row.cancelled) details.push([tr('سبب الإلغاء'),E(row.reason)]);
       const readings=row.readings ? table([tr('المعيار'),tr('حدود القبول'),tr('القراءات'),tr('النتيجة')],
-        row.readings.map(r=>[E([r.name,r.unit].filter(Boolean).join(' · ')),E(r.expected || r.min+' – '+r.max),
-          E(r.samples.join(' · ')),pill(r.accepted?tr('مقبول'):tr('مرفوض'),r.accepted?'closed':'open')])) : '';
+        row.readings.map(r=>[E([r.name,r.unit].filter(Boolean).join(' · ')),`<bdi>${E(criterionLabel(r))}</bdi>`,
+          E(r.samples.join(' · '))+(r.mean!=null && r.samples.length>1?`<br><small>${E(tr('المتوسط'))} · ${E(r.mean)}</small>`:''),
+          pill(r.accepted?tr('مقبول'):tr('مرفوض'),r.accepted?'closed':'open')])) : '';
       return ui.fields.dialog(titles()[type],row.code,`<article class="stock-paper"><h2>${E(titles()[type])}</h2>${list(details)}${readings}</article>${print()}`);
     }
     let row,fields,hint='',remaining;
@@ -183,7 +206,9 @@ export function createTools(ui) {
       row=settings();
       fields=[sf('location',tr('مستودع الطلبات الافتراضي'),locations(),row.location,false),
         nf('expiryDays',tr('التنبيه قبل الصلاحية بالأيام'),row.expiryDays,'1'),
-        flag('requireInspection',tr('اشتراط فحص الجودة قبل التعبئة'),row.requireInspection?'yes':'no')];
+        flag('requireInspection',tr('اشتراط فحص الجودة قبل التعبئة'),row.requireInspection?'yes':'no'),
+        flag('allowReceiptRateChange',tr('السماح بسعر صرف مختلف عن إشعار الاستلام'),row.allowReceiptRateChange?'yes':'no'),
+        flag('purchaseInvoiceDateRate',tr('اقتراح سعر يوم الفاتورة عند فوترة أمر الشراء مباشرة'),row.purchaseInvoiceDateRate?'yes':'no')];
     } else if(kind==='batch') {
       row=rows('batch').find(r=>r.code===id);
       fields=[ref('BATCH'),sf('item',tr('الصنف'),chooseItems(),row?.item),
@@ -196,7 +221,15 @@ export function createTools(ui) {
       const options=materialMoves.filter(available).reverse().map(m=>[
         movementKey(m),[m.date,m.ref,m.lineNo,model.TYPE[m.type],componentLabel(m)+itemName(m.item),locName(m.location),available(m)/1000,unit(m.item)].filter(Boolean).join(' · ')]);
       if (!options.length) return ui.fields.dialog(titles()[kind],'',ui.widgets.empty(tr('لا توجد حركات مطابقة'),tr('سجّل الحركة أولًا ثم اربطها بالطلب.')));
-      const initial=remaining?.get(preset);
+      let initial=remaining?.get(preset);
+      if (kind==='quality' && preset) {
+        const move=materialMoves.find(m=>movementKey(m)===preset);
+        if (!move) return;
+        const accepted=rows('quality').filter(c=>!c.cancelled && movementKey(c)===preset && c.result==='accepted');
+        const returned=move.stockNote ? materialMoves.filter(m=>m.type==='return_item' && m.invoice===move.ref)
+          .reduce((sum,m)=>sum+Math.abs(m.qty),0) : 0;
+        initial=Math.max(0,Math.abs(move.qty)-returned-accepted.reduce((sum,c)=>sum+c.qty,0));
+      }
       fields=[ref(({packing:'PK',quality:'QC',bundle:'SBB'})[kind]),nf('qty',tr('الكمية'),initial?initial/1000:'','0.001','0.001'),
         {...sf('movement',tr('بند الحركة'),options,preset),full:true}];
       if(kind==='bundle') {
@@ -204,6 +237,8 @@ export function createTools(ui) {
         fields.push(sf('batch',tr('رقم الدفعة'),rows('batch').map(r=>[r.code,r.code+' · '+itemName(r.item)]),'',false),
           {...tf('serials',tr('الأرقام التسلسلية'),'',false,tr('اكتب كل قيمة في سطر مستقل.')),type:'textarea',maxLength:16000,full:true});
       } else if(kind==='quality') {
+        fields.push({...nf('sampleSize',tr('حجم العينة'),'','0.001','0.001',tr('اتركه فارغًا لفحص كامل الكمية.')),required:false},
+          sf('sampleBundle',tr('حزمة العينة'),[],'',false),sf('serial',tr('الرقم التسلسلي'),[],'',false));
         if (templates.length) {
           hint=tr('يُحدّد القالب النتيجة من القراءات. افصل القراءات الرقمية بفواصل، حتى عشر قراءات لكل معيار.');
           fields.push(sf('template',tr('قالب فحص الجودة'),templates.map(r=>[r.code,r.name]),'',false));
@@ -211,8 +246,12 @@ export function createTools(ui) {
         fields.push(tf('inspection',tr('الفحص')),sf('result',tr('النتيجة'),
           [['accepted',tr('مقبول')],['rejected',tr('مرفوض')]]));
         const parameters=new Set(templates.flatMap(t=>t.criteria.map(c=>c.parameter)));
-        for(const param of rows('quality-inspection-parameter')) if(parameters.has(param.code))
+        for(const param of rows('quality-inspection-parameter')) if(parameters.has(param.code)) {
           fields.push({...tf('reading-'+param.code,[param.name,param.unit].filter(Boolean).join(' · '),'',true,' '),maxLength:250});
+          if (templates.some(t=>t.criteria.some(c=>c.parameter===param.code && c.manual)))
+            fields.push(sf('decision-'+param.code,tr('قرار يدوي')+' · '+param.name,
+              [['accepted',tr('مقبول')],['rejected',tr('مرفوض')]]));
+        }
       }
       else {
         if(settings().requireInspection) hint=tr('يجب قبول الكمية في فحص الجودة قبل التعبئة.');
@@ -221,9 +260,57 @@ export function createTools(ui) {
       fields.push(noteField());
     }
     const snapshot=templates.length ? {code:JSON.stringify(templates.map(t=>[t.code,t.version]))} : row;
-    ui.fields.dialog(titles()[kind],hint,formHTML(action,fields,'',attrs(snapshot)));
+    const preview=kind==='quality'?'<div class="stock-check-preview" aria-live="polite" hidden></div>':'';
+    ui.fields.dialog(titles()[kind],hint,formHTML(action,fields,preview,attrs(snapshot)));
     const form=document.getElementById(action);
     if (form?.elements.movement) {
+      const show=(input,visible)=>{ input.closest('.field').hidden=input.disabled=!visible; };
+      const sample=form.elements.sampleSize;
+      const sampleBundle=form.elements.sampleBundle;
+      const serial=form.elements.serial;
+      function choices(input,options) {
+        const before=input.value;
+        input.length=1;
+        for (const [value,label] of options) input.add(new Option(label,value));
+        if (options.some(([value])=>value===before)) input.value=before;
+        show(input,!!options.length);
+      }
+      function updateSample(move) {
+        const bundles=move?rows('bundle').filter(b=>!b.cancelled && movementKey(b)===movementKey(move)):[];
+        choices(sampleBundle,bundles.map(b=>[b.code,[b.batch,b.code,b.qty/1000,unit(b.item)].filter(Boolean).join(' · ')]));
+        const selected=bundles.find(b=>b.code===sampleBundle.value);
+        choices(serial,(selected?.serials ?? []).map(s=>[s,s]));
+        if (selected) form.elements.qty.max=String(selected.qty/1000);
+        if (serial.value) sample.value='1';
+        sample.readOnly=!!serial.value;
+        sample.step=sample.min=form.elements.qty.step;
+        sample.max=form.elements.qty.value || form.elements.qty.max;
+      }
+      function evaluate() {
+        const output=form.querySelector('.stock-check-preview');
+        const current=templates.find(t=>t.code===form.elements.template?.value);
+        if (!current) { output.hidden=true; return; }
+        let ready=true,rejected=false;
+        for (const criterion of current.criteria) {
+          const input=form.elements['reading-'+criterion.parameter];
+          const manual=form.elements['decision-'+criterion.parameter]?.value;
+          const hint=input.closest('.field').querySelector('small');
+          hint.textContent=criterionLabel(criterion);
+          input.setCustomValidity('');
+          if (!input.value || (criterion.manual && !manual)) { ready=false; continue; }
+          try {
+            const {accepted,mean}=qualityDecision(criterion,qualityValues(criterion,input.value),manual);
+            if (!accepted) rejected=true;
+            hint.textContent+=' · '+(accepted?tr('مقبول'):tr('مرفوض'))+
+              (mean!=null?' · '+tr('المتوسط')+' '+mean:'');
+          } catch {
+            input.setCustomValidity(tr('راجع القراءات وحدود المعيار.'));
+            ready=false;
+          }
+        }
+        output.hidden=!ready;
+        output.innerHTML=E(tr('النتيجة'))+' '+pill(rejected?tr('مرفوض'):tr('مقبول'),rejected?'open':'closed');
+      }
       function updateReadings(item) {
         const select=form.elements.template;
         if (!select) return;
@@ -235,19 +322,20 @@ export function createTools(ui) {
         if (required) select.value=required.code;
         else if(select.selectedOptions[0]?.disabled) select.value='';
         const current=templates.find(t=>t.code===select.value);
-        const show=(input,visible)=>{ input.closest('.field').hidden=input.disabled=!visible; };
         show(form.elements.inspection,!current);
         show(form.elements.result,!current);
         for(const input of form.querySelectorAll('input[name^="reading-"]')) {
           const c=current?.criteria.find(c=>c.parameter===input.name.slice(8));
           show(input,!!c);
-          if(c) input.closest('.field').querySelector('small').textContent=c.expected || c.min+' – '+c.max;
+          const manual=form.elements['decision-'+input.name.slice(8)];
+          if(manual) show(manual,!!c?.manual);
         }
+        evaluate();
       }
       const update=()=>{
         const selected=model.state.materialMoves.find(m=>movementKey(m)===form.elements.movement.value);
         if(templates.length) updateReadings(selected?.item);
-        if(!selected) return;
+        if(!selected) { if(sample) updateSample(); return; }
         const batch=form.elements.batch;
         if(batch) {
           const allowed=new Set(rows('batch').filter(r=>r.item===selected.item).map(r=>r.code));
@@ -258,9 +346,17 @@ export function createTools(ui) {
         const item=model.state.items.find(i=>i.code===selected.item);
         const whole=item?.wholeUnit || model.state.units.find(u=>u.code===item?.unitCode)?.wholeUnit;
         form.elements.qty.step=form.elements.qty.min=whole?'1':'0.001';
+        if(sample) updateSample(selected);
       };
       form.addEventListener('draft-restored',update);
       form.elements.template?.addEventListener('change',update);
+      if (sample) {
+        sampleBundle.addEventListener('change',update);
+        serial.addEventListener('change',update);
+        form.elements.qty.addEventListener('input',()=>{sample.max=form.elements.qty.value || form.elements.qty.max;});
+        form.addEventListener('input',evaluate);
+        form.addEventListener('change',evaluate);
+      }
       form.elements.movement.addEventListener('change',update);
       update();
     }
@@ -273,11 +369,13 @@ export function createTools(ui) {
     if(movement) [values.ref,values.lineNo]=JSON.parse(movement);
     if(kind==='quality' && values.template) {
       const template=rows('quality-inspection-template').find(t=>t.code===values.template);
-      values.templateVersion=template.version;
+      values.templateVersion=new Map(JSON.parse(form.dataset.original)).get(template.code);
       values.readings=template.criteria.map(c=>{
         const key='reading-'+c.parameter, reading=values[key];
+        const decision=values['decision-'+c.parameter];
         delete values[key];
-        return {parameter:c.parameter,values:c.expected?[reading]:reading.split(/[,،]/).map(v=>v.trim())};
+        delete values['decision-'+c.parameter];
+        return {parameter:c.parameter,values:qualityValues(c,reading),...(c.manual && {decision})};
       });
     }
     return ui.stock.save({kind:'stock-'+kind,code:kind==='settings'?'settings':code,version,values});
