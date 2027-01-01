@@ -28,6 +28,8 @@ RUN --mount=type=bind,target=/context \
     fi
 
 FROM base AS runtime
+# Chromium needs a UTF-8 filesystem locale to preserve Arabic download names.
+ENV LANG=C.UTF-8
 ENV NODE_ENV=production FARM_CHROMIUM_PATH=/usr/bin/chromium FARM_DATA_DIR=/app/data
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates chromium fonts-noto-core fonts-liberation python3 libgomp1 \
