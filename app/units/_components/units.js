@@ -123,6 +123,8 @@ export function createUnitDesk({
     </div>`;
   }
   function fields(unit, fixedCategory = false, prefix = '') {
+    const description=farm().stockRecords?.find(r=>r.kind==='stock-custom-fields' && r.code==='stock-uom')
+      ?.standard?.find(f=>f.fieldname==='description');
     const optional = (name, label, maxLength, extra = {}) =>
       field({ id: prefix + 'unit-' + name, name, label, value: unit[name], maxLength, required: false, ...extra });
     const check = (name, text, checked, help, attrs = '') => `<label class="item-check">
@@ -133,7 +135,8 @@ export function createUnitDesk({
         ${nameField(unit, prefix)}
         ${optional('symbol', tr('الرمز'), 30)}
         ${optional('commonCode', tr('الرمز المشترك'), 3, { help: tr('رمز الوحدة وفق معيار UN/CEFACT، مثل KGM للكيلوجرام.') })}
-        ${optional('description', tr('الوصف'), 2000, { type: 'textarea' })}
+        ${description?.hidden?'':optional('description',description?.label || tr('الوصف'),2000,
+          {type:'textarea',readOnly:description?.role_read_only || description?.read_only,help:description?.description})}
       </div>
       <div class="item-stack">
         ${categoryField(unit, fixedCategory, prefix)}

@@ -524,6 +524,8 @@ export function createItemDesk({
   }
 
   function editorTabs(item) {
+    const description=farm().stockRecords?.find(r=>r.kind==='stock-custom-fields' && r.code==='stock-item')
+      ?.standard?.find(f=>f.fieldname==='description');
     const input = (name, label, options = {}) =>
       field({ name, label, value: item[name], required: false, ...options });
     const number = (name, label, step = 1, max) => input(name, label, { type: 'number', min: 0, step, max });
@@ -576,7 +578,8 @@ export function createItemDesk({
             '',
             number('standardRate', tr('سعر البيع القياسي (ريال)') + ' · ' + tr('وحدة المخزون'), '0.0001'),
             input('brand', tr('العلامة التجارية')),
-            input('description', tr('الوصف'), { type: 'textarea', maxLength: 2000, full: true }),
+            description?.hidden?'':input('description',description?.label || tr('الوصف'),{type:'textarea',
+              maxLength:2000,full:true,readOnly:description?.role_read_only || description?.read_only,help:description?.description}),
           ),
       ],
       [

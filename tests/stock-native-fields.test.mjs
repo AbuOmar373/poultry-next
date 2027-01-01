@@ -141,3 +141,37 @@ test('تقييد كمية بند طلب المواد يترك الملاحظات
   assert.equal(updated.note,'صحيح');
   assert.equal(Number(updated.lines[0].qty),2);
 });
+
+test('تحمي صلاحيات الوصف بطاقة الصنف ووحدة القياس عند الإدخال من شاشة البيانات الأساسية',async t=>{
+  const {staff,command,state,api}=await setup(t,'master-desc');
+  await staff('accountant');
+  const access={standard:[{fieldname:'description',accountant_access:'none'}]};
+  for (const code of ['stock-item','stock-uom']) await command(kind,code,0,access);
+  const master=(type,value,status=201,role='owner',originalCode)=>api('master',{kind:type,value,originalCode},status,role);
+  const unit=await master('unit',{name:'وحدة خاصة',description:'secret-UOM-A'});
+  const item={code:'STK',name:'صنف خاص',group:'other',unit:unit.name};
+  await master('item',{...item,description:'secret-SKU-A'});
+  const accountant=await state('accountant');
+  assert.ok(!JSON.stringify(accountant).includes('secret-SKU-A'));
+  assert.ok(!JSON.stringify(accountant).includes('secret-UOM-A'));
+  await master('item',{...item,code:'ATTEMPT',description:'forged'},403,'accountant');
+  await master('item',{...item,description:'altered'},403,'accountant',item.code);
+  const changed=await master('item',{...item,weightUom:unit.name},200,'accountant',item.code);
+  assert.ok(!JSON.stringify(changed).includes('secret-SKU-A'));
+  assert.equal((await state()).items.find(i=>i.code==='STK').description,'secret-SKU-A');
+  const before=accountant.units.find(u=>u.code===unit.code);
+  await master('unit',{...before,description:'altered'},403,'accountant',unit.code);
+  const saved=await master('unit',{...before,symbol:'س'},200,'accountant',unit.code);
+  assert.ok(!JSON.stringify(saved).includes('secret-UOM-A'));
+  assert.equal((await state()).units.find(u=>u.code===unit.code).description,'secret-UOM-A');
+});
+
+test('تطبق صلاحية اسم المستودع على الدليل والترجمة والإدخال السريع',async t=>{
+  const {staff,command,api}=await setup(t,'private-warehouse');
+  await staff('accountant');
+  await command(kind,'stock-warehouse',0,{standard:[{fieldname:'warehouse_name',accountant_access:'read'}]});
+  await command('stock-warehouse','SILO',0,{name:'نقل',originalName:'الصومعة'},403,'accountant');
+  await api('locations',{code:'STORE',name:'نقل'},403,'accountant');
+  await api('input-text',{kind:'location',key:'SILO',fields:{name:'نقل'}},403,'accountant');
+  await command('stock-warehouse','SILO',0,{name:'الصومعة',originalName:'الصومعة',city:'جدة'},200,'accountant');
+});
