@@ -7,7 +7,6 @@ import {payableAdvanceSources} from '../parties/receivable-ledger.js';
 
 const index = rows=>new Map(rows?.filter(row=>row.ref).map(row=>[row.ref,row]));
 const partyAccounts = new Set(['112','211','212','AD1','AD2','BG1']);
-const advanceAccounts = new Set(['AD1','AD2']);
 const sideType = {ar:'customer',ap:'supplier'};
 
 // Each wallet defines its unit precision. A market quote is available only
@@ -60,7 +59,7 @@ function invoiceLines(state,bills) {
   return lines;
 }
 
-function invoiceUnits(e,entry,line,bill,source,change) {
+function invoiceUnits(e,entry,line,bill,source,change,original) {
   const f=change?.foreign ?? source?.foreign ?? bill?.foreign;
   if (!f || !bill) return;
   const account=line.account;
@@ -69,7 +68,7 @@ function invoiceUnits(e,entry,line,bill,source,change) {
   else if (account==='113' || account==='213') amount=f.tax;
   else if (e.type==='return_item') {
     if (account===e.cashAccount) amount=f.refund;
-    else if (account==='405') amount=f.net;
+    else if (bill.side==='ar' && account===(original?.postedCompanyAccounts?.defaultIncomeAccount || '405')) amount=f.net;
     // A supplier return removes stock at moving average cost, not the
     // original purchase price. Leave its stock and variance in book units.
   } else if (entry.lines.some(l=>l.account===bill.account)) amount=f.net;
@@ -111,6 +110,8 @@ export function ledgerSource(state,tr=String,TYPE={},through) {
     if (accountType==='Receivable') sides.set(code,'ar');
     if (accountType==='Payable') sides.set(code,'ap');
   }
+  const advanceAccounts=new Set(['AD1','AD2']);
+  for (const row of state.collections?.advances ?? []) if (row.advanceAccount) advanceAccounts.add(row.advanceAccount);
   const isPartyAccount=id=>partyAccounts.has(id) || sides.has(id);
   const specificParty=new WeakMap();
   function headerParty(doc) {
@@ -140,7 +141,7 @@ export function ledgerSource(state,tr=String,TYPE={},through) {
     const {ref,date}=entry;
     const event=events.get(ref);
     const e=entry.event ?? (event?.date && event.date!==date ? undefined : event);
-    const code=e?.type || (ref.startsWith('DEP-') && entry.lines.some(l=>l.account==='139')?'depreciation':'automatic');
+    const code=e?.type || (ref.startsWith('DEP-')?'depreciation':'automatic');
     const reversed=code==='reverse_journal';
     const origin=reversed?e.journalRef:ref;
     const manual=code==='journal' || reversed;
@@ -151,7 +152,7 @@ export function ledgerSource(state,tr=String,TYPE={},through) {
     const allocation=entry.allocation ?? allocations.get(ref);
     const settlement=entry.settlement ?? settlements.get(ref);
     const remittance=entry.remittance ?? remittances.get(ref);
-    const advance=entry.advance ?? (line.account==='AD1'?payableAdvance({account:line.account,ref}):null) ??
+    const advance=entry.advance ?? (advanceAccounts.has(line.account)?payableAdvance({account:line.account,ref}):null) ??
       advances.get(allocation?.advance ?? allocation?.source ?? e?.transactionRef ?? ref);
     const movement=entry.movement ?? movements.get(ref);
     const change=entry.noteAmounts ?? changes.get(ref);
@@ -165,7 +166,7 @@ export function ledgerSource(state,tr=String,TYPE={},through) {
     const side=bill?.side ?? advance?.side ?? e?.direction ?? sides.get(account);
     const voucherParty=source?.party || w?.party || doc?.party || bill?.party || advance?.party ||
       allocation?.party || payment?.party || related?.party || events.get(e?.transactionRef)?.party || '';
-    const voucherPartyType=!voucherParty?'':account==='AD1' && advance?.employee?'other':partyKind(account,side,w);
+    const voucherPartyType=!voucherParty?'':isAdvance && advance?.employee?'other':partyKind(account,side,w);
     const hasParty=partyAccount || manual && (source?.party || w?.line===i+1 || !w && headerParty(doc));
     const partyType=hasParty?voucherPartyType:'';
     const partyKey=partyType ? (isAdvance && advance?.key) || bill?.partyKey || advance?.key ||
@@ -185,6 +186,7 @@ export function ledgerSource(state,tr=String,TYPE={},through) {
     const subtype=manual && (doc?.voucherType || (e.transfer?'contra':e.opening?'opening':'journal'));
     const voucherType=types[code] || entry.desc?.split(' · ')[0] || types.automatic;
     const meta={voucherCode:code,voucherType,voucherRef:payment?.ref || ref,
+      ...(line.fxControl && {fxControl:line.fxControl}),
       subtypeCode:subtype || '',voucherSubtype:subtype && subtypes[subtype] || '',
       systemNote:code==='credit_note' || code==='debit_note',
       partyType,party,partyKey,partyRef,voucherParty,voucherPartyType,
@@ -201,7 +203,7 @@ export function ledgerSource(state,tr=String,TYPE={},through) {
       if (currency && currency!==base) units={currency,precision,fxRate,
         amount:minorUnits(net.invoiceAmount || (Number(net.debit)?net.debit:net.credit),precision)};
     } else if (code==='sale' || code==='purchase' || change) {
-      units=invoiceUnits(e,entry,line,bill,source,change);
+      units=invoiceUnits(e,entry,line,bill,source,change,events.get(e.invoice));
     } else if (account==='FX1' && movement?.units) {
       const wallet=wallets.get(movement.fxAccount),rate=rates.get(movement.rateRef);
       const paymentFx=settlement ?? remittance ?? payment;

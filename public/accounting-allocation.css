@@ -1,0 +1,50 @@
+.cca-desk { margin-block-end:16px; }
+.cca-desk .cca-filters { grid-template-columns:minmax(0,1.2fr) minmax(0,.85fr) repeat(2,minmax(0,1.2fr)) minmax(136px,1fr) auto; }
+.cca-desk .cca-filters label:first-child { grid-column:auto; }
+.cca-desk .cca-filters label { min-width:0; }
+.cca-card header > div,.cca-card .acc-link { min-width:0; overflow-wrap:anywhere; }
+.cca-card h3 { margin:0; }
+.cca-card .cca-valid { margin-block:10px 6px; font-weight:600; color:var(--green); }
+.cca-card .cca-danger,.cca-editor [data-cca-op=remove] { color:var(--bad); }
+.cca-card progress { width:100%; height:8px; accent-color:var(--green); appearance:none; border:0; border-radius:10px; background:var(--line); }
+.cca-card progress::-webkit-progress-bar { background:var(--line); border-radius:10px; }
+.cca-card progress::-webkit-progress-value { background:var(--green); border-radius:10px; }
+.cca-editor .field { min-width:0; }
+.cca-editor .cca-head,.cca-editor .cca-total { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; }
+.cca-editor .cca-head { padding-block:14px 8px; margin-top:17px; border-top:1px solid var(--line); }
+.cca-editor h3 { margin:0; }
+.cca-editor .actions { flex-wrap:wrap; gap:6px; }
+.cca-editor input:read-only { background:var(--bg); color:var(--muted); }
+.cca-editor .cca-row { display:grid; align-items:end; grid-template-columns:auto minmax(0,1.6fr) minmax(0,1fr) minmax(0,.85fr) auto; gap:12px; border-bottom:1px solid var(--line); padding-block:12px; }
+.cca-editor .cca-row .stax-index { margin-bottom:6px; }
+.cca-editor .cca-row .actions { min-height:42px; }
+.cca-editor .cca-row .btn { width:33px; min-height:33px; font-size:1.18rem; padding:0; }
+.cca-editor .cca-row .icon { width:16px; height:16px; }
+.cca-editor .cca-amount { display:grid; gap:7px; }
+.cca-editor .cca-amount small { color:var(--muted); }
+.cca-editor .cca-amount output { display:grid; align-items:center; min-height:42px; font-weight:650; color:var(--green); }
+.cca-editor .num { white-space:normal; }
+.cca-editor .cca-total { padding:12px 14px; margin:12px 0 7px; border-radius:10px; background:var(--light); color:var(--green); font-variant-numeric:tabular-nums; }
+.cca-editor .cca-total.bad { color:var(--bad); background:#fff0ee; }
+.cca-editor .callout { margin-top:10px; }
+@media(max-width:1250px) {
+  .cca-desk .cca-filters { grid-template-columns:repeat(3,minmax(0,1fr)); }
+}
+@media(max-width:760px) {
+  .cca-desk .cca-filters { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .cca-desk .cca-filters label:first-child,.cca-filters .actions { grid-column:1/-1; }
+  .cca-card li { gap:4px 8px; grid-template-columns:auto minmax(0,1fr) auto; }
+  .cca-card progress { order:4; grid-column:2/-1; }
+  .cca-editor .cca-row { gap:6px 10px; align-items:end; grid-template-columns:minmax(0,1.1fr) minmax(0,1fr); }
+  .cca-editor .cca-row .field:first-of-type { grid-column:1/-1; grid-row:2; }
+  .cca-editor .cca-row .actions { grid-column:2; grid-row:1; justify-content:flex-end; flex-wrap:nowrap; }
+  .cca-editor .form-foot { flex-wrap:wrap; }
+  .cca-editor .form-foot .btn,.cca-editor .cca-head .btn { white-space:normal; padding-inline:10px; }
+}
+@media print {
+  .cca-filters,.cca-desk .actions,.cca-desk .btn { display:none !important; }
+  .cca-card,.cca-card li { break-inside:avoid; }
+  .cca-desk,.cca-desk .stax-cards { display:block; }
+  .cca-card { margin-block:14px !important; }
+  .accounting:has(.cca-print) > :not(.cca-desk),.cca-desk:has(.cca-print) > :not(.stax-cards),.cca-desk:has(.cca-print) .cca-card:not(.cca-print) { display:none !important; }
+}

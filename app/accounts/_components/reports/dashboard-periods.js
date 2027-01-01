@@ -67,9 +67,9 @@ export function fiscalSeries(ctx,data,id,keys) {
     const quarter = Math.floor((monthNumber(period.month)-monthNumber(data.from))/3)+1;
     const label = interval==='monthly' ? period.month : interval==='quarterly' ? 'Q'+quarter :
       data.fy.name || data.fy.code || data.from.slice(0,4);
-    if (rows.at(-1)?.label!==label) rows.push({label,start:period.month,end:period.month,values:keys.map(()=>0)});
+    if (rows.at(-1)?.label!==label) rows.push({label,start:period.first ?? period.month,values:keys.map(()=>0)});
     const row = rows.at(-1);
-    row.end = period.month;
+    row.end = period.last ?? period.month;
     keys.forEach((key,i)=>{ row.values[i]+=period[key]; });
   }
   return {rows,interval};

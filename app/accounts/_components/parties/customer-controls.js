@@ -34,7 +34,7 @@ export function customerControls(ctx,f) {
   const groups=grouping(tr);
   const quick=select('csMode',tr('نوع الكشف'),f.mode,modes)+date('glFrom',tr('من تاريخ'),f.from)+
     date('glTo',tr('إلى تاريخ'),f.to)+list('party',f.payable?(employees?tr('الأطراف'):tr('الموردون')):tr('العملاء'));
-  const accounts=[...f.controls].filter(code=>code!==f.advanceAccount).map(code=>[code,
+  const accounts=[...f.controls].filter(code=>!f.advanceAccounts.has(code)).map(code=>[code,
     [code,state.accounts?.[code]?.[0]].filter(Boolean).join(' · ')]);
   const type=f.payable?select('csType',tr('نوع الطرف'),f.partyType,
     [['supplier',tr('مورد')],['other',tr('موظف أو طرف آخر')]]):'';

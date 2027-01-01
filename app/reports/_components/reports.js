@@ -1,5 +1,6 @@
 import { currencyPrecision, moneyScale } from '../../../public/base-currency.js';
 import { renderCostCards } from './cost-card.js';
+import { valuationCaption } from '../../inventory/_components/stock-fields.js';
 export function createReports(ui) {
   const { model } = ui;
   const { tr } = ui.i18n;
@@ -193,7 +194,7 @@ export function createReports(ui) {
       ) +
       panel(
         tr('مخزون المواد حتى نهاية الفترة'),
-        tr('الأصناف لا تخلط عند حساب المتوسط المتحرك'),
+        valuationCaption(model.state, tr) || tr('الأصناف لا تخلط عند حساب المتوسط المتحرك'),
         table(
           [tr('الصنف'), tr('الكمية'), tr('وحدة المخزون'), tr('ما يعادله بالوحدات الأخرى'), tr('القيمة')],
           model.state.inventory.map((i) => [E(i.name), Q(i.qty), E(i.unit), stockUnits.equivalents(i), M(i.value)]),

@@ -1,3 +1,4 @@
+import { postingCenter, postingCenterOptions } from '../../../../public/center-options.js';
 import {baseCurrency,currencyPrecision} from '../../../../public/base-currency.js';
 import {collectRowDimensions,dimensionDefinitions,dimensionKey,rowPrefix} from '../../../../public/accounting-dimensions.js';
 import {salesTaxAccounts,purchaseTaxAccounts} from '../../../../public/sales-tax-accounts.js';
@@ -72,7 +73,7 @@ function editorRow(ctx,accounts,row,i,count) {
   const controls=(key,title,disabled,icon='')=>'<button type="button" class="btn small" data-stax-op="'+key+
     '" aria-label="'+E(title+' · '+num)+'" title="'+E(title)+'"'+(disabled?' disabled':'')+'>'+
     (icon?I(icon):E(title))+'</button>';
-  const centers=state.setup.filter(c=>c.type==='cost_center' && !c.isGroup).map(c=>[c.ref,c.name+' · '+c.ref]);
+  const centers=postingCenterOptions(state);
   const dimensions=dimensionDefinitions(state).filter(rule=>!rule.disabled).map(rule=>{
     const options=rule.options.filter(o=>!o.disabled).map(o=>[o.code,o.name+' · '+o.code]);
     return field({...sf(rowPrefix(i)+dimensionKey(rule.code),rule.name,options,row.dimensions?.[rule.code],false),
@@ -208,7 +209,7 @@ function mountEditor(ctx,form,accounts,initial,templates) {
   const add=form.querySelector('[data-stax-add]');
   const error=form.querySelector('.form-error');
   const input=name=>form.elements.namedItem(name);
-  const centers=new Map(ctx.state.setup.filter(c=>c.type==='cost_center').map(c=>[c.ref,c.date]));
+  const centers=new Map(ctx.state.setup.filter(postingCenter).map(c=>[c.ref,c.date]));
   const filterCenters=()=>{
     for (const select of form.querySelectorAll('select[name^="center"]')) {
       for (const option of select.options) option.disabled=!option.selected && centers.get(option.value)>input('date').value;

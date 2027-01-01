@@ -405,12 +405,36 @@ export function installChoiceSearch(root, { details, jumpRows, navigate, icon, c
   }
 
   // The advanced search dialog is mounted outside the app root.
-  const owns = el => root.contains(el) || (mobile.matches && el.closest?.('#choice-advanced'));
-  document.addEventListener('mousedown', (e) => {
-    if (e.button !== 0 || !owns(e.target) || !(supported(e.target) || (mobile.matches && editable(e.target)))) return;
+  const owns = el => root.contains(el) || el.closest?.('#choice-advanced');
+  const isChoice = el => (supported(el) || editable(el)) && owns(el);
+  // Block the native picker on press, but keep the field under the pointer
+  // until click. Inserting the editor earlier sends the click to a wrapping
+  // label, which focuses the select again and steals input from the editor.
+  function preventNativePicker(e) {
+    if (e.button === 0 && e.pointerType !== 'touch' && isChoice(e.target)) e.preventDefault();
+  }
+  document.addEventListener('pointerdown', preventNativePicker, { capture: true, signal });
+  document.addEventListener('mousedown', preventNativePicker, { capture: true, signal });
+
+  // WebKit can drop the click after a cancelled touch pointerdown. Cancel
+  // only a completed tap, before the browser focuses the native picker or
+  // sends a synthetic click. Scrolling and multi-touch remain native.
+  let tap;
+  document.addEventListener('touchstart', (e) => {
+    tap = e.touches.length === 1 && isChoice(e.target) ? e.touches[0] : null;
+  }, { capture: true, passive: true, signal });
+  document.addEventListener('touchcancel', () => { tap = null; }, { capture: true, signal });
+  document.addEventListener('touchend', (e) => {
+    const start = tap;
+    tap = null;
+    if (!start || e.touches.length || !e.cancelable || e.defaultPrevented ||
+        start.target !== e.target || !isChoice(e.target)) return;
+    const end = e.changedTouches[0];
+    if (Math.hypot(end.clientX - start.clientX, end.clientY - start.clientY) > 10) return;
     e.preventDefault();
-    if (!mobile.matches) open(e.target, e.target);
-  }, { signal });
+    open(e.target, e.target);
+  }, { capture: true, passive: false, signal });
+
   document.addEventListener('click', (e) => {
     if (!owns(e.target)) return;
     const multi = mobile.matches && e.target.closest('details.gl-multi > summary');
@@ -418,11 +442,10 @@ export function installChoiceSearch(root, { details, jumpRows, navigate, icon, c
       e.preventDefault();
       return openChecklist(multi.parentElement, mobile, signal);
     }
-    if (supported(e.target) || (mobile.matches && editable(e.target))) {
+    if (isChoice(e.target)) {
       e.preventDefault();
       return open(e.target, e.target);
     }
-    if (editable(e.target)) return open(e.target, e.target);
     const trigger = e.target.closest('[data-choice-list], [data-jump]');
     if (trigger?.hasAttribute('data-jump')) open(trigger);
     else if (trigger) {

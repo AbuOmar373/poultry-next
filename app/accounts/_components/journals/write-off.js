@@ -28,7 +28,7 @@ export function writeOffLines(invoices,side,offset,precision) {
   const total = invoices.reduce((sum,bill)=>sum+bill.balance,0);
   if (!Number.isSafeInteger(total) || !invoices.length || invoices.length>99 || !offset) return [];
   const ar = side==='ar';
-  const lines = invoices.map(bill=>({account:ar?'112':'211',reference:bill.ref,party:bill.party,
+  const lines = invoices.map(bill=>({account:bill.account || (ar?'112':'211'),reference:bill.ref,party:bill.party,
     ...(bill.foreign && {invoiceAmount:decimal(bill.foreign.balance,bill.foreign.precision)}),
     [ar?'credit':'debit']:decimal(bill.balance,precision)}));
   lines.push({account:offset,[ar?'debit':'credit']:decimal(total,precision)});
@@ -91,8 +91,10 @@ export function attachWriteOff(ctx,form,side,replaceLines) {
       M(bill.balance)]);
     const heads = [tr('تحديد'),tr('رقم الفاتورة'),tr('الطرف'),tr('تاريخ الاستحقاق'),tr('المبلغ بالعملة الأجنبية'),
       tr('الرصيد الدفتري')+' · '+baseCurrency(state)];
+    const defaultAccount=state.professional?.find(r=>r.kind==='company')?.writeOffAccount;
+    const expense=ctx.offsets.ar.some(([id])=>id===defaultAccount)?defaultAccount:'519';
     options.innerHTML = '<div class="je-bills">'+table(heads,rows,{compact:true})+'</div>'+
-      field(sf('jeOffset',tr('حساب الشطب'),ctx.offsets[basis],basis==='ar'?'519':'406',false))+
+      field(sf('jeOffset',tr('حساب الشطب'),ctx.offsets[basis],basis==='ar'?expense:'406',false))+
       '<p class="caption">'+E(tr('ستحل البنود المحددة محل البنود الحالية. عند الاعتماد يُشطب كامل المتبقي من كل فاتورة.'))+'</p>'+
       '<div class="je-footer"><output aria-live="polite"></output><button type="button" class="btn small primary" data-je-apply>'+
       E(tr('إدراج بنود الشطب'))+'</button></div>';

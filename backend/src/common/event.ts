@@ -3,6 +3,7 @@ import type { FarmContext } from './context.js';
 import { allowedTypes, finance, requireRole } from './permissions.js';
 
 export abstract class EventDto {
+  tracking?: Array<{ item?: string; batch?: string; qty?: string | number; serials?: string | string[] }>;
   date!: string;
   ref!: string;
   note?: string;
@@ -22,7 +23,7 @@ export abstract class EventDto {
 const financialFields = [
   'center', 'book', 'project', 'termRef', 'taxTemplate', 'itemTaxTemplate', 'itemTaxRevision', 'paymentMode', 'journalTemplate', 'noticeType',
   'amendedFrom', 'listRate', 'discountRate', 'purchaseOrder', 'supplierBill', 'billDate',
-  'billingAddress', 'shippingAddress', 'contactName', 'contactPhone', 'terms',
+  'billingAddress', 'shippingAddress', 'contactName', 'contactPhone', 'terms', 'branch',
   'customerGroup', 'supplierGroup', 'taxCategory', 'useForShoppingCart', 'taxRevision', 'taxRule', 'withholdingCategory', 'withholdingGroup',
   'billingCity', 'billingCounty', 'billingState', 'billingZipcode', 'billingCountry',
   'shippingCity', 'shippingCounty', 'shippingState', 'shippingZipcode', 'shippingCountry',

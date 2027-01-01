@@ -10,6 +10,7 @@ import {
   ReconcilePaymentsDto,
   AccountingSettingsDto,
   ProfessionalSettingsDto,
+  CostCenterDto,
   VoidEventDto,
 } from './dto/accounting.dto.js';
 import { AccountingService } from './accounting.service.js';
@@ -38,6 +39,12 @@ export class AccountingController {
   @Post('accounting/settings')
   saveSettings(@Context() ctx: FarmContext, @Body() body: AccountingSettingsDto) {
     return this.accounting.saveSettings(ctx, body);
+  }
+
+  @Post('accounting/cost-center')
+  @TranslatedInput()
+  saveCostCenter(@Context() ctx: FarmContext, @Body() body: CostCenterDto) {
+    return this.accounting.saveCostCenter(ctx, body);
   }
 
   @Post('accounting/professional')

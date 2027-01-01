@@ -1,3 +1,4 @@
+import { postingCenter } from './center-options.js';
 import {currencyPrecision} from './base-currency.js';
 import {minorUnits} from './invoice-currency.js';
 import {descriptionPattern,formulaAmount} from './bank-rule-expressions.js';
@@ -6,7 +7,7 @@ import {normalizeSearch} from './search-text.js';
 export const rulePreferences=Object.freeze({transferDays:3,automatic:true,partyMatching:false,fuzzy:false});
 export const ruleAccount=a=>!a.isGroup && !a.disabled && !a.frozen && a.manual && !a.cash;
 export const transferAccount=a=>!a.isGroup && !a.disabled && !a.frozen && a.cash;
-export const ruleCenter=a=>a.type==='cost_center' && !a.isGroup && !a.disabled;
+export const ruleCenter=postingCenter;
 export const ruleLimit=100;
 export const checkLimit=8;
 export const lineLimit=18;

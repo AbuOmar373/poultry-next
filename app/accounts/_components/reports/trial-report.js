@@ -1,7 +1,7 @@
 import {statementBooks} from './statement-books.js';
 import {ledgerPostings} from './gl-report.js';
 import {trialTree} from './trial-tree.js';
-import {trialEnd,trialYears} from '../../../../public/trial-filters.js';
+import {trialEnd,reportYears,selectedYear} from '../../../../public/trial-filters.js';
 import {dimensionDefinitions,dimensionKey} from '../../../../public/accounting-dimensions.js';
 import {ledgerDate} from '../../../../public/ledger-filters.js';
 import {baseCurrency} from '../../../../public/base-currency.js';
@@ -14,14 +14,14 @@ function period(ctx,from,interactive) {
   const start=state.start || state.history[0].month+'-01';
   const ceiling=ctx.today?.() ?? '2099-12-31';
   const limit=min(ceiling,trialEnd(state.month));
-  const years=trialYears(state).map(y=>({...y,first:max(start,y.from+'-01'),last:min(ceiling,trialEnd(y.to))}))
-    .filter(y=>y.first<=y.last);
-  const month=params.get('tbYear') || params.get('tbFrom')?.slice(0,7) || state.month;
-  const year=years.find(y=>y.from<=month && y.to>=month) ?? years.at(-1);
+  const years=reportYears(state,start,ceiling);
+  const selected=selectedYear(years,params.get('tbYear'));
+  const day=params.get('tbFrom') || params.get('tbTo') || limit;
+  const year=selected ?? years.find(y=>y.first<=day && y.last>=day) ?? years.at(-1);
   let error='';
-  if (!year || params.has('tbYear') && year.from!==params.get('tbYear'))
+  if (!year || params.has('tbYear') && !selected)
     error=tr('اختر سنة مالية متاحة للمزرعة.');
-  const defaultFirst=interactive && !params.has('from') ? year?.first : max(start,from+'-01');
+  const defaultFirst=year && (interactive && !params.has('from') || from===year.from) ? year.first : max(start,from+'-01');
   const first=params.get('tbFrom') || defaultFirst;
   const last=params.get('tbTo') || (year ? min(limit,year.last) : limit);
   if (!error && (!ledgerDate(first) || !ledgerDate(last) || first>last || last>limit || first<start ||

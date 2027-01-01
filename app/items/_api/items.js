@@ -32,6 +32,13 @@ export function itemValue(form) {
       for (const key of ['enableDeferredExpense', 'deferredExpenseMonths', 'enableDeferredRevenue', 'deferredRevenueMonths'])
         delete data[key];
     } else data.itemDefaults = row.company ? [row] : [];
+    const toggle = form.elements.enableSalePackaging;
+    if (toggle?.checked && !toggle.disabled) {
+      const { trayUnit, trayItem, cartonUnit, cartonItem } = data;
+      data.salePackaging = { trayUnit, trayItem };
+      if (cartonUnit || cartonItem) Object.assign(data.salePackaging, { cartonUnit, cartonItem });
+    } else if (toggle?.defaultChecked) data.salePackaging = null;
+    for (const key of ['enableSalePackaging', 'trayUnit', 'trayItem', 'cartonUnit', 'cartonItem']) delete data[key];
     for (const name of unitDefaults) data[name] = form.elements[name].value;
     delete data.altUnit;
     delete data.factor;

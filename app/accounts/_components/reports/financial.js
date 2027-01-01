@@ -8,7 +8,7 @@ import {statementScope} from './statement-report.js';
 import {profitPeriod} from '../../../../public/profit-filters.js';
 import { moneyScale } from '../../../../public/base-currency.js';
 import { splitEntry } from '../../../../public/center-allocation.js';
-import { fiscalYearAt } from '../../../../public/fiscal-year.js';
+import { fiscalMonthEnd, fiscalStart, fiscalYearAt } from '../../../../public/fiscal-year.js';
 import { accountLabel } from '../ledger/account-scope.js';
 import { centerScope } from '../ledger/cost-centers.js';
 import { dimensionControls, dimensionReport } from '../ledger/custom-dimensions.js';
@@ -23,7 +23,8 @@ const active = (row) => row.opening || row.debit || row.credit;
 const accountLink = ({ account, name, number }) => ({ account, text: accountLabel({ code:account, number, name }) });
 const subtotal = (...cells) => cells.map((value) => ({ bold: true, value }));
 
-function period(state, from, dimensions, custom, operating, scopedEntries) {
+function period(state, from, dimensions, custom, operating, scopedEntries, dates) {
+  const first = dates?.glFrom || from + '-01';
   const events = new Map(state.events.map((event) => [event.ref, event]));
   const numbers = new Map(state.chartOfAccounts?.map(row => [row.code, row.number]));
   const accounts = new Map(state.trial.map(({ account, name, group }) => [
@@ -35,12 +36,13 @@ function period(state, from, dimensions, custom, operating, scopedEntries) {
   const journal = scopedEntries ?? (centers ? state.journal.flatMap(splitEntry) :
     byLine ? state.journal.flatMap(dimensionEntries) : state.journal);
   for (const entry of journal) {
+    if (dates && entry.date > dates.glTo) continue;
     if (operating && entry.periodClosing) continue;
     if ((custom && !custom.matches(entry)) || (centers && !centers.has(entry.center))) continue;
     const event = events.get(entry.ref);
     // Opening documents belong to opening balances even in the first month.
     // Generated month-end entries have no source document.
-    const opening = scopedEntries ? entry.opening : entry.date < from + '-01' || (
+    const opening = scopedEntries ? entry.opening : entry.date < first || (
       event?.date === entry.date && (event.type.startsWith('open_') || event.opening));
     if (!opening) entries.push(entry);
     for (const line of entry.lines) {
@@ -184,12 +186,18 @@ function comparison(state, from, tr) {
   };
 }
 
-export function periodStart({ state, params }, count = 1) {
+function reportEnd({state,today}) {
+  const day=today?.();
+  return day && day.slice(0,7)===state.month ? day : fiscalMonthEnd(state.month);
+}
+
+export function periodStart(ctx, count = 1) {
+  const {state,params}=ctx;
   const requested = params.get('from');
   if (state.history.some(r => r.month === requested)) return requested;
   // A fiscal-year link can start before the farm's first recorded month.
   if (requested && requested < state.history[0].month) return state.history[0].month;
-  const year = fiscalYearAt(state, state.month);
+  const year = fiscalYearAt(state, reportEnd(ctx));
   return (year && state.history.find(r => r.month >= year.from)?.month) || state.history.slice(-count)[0].month;
 }
 
@@ -220,7 +228,7 @@ function scopedTable(view,state,tr,scope,postings) {
 
 function report(view, ctx) {
   const {state,tr,params}=ctx;
-  const from = periodStart({ state, params }, view === 'comparison' ? 12 : 1);
+  const from = periodStart(ctx, view === 'comparison' ? 12 : 1);
   if ((view==='balance-sheet' || view==='cash-flow') && params.has('plFrom') && params.has('plTo'))
     return relatedStatement(view,ctx,from);
   if (view === 'comparison') return { from, ...comparison(state, from, tr) };
@@ -228,17 +236,23 @@ function report(view, ctx) {
   const dimensions = { ...custom?.filters };
   const center = params.get('center');
   if (custom && center && state.setup?.some(e => e.type === 'cost_center' && e.ref === center)) dimensions.center = center;
-  const data = period(state, from, dimensions, custom, view==='profit-and-loss' || view==='financial-ratios');
+  // The compact CSV and ratios share the exact start used by the matrix.
+  // Keep an explicit month filter as a calendar month.
+  const glTo=reportEnd(ctx);
+  const year=!params.has('from') && fiscalYearAt(state,glTo);
+  const glFrom=year && year.from===from && fiscalStart(year);
+  const dates=glFrom && glFrom>from+'-01' ? {glFrom:glFrom<state.start?state.start:glFrom,glTo} : undefined;
+  const data = period(state, from, dimensions, custom, view==='profit-and-loss' || view==='financial-ratios',undefined,dates);
   switch (view) {
-    case 'profit-and-loss': return { from, dimensions, ...profitLoss(data, tr) };
-    case 'balance-sheet': return { from, dimensions, ...balanceSheet(data, tr) };
-    case 'cash-flow': return { from, dimensions, ...cashFlow(data, state, tr) };
-    case 'financial-ratios': return { from, ...ratios(data, state, tr) };
+    case 'profit-and-loss': return { from, dates, dimensions, ...profitLoss(data, tr) };
+    case 'balance-sheet': return { from, dates, dimensions, ...balanceSheet(data, tr) };
+    case 'cash-flow': return { from, dates, dimensions, ...cashFlow(data, state, tr) };
+    case 'financial-ratios': return { from, dates, ...ratios(data, state, tr) };
     default: throw new TypeError('Unknown financial report');
   }
 }
 
-export function renderFinancialTable(view, ctx, { from, account, options, heads, sub, lines, total, dimensions, scope }, exporting) {
+export function renderFinancialTable(view, ctx, { from, account, options, heads, sub, lines, total, dimensions, scope, dates }, exporting) {
   const { state, tr, E, F, M, panel, table, monthName, link, btn, pill } = ctx;
   if (scope?.error) return exporting?ctx.toast?.(scope.error,true):
     panel(scope.error,'',link(view,tr('مسح الفلاتر'),{}));
@@ -259,7 +273,7 @@ export function renderFinancialTable(view, ctx, { from, account, options, heads,
     if (typeof v === 'number') return scope?'<bdi class="num">'+E(F(v/scale,scope.fxPrecision))+'</bdi>':M(v === 0 ? 0 : v);
     if (typeof v === 'string') return E(v);
     if (v.bold) return '<strong>' + cell(v.value) + '</strong>';
-    if (v.account) return link('general-ledger', v.text, { account: v.account, ...(from ? { from } : {}), ...dimensions, ...scope?.gl });
+    if (v.account) return link('general-ledger', v.text, { account: v.account, ...(from ? { from } : {}), ...dimensions, ...dates, ...scope?.gl });
     if (v.ref) return btn(v.text, 'detail', v.ref, 'small ghost');
     if (v.percent !== undefined) return '<span class="num">' + E(F(v.percent, 2)) + '%</span>';
     if (v.units !== undefined) return '<span class="num">' + E(F(v.units, Number.isInteger(v.units) ? 0 : 3)) + '</span>';
@@ -278,7 +292,7 @@ export function renderFinancialTable(view, ctx, { from, account, options, heads,
     if (options.length) controls += filter('center',rule?.name || tr('مركز تكلفة'),dimensions.center ?? '',[['',tr('الكل')],...options]);
     controls += dimensionControls(state, tr, filter, dimensions);
   }
-  const title = scope?scope.first+' – '+scope.last:
+  const title = scope?scope.first+' – '+scope.last:dates?dates.glFrom+' – '+dates.glTo:
     !from || from === state.month ? monthName(state.month) : monthName(from) + ' – ' + monthName(state.month);
   if (scope) {
     const labels=new Map([['center',tr('مركز تكلفة')],['project',tr('المشروع')],

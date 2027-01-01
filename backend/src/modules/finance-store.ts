@@ -6,6 +6,7 @@ import type { PurchaseHoldDto } from './purchases/dto/purchases.dto.js';
 import type {
   AccountingSettingsDto,
   ProfessionalSettingsDto,
+  CostCenterDto,
   ImportAccountingDto,
   ReconcilePaymentsDto,
   SaveBudgetDto,
@@ -36,7 +37,7 @@ import type { ConfirmTaxDocumentDto, DiscardTaxDraftDto, PrepareTaxDocumentDto }
 // Provider calls and PDF generation run only after commit. A network import
 // resumes inside a fresh transaction that checks the user's session again.
 type Resume = (work: (store: FarmStore, user: FarmUser) => Promise<unknown>) => Promise<unknown>;
-type ProviderJob = (resume: Resume) => Promise<unknown>;
+export type ProviderJob = (resume: Resume) => Promise<unknown>;
 
 interface Report {
   month: string;
@@ -134,6 +135,7 @@ export interface FinanceStore {
   saveClearances(mode: Mode, body: SaveClearancesDto, actor: string, lang: string): Promise<{ count: number }>;
   updateClearanceDates(mode: Mode, body: BankClearanceDto, actor: string, lang: string): Promise<{ count: number }>;
   saveAccountingSettings(mode: Mode, body: AccountingSettingsDto, actor: string): Promise<object | null>;
+  saveCostCenter(mode: Mode, body: CostCenterDto, actor: string, lang: string): Promise<object | null>;
   saveProfessional(mode: Mode, body: ProfessionalSettingsDto, actor: string): Promise<object | null>;
   settings(mode: Mode, body: FarmSettingsDto, actor: string, lang: string, t: Translate): Promise<FarmSettingsDto>;
   salesDraft(mode: Mode, body: InvoiceDraftDto, actor: string, lang: string): Promise<object | null>;

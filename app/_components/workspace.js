@@ -39,7 +39,7 @@ export function createShell(ui) {
     return model.navigation.filter(([id]) =>
       id === 'subscription'
         ? owner()
-        : finance() || ['dashboard', 'flocks', 'inventory', 'daily', 'settings'].includes(id),
+        : id === 'stock' ? ui.permissions.wh() : finance() || ['dashboard', 'flocks', 'inventory', 'daily', 'settings'].includes(id),
     );
   }
   // Only change the sidebar in place. Drawing the workspace again would reset open forms.
@@ -78,8 +78,9 @@ export function createShell(ui) {
       const active = model.page === id;
       return `<a href="${E(href)}" class="${active ? 'active' : ''}" data-action="nav" data-value="${id}" aria-label="${E(label)}" ${active ? 'aria-current="page"' : ''}>${I(icon)}<span>${E(label)}</span></a>`;
     }
-    let navButtons = nav.map(([id, label, icon]) => navLink(id, label, icon)).join('');
+    let navButtons = nav.filter(([id]) => id !== 'stock').map(([id, label, icon]) => navLink(id, label, icon)).join('');
     if (finance()) navButtons += navLink('professional', tr('متقدم'), 'calculator', navURL('accounts', 'professional'));
+    else if (ui.permissions.wh()) navButtons += navLink('stock', tr('متقدم'), 'stock');
     return { html: `<div class="nav-label">${tr('مساحة العمل')}</div><nav class="nav">${navButtons}</nav>` };
   }
   // Native month inputs follow the browser's language instead of the app's.
@@ -112,8 +113,9 @@ export function createShell(ui) {
     writeURL(ui.masters.masterDesks[model.page] && farmPage(location.pathname) === model.page ? withPeriod(address()) : currentURL());
     const jumpButton = `<button type="button" data-jump class="jump-search" aria-label="${tr('البحث السريع')}"
       aria-keyshortcuts="Control+k Meta+k">${I('search')}<span>${tr('البحث السريع')}</span><kbd dir="ltr">${/Mac/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</kbd></button>`;
-    const professional = model.page === 'accounts' && isProfessional(model.accountingPath);
-    const navigation = professional ? professionalNavigation(ui) : regularNavigation(nav);
+    const professional = model.page === 'stock' || model.page === 'accounts' && isProfessional(model.accountingPath);
+    const navigation = model.page === 'stock' ? ui.stock.navigation() : professional ? professionalNavigation(ui) : regularNavigation(nav);
+    if (professional) navigation.html = ui.stock.modules() + navigation.html;
     const brand = `<div class="brandmark">${I('egg')}</div>
       <div class="brand-name"><b>${tr('بيّاض')}</b><small>${tr('إدارة وتكاليف المزرعة')}</small></div>`;
     const links = jumpButton + navigation.html;
@@ -157,6 +159,7 @@ export function createShell(ui) {
       ui.masters.masterDesks[model.page].mounted?.();
       syncWorkspaceLinks(root.querySelector('.workspace'));
     }
+    if (model.page === 'stock') syncWorkspaceLinks(root.querySelector('.workspace'));
     if (professional || model.sidebarCollapsed) {
       const sidebar = root.querySelector('.sidebar');
       const active = sidebar.querySelector('[aria-current="page"]');

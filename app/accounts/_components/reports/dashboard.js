@@ -42,7 +42,6 @@ function cards(ctx,data,layout) {
 function chartModels(ctx,data) {
   const {tr} = ctx;
   const labels = titles(tr);
-  const fiscal = data.fiscalMonths[0]?.month ?? data.from;
   const ageing = [tr('غير مستحق'),tr('0–30 يومًا'),tr('31–60 يومًا'),tr('61–90 يومًا'),tr('91–120 يومًا'),tr('أكثر من 120 يومًا')];
   const invoice = (id,view,icon,empty)=>{
     const series = timeline(ctx,data,id);
@@ -53,7 +52,7 @@ function chartModels(ctx,data) {
   const bank = timeline(ctx,data,'bank');
   const wallet = data.bankAccount?.startsWith('fx:');
   return [
-    {id:'profit',wide:true,icon:'chart',view:'profit-and-loss',filters:{from:fiscal},
+    {id:'profit',wide:true,icon:'chart',view:'profit-and-loss',filters:{plFrom:data.first,plTo:data.cutoff},
       labels:[tr('الإيرادات'),tr('المصروفات'),tr('صافي النتيجة')],
       ...fiscalSeries(ctx,data,'profit',['income','expense','result']),
       empty:tr('ستظهر هنا إيرادات السنة المالية ومصروفاتها وصافي الربح أو الخسارة.')},
@@ -61,11 +60,11 @@ function chartModels(ctx,data) {
     invoice('sales','sales-invoices','sale',tr('ستظهر هنا قيمة فواتير العملاء قبل الضريبة.')),
     age('ar','receivables',tr('لا توجد فواتير عملاء مفتوحة في تاريخ التقرير.')),
     age('ap','payables',tr('لا توجد فواتير موردين مفتوحة في تاريخ التقرير.')),
-    {id:'budget',wide:true,icon:'calculator',view:'budget',filters:{section:'budget-variance'},
+    {id:'budget',wide:true,icon:'calculator',view:'budget',filters:{section:'budget-variance',...data.budgetRange},
       labels:[tr('الموازنة'),tr('المصروفات الفعلية')],...fiscalSeries(ctx,data,'budget',['budget','actual']),
       empty:data.hasBudget ? tr('لا توجد مصروفات أو مبالغ مخططة في الفترة.') : tr('أضف موازنة لمقارنة المصروفات الفعلية بالمبالغ المخططة.')},
     {id:'bank',wide:true,icon:'bank',view:wallet?'currency-ledger':'general-ledger',
-      filters:wallet?{fxAccount:data.bankAccount.slice(3)}:{account:data.bankAccount,from:bank.start.slice(0,7)},
+      filters:wallet?{fxAccount:data.bankAccount.slice(3)}:{account:data.bankAccount,glFrom:bank.start,glTo:bank.end},
       labels:[tr('الرصيد المصرفي')],...bank,empty:tr('ستظهر هنا أرصدة الحساب في نهاية كل فترة.')},
   ].map(chart=>({...chart,title:labels[chart.id]}));
 }
@@ -103,7 +102,7 @@ function chartMenu(ctx,chart) {
 
 function drawChart(ctx,data,chart) {
   const {tr,link,E,table,M} = ctx;
-  const period = chart.age ? data.cutoff : chart.range ? chart.start+' – '+chart.end : data.from+' – '+data.to;
+  const period = chart.age ? data.cutoff : chart.range ? chart.start+' – '+chart.end : data.first+' – '+data.cutoff;
   const tabular = chart.rows.length && chart.rows.some(r=>r.values.some(n=>n!==0)) ?
     '<details class="dash-table"><summary>'+E(tr('عرض البيانات'))+'</summary>'+
     table([tr('الفترة'),...chart.labels],chart.rows.map(r=>[E(r.label),...r.values.map(M)]),{compact:true})+'</details>' : '';
@@ -115,7 +114,7 @@ function drawChart(ctx,data,chart) {
 }
 
 export function accountingDashboard(ctx,exporting=false) {
-  const {state,tr,E,btn,header,monthName,csv} = ctx;
+  const {state,tr,E,btn,header,csv} = ctx;
   const data = dashboardData(ctx);
   const layout = dashboardLayout(ctx);
   const charts = chartModels(ctx,data).filter(c=>layout.show(c.id));
@@ -125,13 +124,13 @@ export function accountingDashboard(ctx,exporting=false) {
     if (chart) return csv('dashboard-'+chart.id,[tr('الفترة'),...chart.labels,tr('رمز العملة')],
       chart.rows.map(r=>[r.label,...r.values.map(n=>n/scale),baseCurrency(state)]));
     const rows = cardList(tr).filter(([key])=>layout.show('card-'+key))
-      .map(([key,label])=>[label,data.from,data.to,label,data.totals[key]/scale,baseCurrency(state)]);
+      .map(([key,label])=>[label,data.first,data.cutoff,label,data.totals[key]/scale,baseCurrency(state)]);
     for (const c of charts) for (const r of c.rows) r.values.forEach((n,i)=>{
       rows.push([c.title,r.start ?? data.cutoff,r.end ?? data.cutoff,c.age?r.label:c.labels[i],n/scale,baseCurrency(state)]);
     });
     return csv('dashboard',[tr('لوحة القيادة'),tr('من تاريخ'),tr('إلى تاريخ'),tr('البيان'),tr('المبلغ'),tr('رمز العملة')],rows);
   }
-  const subtitle = tr('السنة المالية')+' · '+monthName(data.from)+' – '+monthName(data.to)+' · '+baseCurrency(state);
+  const subtitle = [tr('السنة المالية'),data.fy.name,data.first+' – '+data.cutoff,baseCurrency(state)].filter(Boolean).join(' · ');
   const tools = layoutControls(ctx,layout)+btn(tr('تحديث الكل'),'acc-dash-refresh','','small primary','refresh')+
     btn(tr('تصدير التقرير'),'acc-export','','small','download')+btn(tr('طباعة'),'acc-print','','small');
   return '<div class="accounting acc-dashboard">'+header(tr('لوحة القيادة'),subtitle,tools)+

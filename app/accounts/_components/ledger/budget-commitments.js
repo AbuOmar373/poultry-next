@@ -27,10 +27,8 @@ export function commitmentPanel(ctx) {
   return panel(tr('التزامات الشراء'),info,content,tools);
 }
 
-export function variancePanel(ctx,exporting) {
+export function commitmentSummary(ctx,docs,exporting=false) {
   const {state,tr,E,M,month,monthName,link,panel,table,csv}=ctx;
-  const docs=(state.professional ?? []).filter(row=>row.kind==='budget-document' && row.status==='submitted' &&
-    row.from<=month && row.to>=month);
   if (!docs.length) return '';
   const usage=budgetUsageIndex(state,docs);
   const headers=[tr('الميزانية'),tr('الحساب'),tr('الميزانية حسب'),tr('المخصص حتى الشهر'),tr('الفعلي'),
@@ -43,8 +41,9 @@ export function variancePanel(ctx,exporting) {
     if (exporting) return [doc.code,doc.account,target,...amounts.map(n=>n/moneyScale(state))];
     return [link('budgets',doc.code,{bdTerm:doc.code}),E(doc.account),E(target),...amounts.map(n=>M(n))];
   });
-  if (exporting) return csv('budget-variance',headers,rows) ?? true;
-  return panel(tr('انحراف الميزانية'),monthName(month)+' · '+baseCurrency(state),table(headers,rows),
+  if (exporting) return csv('budget-commitments',headers,rows) ?? true;
+  return panel(tr('المتبقي بعد الالتزامات'),monthName(month)+' · '+baseCurrency(state)+' · '+tr('رقابة الصرف حتى الشهر المحدد'),table(headers,rows),
+    ctx.btn(tr('تصدير الالتزامات'),'acc-bv-commitments','','small','download')+
     link('budgets',tr('الميزانيات'),{},'btn small'));
 }
 

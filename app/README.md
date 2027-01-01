@@ -17,6 +17,7 @@
 | الحظائر والأصول | [assets](assets/page.js) | [الأصول والتخصيص](assets/_components/) | [حركات الأصول](assets/_api/assets.js) |
 | القطعان | [flocks](flocks/page.js) | [القائمة والنماذج](flocks/_components/) | [دورة القطيع](flocks/_api/flocks.js) |
 | المشتريات والمخزون | [inventory](inventory/page.js) | [المخزون والنماذج](inventory/_components/) | [حركات المخزون](inventory/_api/inventory.js) |
+| المخازن الاحترافية | [stock](stock/page.js) و[الشاشات الفرعية](stock/%5Bview%5D/page.js) | [المستودعات والطلبات والتقارير والتتبع](stock/_components/) | [المستندات والإشعارات](stock/_api/documents.js) |
 | الأصناف | [items](items/page.js) | [الدليل والاستيراد](items/_components/) | [حفظ الأصناف](items/_api/items.js) |
 | مجموعات الأصناف | [item-groups](item-groups/page.js) | [المجموعات](item-groups/_components/) | [حفظ المجموعات](item-groups/_api/item-groups.js) |
 | وحدات القياس | [units](units/page.js) | [الدليل والاستيراد](units/_components/) | [حفظ الوحدات](units/_api/units.js) |

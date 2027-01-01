@@ -34,7 +34,7 @@ const statementAssets = new Map([
   ['pdfjs-dist/build/pdf.worker.min.mjs', '/vendor/bank-pdf-worker.mjs'],
 ]);
 for (const [module, url] of statementAssets) routes.set(url, [new URL(import.meta.resolve(module)), javascript]);
-const farmStyles = ['item-units', 'accounting', 'accounting-lines', 'accounting-ledger',
+const farmStyles = ['stock', 'stock-warehouses', 'stock-reports', 'item-units', 'accounting', 'accounting-lines', 'accounting-ledger',
   'accounting-bank-feed', 'accounting-bank-editor', 'accounting-bank-directory', 'accounting-reconciliation', 'accounting-bank-entry-expanded',
   'accounting-clearance-summary',
   'accounting-sales-tax',

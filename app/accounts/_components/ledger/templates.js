@@ -1,3 +1,4 @@
+import { postingCenterOptions } from '../../../../public/center-options.js';
 import { moneyScale } from '../../../../public/base-currency.js';
 import { setupMenu as menu } from '../extension-menus.js';
 import { costCenterChart } from './cost-centers.js';
@@ -7,6 +8,7 @@ import { suggestTax, taxDefinitions } from './professional-tax.js';
 import * as wh from './withholding-categories.js';
 import * as itemTemplates from './item-tax-templates.js';
 import { itemTaxSources } from '../../../../public/item-tax.js';
+import { branchCenter, invoiceBranchField } from '../../../../public/invoice-branch.js';
 import { taxRuleFields } from '../../../../public/tax-rule-details.js';
 import * as salesTax from './sales-tax-templates.js';
 import { invoiceTemplates, templateLabel } from '../../../../public/sales-tax-templates.js';
@@ -31,20 +33,23 @@ const taxScopes = new Map([
 
 export function setupFields(type,{ state, sf, tr }) {
   const fields = [];
+  const branch=['sale','purchase'].includes(type) && invoiceBranchField({state,tr,sf});
   function pick(name, definition, condition=true) {
     if (!condition) return;
     const templates=definition==='tax_template' && ['sale','purchase'].includes(type);
-    const options = (templates?invoiceTemplates(state):state.setup)?.filter(r => r.type === definition && !r.isGroup && (!r.appliesTo || r.appliesTo === type))
+    const options = definition === 'cost_center' ? postingCenterOptions(state) :
+      (templates?invoiceTemplates(state):state.setup)?.filter(r => r.type === definition && !r.isGroup && (!r.appliesTo || r.appliesTo === type))
       .map(r => [r.ref,(templates?templateLabel(r,tr):r.name) + ' · ' + r.ref]);
     if (!options?.length) return;
     const dimension = state.professional?.find(r => r.kind === 'dimension' && r.code === name && !r.disabled);
     const policy = state.professional?.find(r => r.kind === 'policy' && !r.disabled);
-    const preset = name === 'termRef' ? policy?.[type + 'Term'] :
+    const preset = branch && name==='center' ? branchCenter(state,branch.value) : name === 'termRef' ? policy?.[type + 'Term'] :
       name === 'paymentMode' ? policy?.paymentMode : dimension?.defaultRef;
     const selected = options.some(([ref]) => ref === preset) ? preset : '';
     fields.push(sf(name, dimension?.name || types(tr)[definition], options, selected,
       type === 'journal' && !!dimension?.required));
   }
+  if (branch) fields.push(branch);
   pick('center','cost_center',['sale','purchase','expense','journal','asset','asset_add','flock','dispose','pay','receive'].includes(type));
   pick('book','finance_book',['journal','sale','purchase'].includes(type));
   fields.push(...customDimensionFields(type, state, sf, tr));
@@ -201,11 +206,6 @@ export function open(ctx, action, appliesTo = '') {
     sf('modeType',tr('النوع'),paymentTypes(tr),appliesTo==='cheque'?'cheque':'cash'),
     sf('defaultAccount',tr('الحساب النقدي الافتراضي'),state.chartOfAccounts.filter(a=>a.cash)
       .map(a=>[a.code,a.code + ' · ' + a.name]),'',false));
-  if (type === 'cost_center') {
-    const groups = state.setup.filter(r => r.type === type && r.isGroup).map(r => [r.ref,r.ref + ' · ' + r.name]);
-    fields.push(sf('isGroup',tr('النوع'),[['no',tr('مركز تكلفة')], ['yes',tr('مجموعة')]],'no'),
-      {...sf('parentCenter',tr('المجموعة الرئيسية'),groups,appliesTo,false),emptyLabel:state.name});
-  }
   let extra = '';
   if (type === 'payment_term') extra = installmentEditor(ctx, fields);
   if (type === 'tax_template') {
@@ -242,7 +242,6 @@ export function payload(form,raw) {
     event.modeType='bank';
     event.isCheque=true;
   }
-  if (type === 'cost_center') event.isGroup = raw.isGroup === 'yes';
   if (type === 'statement_template') event.accounts = [...form.querySelectorAll('input:checked')].map(el => el.value);
   return ['event',{event}];
 }

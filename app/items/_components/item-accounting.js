@@ -1,22 +1,22 @@
+import { centerLabel, postingCenter, postingCenterOptions } from '../../../public/center-options.js';
 import { accountLabel } from '../../accounts/_components/ledger/account-scope.js';
 import { restrictedAccounts } from '../../../public/account-types.js';
 import { baseCurrency } from '../../../public/base-currency.js';
 import { showDialog } from '../../../public/dialog-focus.js';
 import { itemAccountAllowed, itemCenterFields } from '../../../public/item-accounting.js';
+import { priceListKey, stockPriceLists } from '../../../public/stock-pricing.js';
 import { STOCK } from '../../../public/periodic-inventory.js';
-
-const centerLabel = row => row.name + ' · ' + row.ref;
 
 function defaultEditor(row, company, state, { tr, E, I, field }) {
   const accounts = state.chartOfAccounts ?? [];
   const blocked = restrictedAccounts(accounts);
-  const centers = (state.setup ?? []).filter(r => r.type === 'cost_center' && !r.isGroup && !r.voided);
+  const centers = postingCenterOptions(state);
   const shared = name => `<div data-default-slot="${name}"></div>`;
   function override(name, label) {
     const options = itemCenterFields.includes(name)
-      ? centers.map(r => [r.ref, centerLabel(r)])
+      ? centers
       : accounts.filter(r => !blocked.has(r.code) && itemAccountAllowed(name, r)).map(r => [r.code, accountLabel(r)]);
-    if (row[name] && !options.some(([key]) => key === row[name])) options.push([row[name], row[name] + ' · ' + tr('معطّل')]);
+    if (!itemCenterFields.includes(name) && row[name] && !options.some(([key]) => key === row[name])) options.push([row[name], row[name] + ' · ' + tr('معطّل')]);
     return field({ name, label, options, value:row[name], required:false, emptyLabel:'—' });
   }
   const pair = (name, label, control = override(name, label), enabledBy = '') =>
@@ -58,8 +58,8 @@ function defaultEditor(row, company, state, { tr, E, I, field }) {
         pair('purchaseExpenseContraAccount', tr('حساب مقابل لمصروفات الشراء')),
         pair('expenseIncludedInValuation', tr('حساب المصروفات المضافة إلى المخزون')),
         pair('expenseIncludedInValuationContra', tr('حساب مقابل المصروفات المضافة إلى المخزون')),
-        onlyOverride(override('purchasePriceVarianceAccount', tr('حساب انحراف سعر الشراء'))),
-        onlyOverride(override('manufacturingVarianceAccount', tr('حساب انحراف التصنيع'))))}
+        pair('purchasePriceVarianceAccount', tr('حساب انحراف سعر الشراء')),
+        pair('manufacturingVarianceAccount', tr('حساب انحراف التصنيع')))}
       ${group(tr('القيم الافتراضية للمبيعات'),
         pair('sellingCostCenter', tr('مركز تكلفة المبيعات')), pair('incomeAccount', tr('حساب الدخل')))}
       ${group(tr('تكلفة البضاعة المباعة'), pair('costOfGoodsSoldAccount', tr('حساب تكلفة البضاعة المباعة')))}
@@ -76,7 +76,10 @@ export function itemAccounting(item, state, ui) {
   const company = state.professional?.find(r => r.kind === 'company')?.name || state.name;
   const row = item.itemDefaults?.[0] ?? {};
   const present = row.company || item.defaultLocation || item.supplier;
-  const prices = new Set(state.items.map(r => r.itemDefaults?.[0]?.priceList).filter(Boolean));
+  const prices = new Map();
+  for (const list of [...state.items.map(r => r.itemDefaults?.[0]?.priceList),
+    ...stockPriceLists(state,'sale'), ...stockPriceLists(state,'purchase')])
+    if (list) prices.set(priceListKey(list),list);
   const grid = `<div class="item-defaults">
     <input type="hidden" name="itemDefaultCompany" value="${present ? 'company' : ''}">
     <div id="item-default-columns" class="actions" hidden>
@@ -108,7 +111,7 @@ export function itemAccounting(item, state, ui) {
         </tbody>
       </table>
     </div>
-    <datalist id="item-price-lists">${[...prices].map(p => `<option value="${E(p)}"></option>`).join('')}</datalist>
+    <datalist id="item-price-lists">${[...prices.values()].map(p => `<option value="${E(p)}"></option>`).join('')}</datalist>
     <button type="button" class="btn small" id="item-add-default">${I('plus')}${tr('إضافة صف')}</button>
     <button type="button" class="btn small danger" id="item-remove-default" hidden>${tr('حذف الصف')}</button>
     ${defaultEditor(row, company, state, ui)}
@@ -135,13 +138,23 @@ function showInherited(editor, state, groupCode, tr) {
   const group = groups.get(groupCode);
   const accounts = new Map((state.chartOfAccounts ?? []).map(a => [a.code, accountLabel(a)]));
   const centerRef = state.professional?.find(r => r.kind === 'dimension' && r.code === 'center' && !r.disabled)?.defaultRef;
-  const center = state.setup?.find(r => r.type === 'cost_center' && r.ref === centerRef && !r.isGroup);
+  const center = state.setup?.find(r => postingCenter(r) && r.ref === centerRef);
+  const profile = state.professional?.find(r=>r.kind==='company') ?? {};
   const values = {
-    inventoryAccount: accounts.get(STOCK[group?.stockGroup]),
-    incomeAccount: accounts.get('405'),
+    inventoryAccount: accounts.get(profile.defaultInventoryAccount || STOCK[group?.stockGroup]),
+    incomeAccount: accounts.get(profile.defaultIncomeAccount || '405'),
     costOfGoodsSoldAccount: accounts.get('518'),
-    deferredExpenseAccount: accounts.get('AC1'),
-    deferredRevenueAccount: accounts.get('AC2'),
+    discountAccount: accounts.get(profile.defaultDiscountAccount),
+    expenseAccount: accounts.get(profile.defaultExpenseAccount),
+    provisionalAccount: profile.enableProvisionalAccountingForNonStockItems && accounts.get(profile.defaultProvisionalAccount),
+    purchaseExpenseAccount: accounts.get(profile.purchaseExpenseAccount),
+    purchaseExpenseContraAccount: accounts.get(profile.purchaseExpenseContraAccount),
+    expenseIncludedInValuation: accounts.get(profile.expensesAddedToStockAccount),
+    expenseIncludedInValuationContra: accounts.get(profile.expensesAddedToStockContraAccount),
+    purchasePriceVarianceAccount: accounts.get(profile.defaultPurchasePriceVarianceAccount),
+    manufacturingVarianceAccount: accounts.get(profile.defaultManufacturingVarianceAccount),
+    deferredExpenseAccount: accounts.get(profile.defaultDeferredExpenseAccount || 'AC1'),
+    deferredRevenueAccount: accounts.get(profile.defaultDeferredRevenueAccount || 'AC2'),
     buyingCostCenter: center && centerLabel(center),
     sellingCostCenter: center && centerLabel(center),
   };
@@ -149,9 +162,12 @@ function showInherited(editor, state, groupCode, tr) {
     values.supplier ||= current.supplier;
     values.defaultLocation ||= state.locations.find(r => r.code === current.defaultLocation)?.name;
   }
+  const groupLocation=values.defaultLocation;
+  values.defaultLocation ||= state.locations.find(r=>r.code===profile.defaultWarehouse)?.name;
   for (const cell of editor.querySelectorAll('[data-inherited]')) {
     const name = cell.dataset.inherited;
-    const fromGroup = ['inventoryAccount', 'defaultLocation', 'supplier'].includes(name);
+    const fromGroup = name==='inventoryAccount' && !profile.defaultInventoryAccount ||
+      name==='defaultLocation' && groupLocation || name==='supplier';
     cell.textContent = values[name] || '—';
     cell.parentElement.querySelector('[data-source]').textContent = values[name]
       ? '(' + (fromGroup ? tr('مجموعة الصنف') : tr('الشركة')) + ')' : '';

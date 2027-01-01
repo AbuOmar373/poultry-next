@@ -1,3 +1,4 @@
+import {advanceControls} from '../../../../public/company-accounts.js';
 import {dimensionDefinitions,dimensionKey} from '../../../../public/accounting-dimensions.js';
 import {customerFields,supplierFields,customerSelections,statementItems} from '../../../../public/customer-filters.js';
 import {ageingRanges,defaultAges} from '../../../../public/receivable-filters.js';
@@ -89,7 +90,7 @@ function outstandingDetails(f) {
     const refs=new Set();
     row.unapplied=0;
     for (const lines of [row.openingEntries,row.entries]) for (const line of lines) {
-      if (line.account===f.advanceAccount) row.unapplied+=f.payable?line.debit-line.credit:line.credit-line.debit;
+      if (f.advanceAccounts.has(line.account)) row.unapplied+=f.payable?line.debit-line.credit:line.credit-line.debit;
       else if (f.invoiceMap.has(line.ref)) refs.add(line.ref);
     }
     row.count=refs.size;
@@ -161,14 +162,15 @@ export function customerReport(ctx) {
   if (Object.keys(extra).length) gl.glMulti=JSON.stringify(extra);
   const ledger=ledgerPostings({...ctx,params:new URLSearchParams(gl)},from.slice(0,7));
   const {partyType,eligible}=payable?payableDirectory(state,params,to,account):{partyType:'customer'};
+  const advanceAccounts=advanceControls(state,payable);
   const controls=customerLedgerAccount(state,payable);
   if (payable) for (const code of controls)
-    if (code!==advanceAccount && (code==='212')!==(partyType==='other')) controls.delete(code);
+    if (!advanceAccounts.has(code) && (code==='212')!==(partyType==='other')) controls.delete(code);
   const books=(state.setup ?? []).filter(t=>t.type==='finance_book');
   const invoiceMap=new Map(state.invoices.filter(row=>row.side===side && row.date<=to &&
     (!payable || (row.account==='212')===(partyType==='other'))).map(b=>[b.ref,b]));
   const f={from,to,today,limit,account,book,books,mode,multi,flags,basis,ranges:ranges || defaultAges,controls,
-    side,payable,partyType,eligible,advanceAccount,openView,holds:payable && activePurchaseHolds(state,to),
+    side,payable,partyType,eligible,advanceAccount,advanceAccounts,openView,holds:payable && activePurchaseHolds(state,to),
     invoiceMap,dimensions:dimensions(state,ledger,tr),groupBy:params.get('groupBy') || 'consolidated',
     base:ledger.currency,currencies:ledger.fx.currencies,precision:ledger.fxPrecision,gl,rows:[],groups:[],error:ledger.error};
   Object.assign(f,directory(state,f,ledger,tr));
@@ -176,7 +178,7 @@ export function customerReport(ctx) {
       gl.glMulti && !Object.keys(ledgerSelections(gl.glMulti)).length ||
       [...params.keys()].some(key=>key.startsWith('dimension-') && !Object.hasOwn(f.options,key)) ||
       Object.keys(multi).some(key=>!Object.hasOwn(f.options,key))) f.error=tr('راجع فلاتر كشف الحساب ثم أعد المحاولة.');
-  else if (account && (!controls.has(account) || account===advanceAccount)) f.error=tr('لا توجد حسابات مطابقة');
+  else if (account && (!controls.has(account) || advanceAccounts.has(account))) f.error=tr('لا توجد حسابات مطابقة');
   else if (book && !books.some(b=>b.ref===book)) f.error=tr('راجع الدفتر المالي المحدد.');
   else if (!ranges) f.error=tr('أدخل حدودًا متزايدة للأعمار وافصل بينها بفواصل.');
   else if (multi.party?.some(id=>!f.records.has(id))) f.error=tr('الطرف غير موجود في الفترة');

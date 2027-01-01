@@ -1,3 +1,4 @@
+import { readTracking } from '../../stock/_components/tracking.js';
 import { chartPayload } from '../_components/ledger/chart-dialog.js';
 import { statementPayload } from '../_components/banking/statements.js';
 import { allocationEvent } from '../_components/banking/allocations.js';
@@ -33,6 +34,8 @@ export function accountingPayload(form, raw) {
     event.journalRef = value;
   } else if (form.id === 'acc-return') {
     event.type = 'return_item';
+    const tracking=readTracking(form);
+    if (tracking.length) event.tracking=tracking;
     event.invoice = value;
     event.qty = raw.qty;
     if (raw.refundAmount) Object.assign(event, { refundAmount:raw.refundAmount, cashAccount:raw.cashAccount });

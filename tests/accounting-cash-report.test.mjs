@@ -113,6 +113,12 @@ test('يحسب قالب التدفقات مؤشرات الفترة من المج
   const ratio=csv.rows.find(r=>r[0]===find(f,'CF_COVERAGE').label);
   assert.deepEqual(ratio.slice(1,4),[-19,-2,-10.5]);
   assert.equal(ratio.at(-3),'');
+  Object.assign(state.journal[4].lines[1],{account:'406',fxControl:'unrealized'});
+  const mixed=run(state,fields);
+  assert.equal(find(mixed,'CF_FX_EFFECT').total,500);
+  assert.equal(find(mixed,'CF_ADJ_FX:406').total,-500);
+  assert.equal(find(mixed,'CF_VALIDATION').total,0);
+  assert.equal(find(mixed,'closing').total,14500);
 });
 
 test('يحافظ العرض المباشر على رصيد المدة ويتجاهل حقول القالب والتجميع المعطلة',()=>{

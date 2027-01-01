@@ -1,8 +1,10 @@
 export function disposalPanel({state,tr,E,field,sf,offsets},source) {
   const assets = (state.assets ?? []).filter(a=>a.ready && !a.disposed).map(a=>[a.code,a.code+' · '+a.name]);
+  const account=state.professional?.find(r=>r.kind==='company')?.disposalAccount;
+  const fallback=offsets.ar.some(([code])=>code===account)?account:'519';
   return '<fieldset class="je-disposal" hidden disabled><legend>'+E(tr('قيد استبعاد أصل'))+'</legend>'+
     '<div class="form-grid">'+field(sf('asset',tr('الأصل'),assets,source.asset))+
-    field(sf('lossAccount',tr('حساب خسارة الاستبعاد'),offsets.ar,source.lossAccount || '519'))+'</div>'+
+    field(sf('lossAccount',tr('حساب خسارة الاستبعاد'),offsets.ar,source.lossAccount || fallback))+'</div>'+
     '<p class="caption" role="status"></p><div class="je-footer">'+
     '<button type="button" class="btn small" data-je-disposal>'+E(tr('جلب بنود الاستبعاد'))+'</button>'+
     '<button type="button" class="btn small ghost" data-je-reset-disposal>'+E(tr('إزالة بنود الاستبعاد'))+'</button>'+

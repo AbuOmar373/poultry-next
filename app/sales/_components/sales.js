@@ -22,6 +22,14 @@ export function createSales(ui) {
     return [e.flock, e.location && locName(e.location)].filter(Boolean).join(' · ');
   }
 
+  function packagingDetails(event) {
+    const issues = (event.lines ?? [event]).flatMap(line => line.postedPackaging ?? []);
+    if (!issues.length) return '';
+    return '<details><summary>' + E(tr('مواد التعبئة للفاتورة')) + '</summary>' +
+      issues.map(row => '<div>' + N(row.qty) + ' × ' + E(itemName(row.item)) + ' · ' +
+        E(locName(row.location)) + '</div>').join('') + '</details>';
+  }
+
   function sales() {
     const docs = selectedEvents(['sale', 'dispose']);
     return (
@@ -66,8 +74,8 @@ export function createSales(ui) {
                 refText(e.ref),
                 E(e.party || '—'),
                 inv?.lines ? '—' : E(saleSource(e)),
-                inv?.lines ? btn(tr('بنود الفاتورة') + ' · ' + F(inv.lines.length),'detail',e.ref,'small ghost') :
-                  E(productName(e)),
+                (inv?.lines ? btn(tr('بنود الفاتورة') + ' · ' + F(inv.lines.length),'detail',e.ref,'small ghost') :
+                  E(productName(e))) + packagingDetails(e),
                 e.item ? stockUnits.entered(e) + (e.uom ? `<br><small>${stockUnits.base(e)}</small>` : '')
                   : e.eggItem ? stockUnits.amount(e.qty, e.eggUom) +
                     `<br><small>${stockUnits.amount(e.stockQty, tr('بيضة'))}</small>`

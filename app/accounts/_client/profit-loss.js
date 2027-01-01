@@ -110,9 +110,9 @@ export async function submitProfit(ui,open,form) {
     params.set('plMulti',json);
   }
   const end=last.slice(0,7);
-  // Fiscal year mode runs through the workspace month. An explicit date
-  // beyond it must fetch the journal before rendering the requested range.
-  if (range && end>model.month) {
+  // Keep an in-progress fiscal year through the workspace month, but load a
+  // later year when the entire selection would otherwise sit beyond it.
+  if (end>model.month && (range || first.slice(0,7)>model.month)) {
     const before=model.month;
     model.month=end;
     try {await ui.workspace.refresh();}

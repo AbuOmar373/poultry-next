@@ -6,7 +6,7 @@ export function professionalNavigation(ui) {
   const { tr } = ui.i18n;
   const { navURL, withPeriod } = ui.routing;
   const { main, groups, group, current } = professionalSelection(ui.model.accountingPath, tr);
-  const label = E(tr('الحسابات'));
+  const label = E(tr('المحاسبة'));
   function link(item) {
     const filters = item.section ? { section: item.section } : {};
     const href = withPeriod(accountingURL(item.view, filters, true));
@@ -22,7 +22,7 @@ export function professionalNavigation(ui) {
     ${I('back')}<span>${backLabel}</span></a>`;
   const menu = `<nav class="nav professional-nav" aria-label="${label}">${main.map(link).join('')}${sections}${back}</nav>`;
   return {
-    html: `<div class="nav-label acc-nav-label">${label}</div>${menu}`,
+    html: menu,
     title: current?.label,
   };
 }

@@ -85,9 +85,13 @@ test('معاينة يناير وإقفاله وتنزيل PDF ومراجعة إ�
       });
       await page.locator('.monthly-edition [role=status]').filter({ hasText: /تم إقفال الفترة.+PDF جاهز/ }).waitFor();
       await action(version).waitFor();
+      assert.equal(new URL(await action(version).getAttribute('href'), origin).searchParams.has('mode'), false);
     }
     async function download(link) {
+      const url = new URL(await link.getAttribute('href'), origin);
+      assert.equal(url.searchParams.has('mode'), false);
       const [file] = await Promise.all([link.page().waitForEvent('download'), link.click()]);
+      assert.equal(file.suggestedFilename(), `bayyad-2026-01-v${url.searchParams.get('version')}.pdf`);
       const data = await readFile(await file.path());
       assert.equal(data.subarray(0, 5).toString(), '%PDF-');
       return data;

@@ -73,7 +73,7 @@ test('حفظ إعدادات القائمة الاحترافية من المتص�
     }
     await save('الشركة','pconfig-company',{name:'شركة البيض',abbr:'EGGS',currency:'KWD'});
     await page.locator('.acc-detail').getByText(/KWD/).first().waitFor();
-    await save('السنة المالية','pconfig-fiscal-year',{code:'FY25',name:'2025',from:'2025-01',to:'2025-12'});
+    await save('السنة المالية','pconfig-fiscal-year',{code:'FY25',name:'2025',startDate:'2025-01-01'});
     await save('البعد المحاسبي','pconfig-dimension',{defaultRef:'C0',required:'yes'},'center');
     await save('البعد المحاسبي','pconfig-custom-dimension',{code:'PROJECT',name:'المشروع',required:'yes',
       optionCode1:'P1',optionName1:'الإنتاج',optionCode2:'P2',optionName2:'التوزيع',defaultRef:'P1'});

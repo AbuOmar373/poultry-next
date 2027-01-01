@@ -38,10 +38,17 @@ function itemRegister({ state, tr, view }, from, invoices) {
   const items = new Map(state.items.map((item) => [item.code, item]));
   const moveKey = (ref,lineNo) => JSON.stringify([ref,lineNo ?? 1]);
   const moves = new Map(state.materialMoves.map(move => [moveKey(move.ref,move.lineNo),move]));
+  const componentCosts = new Map();
+  const returns = new Map((state.returns ?? []).map(row => [row.ref,row]));
+  if (sales) for (const move of state.materialMoves) if (move.packaging || move.bundle) {
+    const key = moveKey(move.ref, move.saleLineNo);
+    componentCosts.set(key, (componentCosts.get(key) ?? 0) - move.value);
+  }
   const groups = new Map();
   for (const { event, ref, returned, sale, net, tax, note, lineNo } of invoices) {
     if (sale !== sales) continue;
-    const item = items.get(event.item || event.manureItem);
+    const item = event.postedBundle ? {code:event.item,name:event.postedBundle.name,unit:tr('حزمة')}
+      : items.get(event.item || event.manureItem);
     const eggs = event.product === 'eggs';
     const key = item ? 'item:' + item.code : event.product;
     if (!groups.has(key)) groups.set(key, {
@@ -54,7 +61,13 @@ function itemRegister({ state, tr, view }, from, invoices) {
     row.net += net;
     row.tax += tax;
     if (note) continue;
-    if (item && event.manureItem) {
+    if (sales) row.cost += componentCosts.get(moveKey(ref, lineNo)) ?? 0;
+    if (event.postedBundle) {
+      // Quantities are in whole kits, not the mixed units of their parts.
+      // The event is the original sale even for a partial return.
+      const qty = returned ? -Number(returns.get(ref).qty) : Number(event.qty);
+      row.qty += qty * 1000;
+    } else if (item && event.manureItem) {
       // Flock manure has a frozen base quantity but no warehouse movement.
       row.qty += Math.round(Number(event.stockQty ?? event.qty) * 1000);
     } else if (item) {
@@ -68,7 +81,7 @@ function itemRegister({ state, tr, view }, from, invoices) {
     // recomputed from pack prices or from rounded per-egg amounts.
     const flocks = state.history.filter((r) => r.month >= from).flatMap((r) => r.flocks);
     groups.get('eggs').qty = sum(flocks, (r) => r.sold);
-    groups.get('eggs').cost = sum(flocks, (r) => r.cogs);
+    groups.get('eggs').cost += sum(flocks, (r) => r.cogs);
   }
   const lines = [...groups].sort((a, b) => b[1].net - a[1].net)
     .map(([key, r]) => [r.label, units(r.refs.size), units(key.startsWith('item:') ? r.qty / 1000 : r.qty),
@@ -131,6 +144,8 @@ function taxRegister({ state, tr, TYPE }, from, invoices) {
 
 function ledgerHealth({ state, tr }) {
   const balance = (...codes) => sum(codes, (code) => state.balances[code]);
+  const customFX=sum(state.journal ?? [],e=>sum(e.lines,l=>['FX2','FX3'].includes(l.fxControl) &&
+    !['FX2','FX3'].includes(l.account)?l.credit-l.debit:0));
   // Operating history includes the result already transferred to equity.
   const transferred = sum(state.journal, entry => entry.periodClosing === true ?
     sum(entry.lines, line => state.accounts[line.account][1] === 'equity' ? line.credit - line.debit : 0) : 0);
@@ -141,6 +156,15 @@ function ledgerHealth({ state, tr }) {
       total + sum(rows ?? [], row => row.realized ?? 0), 0);
   const outstanding = (code) => sum(state.invoices, (i) => i.account === code ? i.balance : 0);
   const ledger = (code) => ({ account: code, text: code + ' · ' + state.accounts[code][0] });
+  const byControl=(rows,field,defaultCode,filter,amount)=>{
+    const codes=new Set([defaultCode]);
+    for (const row of rows) if (filter(row) && row[field]) codes.add(row[field]);
+    return [...codes].map(code=>match(ledger(code),balance(code)*(state.accounts[code][1]==='liability'?-1:1),
+      sum(rows,row=>filter(row) && (row[field] || defaultCode)===code ? amount(row):0)));
+  };
+  const fixed=new Set(['130','131','132','133','134','135','139']);
+  for (const a of state.assets) for (const id of [a.capitalWorkInProgressAccount,a.accumulatedDepreciationAccount])
+    if (id) fixed.add(id);
   const match = (name, left, right) => [name, left, right, left - right,
     { ok: left === right, text: left === right ? tr('متطابق') : tr('فرق') }];
   return {
@@ -153,19 +177,21 @@ function ledgerHealth({ state, tr }) {
       match(ledger('112'), balance('112'), outstanding('112')),
       match(ledger('211'), -balance('211'), outstanding('211')),
       match(ledger('212'), -balance('212'), outstanding('212')),
-      match(ledger('AD1'), balance('AD1'), sum(state.collections.advances, r => r.side === 'ap' ? r.balance : 0)),
-      match(ledger('AD2'), -balance('AD2'), sum(state.collections.advances, r => r.side === 'ar' ? r.balance : 0)),
+      ...[...new Set(state.invoices.map(row=>row.account))].filter(code=>code && !['112','211','212'].includes(code))
+        .map(code=>match(ledger(code),balance(code)*(state.accounts[code][1]==='liability'?-1:1),outstanding(code))),
+      ...byControl(state.collections.advances,'advanceAccount','AD1',r=>r.side==='ap',r=>r.balance),
+      ...byControl(state.collections.advances,'advanceAccount','AD2',r=>r.side==='ar',r=>r.balance),
       match(ledger('WH1'), -balance('WH1'), sum(state.collections.withheld, r => !r.account || r.account==='WH1' ? r.balance : 0)),
       match(ledger('LN1'), -balance('LN1'), sum(state.collections.loans, r => r.balance)),
       match(ledger('BG1'), balance('BG1'), sum(state.collections.guarantees, r => r.released ? 0 : r.cover)),
       match(ledger('FX1'), balance('FX1'), sum(state.fx.accounts, r => r.book)),
-      match(tr('صافي فروق الصرف المحققة'), -balance('FX2','FX3'), realized),
+      match(tr('صافي فروق الصرف المحققة'), customFX-balance('FX2','FX3'), realized),
       match(ledger('SH1'), -balance('SH1'), sum(state.shares.lots, r => r.value)),
-      match(ledger('AC1'), balance('AC1'), sum(state.accruals.contracts, r => r.flow === 'expense' ? r.remaining : 0)),
-      match(ledger('AC2'), -balance('AC2'), sum(state.accruals.contracts, r => r.flow === 'income' ? r.remaining : 0)),
+      ...byControl(state.accruals.contracts,'account','AC1',r=>r.flow==='expense',r=>r.remaining),
+      ...byControl(state.accruals.contracts,'account','AC2',r=>r.flow==='income',r=>r.remaining),
       match(tr('مخزون المواد'), balance('121', '122', '123', '125'), sum(state.inventory, (r) => r.value)),
       match(ledger('124'), balance('124'), sum(state.flocks, (r) => r.eggValue)),
-      match(tr('صافي الأصول الثابتة والإنشاءات'), balance('130', '131', '132', '133', '134', '135', '139'),
+      match(tr('صافي الأصول الثابتة والإنشاءات'), balance(...fixed),
         sum(state.assets, (r) => r.disposed ? 0 : r.cost - r.accumulated)),
       match(tr('صافي قيمة القطعان'), balance('141', '142', '149'), sum(state.flocks, (r) => r.rear + r.gross - r.loaded)),
       match(ledger('501'), balance('501'), 0),

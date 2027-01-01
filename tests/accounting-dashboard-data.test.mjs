@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {compute} from '../lib/engine.mjs';
 import {dashboardData} from '../app/accounts/_components/reports/dashboard-data.js';
+import {accountingDashboard} from '../app/accounts/_components/reports/dashboard.js';
 
 const start = '2025-01-01';
 const e=(type,ref,fields={},date=start)=>({type,ref,date,...fields});
@@ -15,6 +16,47 @@ const read=(state,account,now='2026-04-30')=>dashboardData({state,month:state.mo
 const sku={item:'F',qty:'3',price:'10',taxRate:'15',location:'MAIN',party:'Farm'};
 const march='2025-03-15',april='2025-04-01';
 const opening=e('open_cash','OPEN',{amount:'100'});
+
+test('تحترم لوحة القيادة يوم بداية السنة وتحتفظ بتاريخ المبيعات ورصيد البنك وتطابق روابط التقارير',()=>{
+  const state=stateOf([opening,
+    e('purchase','P',sku,'2025-03-10'),
+    e('sale','EARLY',{...sku,product:'item',qty:'1',price:'18'},'2025-03-14'),
+    e('sale','ON-DAY',{...sku,product:'item',qty:'1',price:'20'},march),
+    e('receive','OLD',{invoice:'EARLY',amount:'5'},'2025-03-14'),
+    e('receive','NOW',{invoice:'ON-DAY',amount:'7'},march),
+  ],'2025-04',{professional:[{kind:'fiscal-year',from:'2025-03',to:'2025-04',name:'Short',
+    startDate:march,endDate:'2025-04-15',isShortYear:true}],
+    budgets:['2025-03','2025-04'].map(code=>({code,lines:[{account:'518',amount:1300}]}))});
+  const ctx={state,month:state.month,params:new URLSearchParams(),today:()=> '2025-04-10',tr:String,
+    E:String,I:String,F:String,M:String,url:String,header:String,table:String,btn:String};
+  const d=dashboardData(ctx);
+  assert.equal(d.first,march);
+  assert.equal(d.history[2].sales,3800);
+  assert.deepEqual([d.totals.sales,d.totals.purchases,d.totals.received],[2000,0,700]);
+  assert.deepEqual([d.totals.income,d.totals.expense,d.totals.result],[2000,1000,1000]);
+  assert.deepEqual([d.totals.budget,d.totals.actual,d.totals.bank],[1300,1000,11200]);
+  const links=new Map();
+  accountingDashboard({...ctx,link:(view,title,query)=>{links.set(view,query);return title;}});
+  assert.deepEqual(links.get('profit-and-loss'),{plFrom:march,plTo:'2025-04-10'});
+  assert.deepEqual(links.get('budget'),{section:'budget-variance',bvFrom:'2025-03',bvTo:'2025-03'});
+  const rows=accountingDashboard({...ctx,csv:(_,heads,rows)=>rows},true);
+  assert.deepEqual(rows[0].slice(1,3),[march,'2025-04-10']);
+  const after=read(state);
+  assert.equal(after.first,'2025-04-16');
+  assert.equal(after.totals.budget,1300);
+  assert.equal(after.totals.sales,0);
+});
+
+test('السنة التي تنتهي قبل نهاية أول شهر لا ترث ميزانية السنة التالية',()=>{
+  const state=stateOf([opening,e('advance','ADV',{cashAccount:'111',direction:'ar',party:'A',amount:'2'},march)],
+    '2025-03',{professional:[{kind:'fiscal-year',from:'2025-03',to:'2025-03',startDate:march,endDate:'2025-03-20'}],
+      budgets:[{code:'2025-03',lines:[{account:'518',amount:400}]}]});
+  const result=read(state,undefined,'2025-03-19');
+  assert.equal(result.totals.received,200);
+  assert.equal(result.totals.budget,0);
+  assert.equal(result.hasBudget,false);
+  assert.deepEqual(result.budgetRange,{});
+});
 
 test('Fiscal cards use net base amounts and budgeted expenses only, while trends retain earlier periods',()=>{
   const s=stateOf([opening,

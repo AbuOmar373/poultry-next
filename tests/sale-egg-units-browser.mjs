@@ -72,8 +72,8 @@ itemBrowserTest('فاتورة بيض القطيع تستخدم وحدات الص
     await field('qty').blur();
     assert(await field('qty').evaluate(input => input.validity.customError));
     await field('qty').fill('1.5');
-    assert(await field('qty').evaluate(input => input.validity.valid));
-    assert.match(await preview.innerText(), /36\s*بيضة/);
+    assert(await field('qty').evaluate(input => input.validity.customError));
+    assert.match(await form.locator('.sale-packaging').innerText(), /عددًا صحيحًا/);
     await field('qty').fill('2');
     assert.match(await preview.innerText(), /48\s*(?:بيضة|حبة)/);
     assert.match(await preview.innerText(), /24\.00/);

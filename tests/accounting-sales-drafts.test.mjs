@@ -21,6 +21,7 @@ test('تتحقق الخوادم من سعر البند بعد الخصم ومن 
 test('دورة اعتماد فواتير البيع',async t=>{
   await isolate(t);
   await t.test('حفظ وتعديل واعتماد مسودات المبيعات وربط الفاتورة المعدّلة بملغاة دون تكرار الأثر',checkDrafts);
+  await t.test('تحفظ المسودة اختيارات التغليف لكل بند دون الكميات والتكاليف المحسوبة',checkPackaging);
   await t.test('القبض الفوري عند اعتماد البيع محليًا وبالعملة الأجنبية يعيد المسودة والمخزون عند فشل القبض',checkPayments);
 });
 
@@ -48,6 +49,40 @@ async function salesApi(tenant) {
   const save = (event,status=201)=>command({action:'save',version:0,event},status);
   const identity = ({ref,version})=>({originalRef:ref,version});
   return {owner,api,tenant,password,register,path,state,post,command,save,identity};
+}
+
+async function checkPackaging() {
+  const {owner,api,post,state,command,save,identity} = await salesApi('packaging');
+  const tray = {trayItem:'P01',location:'MAIN'};
+  const carton = {...tray,cartonItem:'BOX'};
+  const egg = {product:'eggs',eggItem:'POULTRY-EGGS',flock:'A',eggUom:'طبق',qty:'2',price:'12'};
+  const event = {...invoice('PK'),lines:[
+    {...egg,packaging:{...tray,qty:'200',cost:400,dimensions:{a:'b'}},postedPackaging:[{item:'FAKE'}]},
+    {...egg,eggUom:'كرتون',qty:'1',price:'140',packaging:carton},
+    line,
+  ]};
+  for (const packaging of [[],null,{trayItem:{}},{location:'A\0B'},{cartonItem:'X'.repeat(51)}])
+    await save({...event,lines:[{...egg,packaging}]},400);
+  const saved = await save(event);
+  const [reloaded] = (await state()).salesDrafts;
+  assert.deepEqual(reloaded.lines,[{...egg,packaging:tray},event.lines[1],line]);
+  const edited = {...event,lines:[{...egg,eggUom:'حبة'},event.lines[1]]};
+  const revised = await command({action:'save',...identity(saved),event:edited});
+  assert.deepEqual((await state()).salesDrafts[0].lines,edited.lines);
+  await api(owner,'items',{code:'BOX',name:'كرتون فارغ',group:'packing',unit:'كرتون'},201);
+  await post({type:'open_flock',date,ref:'FLOCK',code:'A',barn:(await state()).barns[0].code,
+    count:'100',amount:'0',producing:'yes',lastDay:'2025-02-01'});
+  await post({type:'open_egg',date,ref:'EGGS',flock:'A',qty:'500',amount:'100'});
+  for (const [item,qty] of [['P01','20'],['BOX','5']])
+    await post({type:'open_stock',date,ref:'OPEN-'+item,item,location:'MAIN',qty,amount:qty});
+  await command({action:'submit',drafts:[identity(revised)]});
+  const posted = await state();
+  assert.equal(posted.report.eggQty,138);
+  const lines = posted.events.find(e=>e.ref===event.ref).lines;
+  assert.equal(lines[0].postedPackaging,undefined);
+  assert.deepEqual(lines[1].postedPackaging,[
+    {item:'P01',location:'MAIN',qty:'12'},{item:'BOX',location:'MAIN',qty:'1'},
+  ]);
 }
 
 async function checkDrafts() {

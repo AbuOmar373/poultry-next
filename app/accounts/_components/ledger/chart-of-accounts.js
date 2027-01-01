@@ -1,5 +1,6 @@
 import { baseCurrency, moneyScale } from '../../../../public/base-currency.js';
-import { budgetYear } from '../../../../public/budget-period.js';
+import { fiscalPeriodAt } from '../../../../public/budget-period.js';
+import { fiscalStart, fiscalMonthEnd } from '../../../../public/fiscal-year.js';
 import { accountGroups } from './account-scope.js';
 import { chartModel } from './chart-model.js';
 
@@ -29,15 +30,19 @@ function balanceText({state,tr,E,M,F},{row,balance}) {
 
 function rowTools(ctx,node) {
   const {btn,link,state,tr,month} = ctx;
+  const glTo=[ctx.today?.() || '2099-12-31',fiscalMonthEnd(month)].sort()[0];
+  const year=fiscalPeriodAt(state,glTo);
+  const first=fiscalStart(year);
+  const period=first.endsWith('-01') ? {from:year.from} : {glFrom:first<state.start?state.start:first,glTo};
   const {row,hasChildren,disabled} = node;
   const {code,isGroup,root,wallet} = row;
   const parts = [];
   if (wallet) return link('currency-ledger',tr('دفتر العملات'),{fxAccount:wallet.ref},'btn small')+
-    link('general-ledger',tr('دفتر الأستاذ العام'),{account:'FX1',fxAccount:wallet.ref,from:budgetYear(state,month).from},'btn small')+
+    link('general-ledger',tr('دفتر الأستاذ العام'),{account:'FX1',fxAccount:wallet.ref,...period},'btn small')+
     btn(tr('عرض التفاصيل'),'detail',wallet.ref,'small')+btn(tr('سعر الصرف'),'acc-fx-rate',wallet.currency,'small');
   if (isGroup && !disabled) parts.push(btn(tr('إضافة حساب فرعي'),'acc-account',root ? code : 'parent:'+code,'small primary','plus'));
   if (code==='FX1') parts.push(btn(tr('فتح حساب عملة أجنبية'),'acc-fx-account','','small','plus'));
-  parts.push(link('general-ledger',tr('عرض القيود'),{account:code,from:budgetYear(state,month).from},'btn small'));
+  parts.push(link('general-ledger',tr('عرض القيود'),{account:code,...period},'btn small'));
   if (!root) {
     parts.push(btn(tr('تعديل'),'acc-coa-edit',code,'small','edit'),
       btn(tr('نقل إلى مجموعة'),'acc-coa-move',code,'small'),

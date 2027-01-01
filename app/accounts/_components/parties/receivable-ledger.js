@@ -1,3 +1,4 @@
+import {advanceControls} from '../../../../public/company-accounts.js';
 import {baseCurrency,currencyPrecision} from '../../../../public/base-currency.js';
 import {ledgerDate} from '../../../../public/ledger-filters.js';
 
@@ -44,7 +45,7 @@ function setSource(row,line,primary) {
 // restores the original voucher. Only explicit links to wages establish
 // employee identity, never a similar supplier name or a future allocation.
 function advanceSources(state,reportDate,payable) {
-  const account=payable?'AD1':'AD2';
+  const accounts=advanceControls(state,payable);
   const advances=index(state.collections?.advances);
   const sources=new Map();
   const wages=payable && new Set((state.invoices ?? []).filter(i=>i.account==='212').map(i=>i.ref));
@@ -58,7 +59,7 @@ function advanceSources(state,reportDate,payable) {
       }
     }
   }
-  return line=>line.account===account?advances.get(sources.get(line.ref) || line.ref):undefined;
+  return line=>accounts.has(line.account)?advances.get(sources.get(line.ref) || line.ref):undefined;
 }
 
 export const payableAdvanceSources=(state,reportDate)=>advanceSources(state,reportDate,true);
@@ -71,7 +72,7 @@ export function receivableVouchers(state,postings,future=[],options={}) {
   const payable=!!options.payable;
   const side=payable?'ap':'ar';
   const sign=payable?-1:1;
-  const advanceAccount=payable?'AD1':'AD2';
+  const advanceAccounts=advanceControls(state,payable);
   const settlement=payable?'pay':'receive';
   const events=index(state.events),headers=index(state.journalEntries);
   const bills=index((state.invoices ?? []).filter(b=>b.side===side));
@@ -88,11 +89,12 @@ export function receivableVouchers(state,postings,future=[],options={}) {
   const accounts=new Set(payable?['211','212']:['112']);
   for (const a of state.chartOfAccounts ?? [])
     if (!a.isGroup && a.accountType===(payable?'Payable':'Receivable')) accounts.add(a.code);
+  for (const id of advanceAccounts) accounts.delete(id);
   const rows=new Map(),writeOffLines=new Map();
   const key=(account,ref,party,currency,digits,kind)=>
     JSON.stringify([options.groupVoucher?'':account,ref,party,currency,digits,kind]);
   const active=line=>!line.cancelled && (accounts.has(line.account) ||
-    line.account===advanceAccount && (options.includeAdvances || employees && advanceFor(line)?.employee));
+    advanceAccounts.has(line.account) && (options.includeAdvances || employees && advanceFor(line)?.employee));
 
   function apply(line,later) {
     const {account,ref,meta}=line;
@@ -100,7 +102,7 @@ export function receivableVouchers(state,postings,future=[],options={}) {
     const reversal=event?.type==='reverse_journal';
     const origin=reversal?event.journalRef:ref;
     const source=events.get(origin);
-    const advance=account===advanceAccount && advanceFor?advanceFor(line):null;
+    const advance=advanceAccounts.has(account) && advanceFor?advanceFor(line):null;
     // API journal headers preserve each line's reference and exact original
     // units. Older replay data has the same information in postedWriteOff.
     const writeOff=source?.postedWriteOff;
@@ -115,7 +117,7 @@ export function receivableVouchers(state,postings,future=[],options={}) {
     }
     const correction=payable && event?.type==='asset_edit' && assets.get(event.asset);
     const candidate=correction || bills.get(target) || bills.get(origin);
-    const invoice=account!==advanceAccount && candidate && (candidate.account===account || options.groupVoucher) &&
+    const invoice=!advanceAccounts.has(account) && candidate && (candidate.account===account || options.groupVoucher) &&
       (!options.reportDate || candidate.date<=options.reportDate)?candidate:null;
     const partyType=payable && advance?(advance.employee?'other':'supplier'):payable && account==='212'?'other':
       meta.partyType || (payable?'supplier':'customer');

@@ -1,18 +1,22 @@
+import { stockConversions } from './stock-conversions.js';
 import { previewInvoiceWithholding } from './withholding-history.js';
+import { applyStockPrice, bundlePreview, priceInput, saleItem } from './invoice-stock.js';
+import { suggestBranchCenter, suggestWarehouse } from './invoice-branch.js';
 import { findUnit } from './units.js';
 import { eggPackSize } from './egg-units.js';
 import { saleProduct } from './sale-products.js';
+import { readPackaging, renderPackaging } from './sale-packaging.js';
 import { focusDialogField } from './dialog-focus.js';
 import { priceForeignInvoice } from './invoice-currency.js';
 import { priceLines } from './invoice-lines.js';
 import { combineItemTaxes, syncItemTax } from './item-tax.js';
 import { invoiceTemplates } from './sales-tax-templates.js';
 import { currencyPrecision } from './base-currency.js';
-import { formulaNeedsRounding, stockRule } from './conversion-formulas.js';
+import { formulaNeedsRounding } from './conversion-formulas.js';
 import { isExact, parts, stockByRatio } from './conversion-ratios.js';
 import {
-  availableConversions, convertFormula, factorScale, formulaText, requiresFormula,
-  reverseFormula, saleUnitRows, scaledFactor, stockFormulaQuantity,
+  convertFormula, factorScale, formulaText,
+  reverseFormula, scaledFactor, stockFormulaQuantity,
 } from './conversion-factors.js';
 
 // The server resolves every conversion in the transaction. Preview the same decimal
@@ -72,40 +76,13 @@ function fixed(value, digits) {
   return text.slice(0, -digits) + '.' + text.slice(-digits);
 }
 
-// Item factors override proportional conversions. A fixed multiplier cannot
-// replace a temperature or wavelength formula, even on an older item.
-export function stockConversions(data, item, type) {
-  if (!item) return [];
-  const base = findUnit(data, item.unit, item.unitCode);
-  if (base?.enabled === false) return [];
-  const rows = [{ unit: item.unit, code: base?.code, factor: '1' }];
-  const conversions = new Map(base ? availableConversions(data, base.code).map((row) => [row.code, row]) : []);
-  const seen = new Set([base?.code]);
-  const definitions = type === 'sale'
-    ? saleUnitRows(data, item, row => findUnit(data, row.unit, row.unitCode)?.code) : item.uoms ?? [];
-  for (const row of definitions) {
-    const unit = findUnit(data, row.unit);
-    if (unit && (unit.enabled === false || seen.has(unit.code))) continue;
-    const special = requiresFormula(unit?.standardCode ?? unit?.code, base?.standardCode ?? base?.code);
-    const formula = special ? conversions.get(unit?.code)?.formula : row.formula;
-    if (!formula && special) continue;
-    if (unit) seen.add(unit.code);
-    const rule = row.ratio ? { factor: row.factor, ratio: row.ratio } : { factor: row.factor };
-    rows.push({ unit: row.unit, code: unit?.code, ...(formula ? { formula } : stockRule(unit, base, rule)) });
-  }
-  for (const [code, conversion] of conversions) {
-    if (seen.has(code)) continue;
-    const unit = findUnit(data, '', code);
-    if (!unit || unit.enabled === false) continue;
-    rows.push({ unit: unit.name, code, ...stockRule(unit, base, conversion) });
-  }
-  return rows;
-}
+export { stockConversions };
 
 export function createStockUnits({ farm, tr, E, M, locale }) {
-  const itemFor = (code) => farm().items.find((i) => i.code === code);
+  const itemFor = (code) => saleItem(farm(),code,tr);
   const selectedItem = f => itemFor(f.namedItem('item')?.value);
   function movementUnits(type, item) {
+    if (item?.bundle) return [{unit:item.unit,factor:'1'}];
     const rows = stockConversions(farm(), item, type);
     return type === 'sale' && saleProduct(item) === 'eggs' ? rows.filter(eggPackSize) : rows;
   }
@@ -273,6 +250,17 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
   const formulaOf = (select) => select.selectedOptions[0]?.dataset.formula;
   const ratioOf = (select) => select.selectedOptions[0]?.dataset.ratio;
   const manualPrices = new WeakSet();
+  const packingSlots = new WeakMap();
+  function refreshPackaging(form, previous) {
+    const slot = packingSlots.get(form);
+    if (!slot) return;
+    const f = form.elements, item = selectedItem(f);
+    const values = previous ?? (slot.dataset.product === item?.code ? readPackaging(slot) : undefined);
+    slot.dataset.product = item?.code ?? '';
+    slot.innerHTML = renderPackaging({ state: farm(), tr, E }, item, f.uom.value, f.qty.value, values, f.date.value);
+    slot.hidden = !slot.innerHTML;
+    f.qty.min = slot.hidden ? '0' : '1';
+  }
   function line(title, text) {
     return `<div><span>${E(title)}</span><strong>${text}</strong></div>`;
   }
@@ -306,7 +294,9 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
     }
     const unitLabel = quote ? tr('سعر الوحدة') + ' · ' + quote.currency : tr('سعر الوحدة (ريال)');
     if (stock && f.price) {
-      const resetPrice = ['item', 'uom'].includes(changed);
+      // A manual number from the old currency cannot become the new
+      // list price when a replacement quote is unavailable.
+      const resetPrice = ['item', 'uom'].includes(changed) || (changed==='invoiceRateRef' && f.priceList);
       if (resetPrice) manualPrices.delete(f.price);
       if (changed === 'price') manualPrices.add(f.price);
       if (resetPrice || (!manualPrices.has(f.price) &&
@@ -318,6 +308,8 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
         f.price.setCustomValidity('');
       }
     }
+    if (stock && ['sale','purchase'].includes(type))
+      applyStockPrice(farm(),form,{item:f.namedItem('item'),price:f.price,qty:f.qty,uom:f.uom},changed,tr);
     let content = '';
     if (type === 'sale' && item?.linkedToFlock && !farm().flocks.length)
       content += `<div class="bad">${E(tr('لا يوجد قطيع متاح. أضف قطيعًا قبل بيع هذا المنتج.'))}</div>`;
@@ -330,9 +322,12 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
       const origin = item.unit;
       const stockUnit = findUnit(farm(), item.unit, item.unitCode);
       const wholeStock = flockEggs || item.wholeUnit || stockUnit?.wholeUnit;
-      const wholeInput = f.uom.selectedOptions[0].dataset.whole === 'true' || (wholeStock && f.uom.selectedIndex === 0);
+      const wholeInput = !!packingSlots.get(form)?.querySelector('.sale-packaging') ||
+        f.uom.selectedOptions[0].dataset.whole === 'true' || (wholeStock && f.uom.selectedIndex === 0);
       qty.step = wholeInput ? '1' : '0.001';
-      if (flockEggs) {
+      if (item.bundle) {
+        content+=bundlePreview({state:farm(),E,tr},item.bundle,f.location.value,qty.value);
+      } else if (flockEggs) {
         const balance = farm().flocks.find(row => row.code === f.flock.value)?.eggQty;
         if (balance != null) content += line(tr('مخزون بيض القطيع'), amount(balance, tr('بيضة')));
       } else if (product !== 'manure') {
@@ -356,7 +351,7 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
         else if (wholeStock && (rounded || result % 1000))
           qty.setCustomValidity(tr('يجب أن تكون كمية المخزون عددًا صحيحًا.'));
         else if (flockEggs) content += line(tr('عدد البيض'), amount(result / 1000, tr('بيضة')));
-        else content += line(product === 'manure' ? tr('الكمية') : tr('كمية المخزون'),
+        else content += line(product === 'manure' || item.bundle ? tr('الكمية') : tr('كمية المخزون'),
           (rounded ? '≈ ' : '') + amount(result / 1000, origin));
       }
       if (f.price) {
@@ -439,19 +434,41 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
       );
     layout(form);
     configure(form);
+    if (form.dataset.type === 'sale') {
+      const slot = document.createElement('div');
+      slot.className = 'sale-packaging-slot';
+      form.querySelector('#stock-unit-preview').before(slot);
+      packingSlots.set(form, slot);
+      slot.addEventListener('change', ({ target }) => {
+        const field = target.dataset.packagingField;
+        if (!field) return;
+        const focus = document.activeElement === target;
+        refreshPackaging(form);
+        if (focus) slot.querySelector('[data-packaging-field="' + field + '"]')?.focus({ preventScroll: true });
+      });
+      refreshPackaging(form);
+    }
     preview(form, form.dataset.type === 'sale' ? 'item' : '');
   }
   function input(el) {
     const form = el.form;
     const f = form.elements;
     if (!f.uom && !f.eggUnit) return;
+    const invoice=['sale','purchase'].includes(form.dataset.type);
+    if (invoice && el.name==='center') el.dataset.manualCenter='yes';
+    if (invoice && el.name==='location') el.dataset.manualLocation='yes';
+    if (invoice && el.name==='branch') {
+      suggestBranchCenter(farm(),f);
+      suggestWarehouse(farm(),el.value,f.location,selectedItem(f));
+    }
     if (el.name === 'item') {
       if (form.dataset.type === 'sale') {
         f.flock.value = '';
         layout(form);
       }
       const item = selectedItem(f);
-      if (item?.defaultLocation && !f.location.disabled) f.location.value = item.defaultLocation;
+      if (invoice) suggestWarehouse(farm(),f.branch?.value,f.location,item);
+      else if (item?.defaultLocation && !f.location.disabled) f.location.value = item.defaultLocation;
       configure(form);
     }
     if (el.name === 'eggUnit') {
@@ -464,12 +481,15 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
       f.eggUnit.value = Object.hasOwn(packCodes, el.value) &&
         findUnit(farm(), '', packCodes[el.value])?.enabled ? el.value : 'custom';
     }
+    if (['item', 'uom', 'qty', 'date'].includes(el.name)) refreshPackaging(form);
     preview(form, el.name);
   }
   function capture(form) {
     const unit = form?.elements.uom;
     if (!unit && !form?.elements.eggUnit) return;
     const priorItem = form.dataset.type === 'sale' && selectedItem(form.elements);
+    const priorPrice=priceInput(form.elements);
+    const packaging = packingSlots.has(form) && readPackaging(packingSlots.get(form));
     const { taxRate, taxTemplate } = form.elements;
     const taxDraft = taxRate && {
       rate:taxRate.value, template:taxTemplate?.value, manual:taxRate.dataset.manualTax,
@@ -494,11 +514,17 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
       // The same unit and factor can be valid for both production and
       // warehouse stock. A live change of source needs a fresh selection.
       const currentItem = priorItem && selectedItem(next.elements);
-      const changed = priorItem && (saleProduct(currentItem) !== saleProduct(priorItem) ||
+      const changed = priorItem && (currentItem?.bundle?.version!==priorItem.bundle?.version ||
+        saleProduct(currentItem) !== saleProduct(priorItem) ||
         !!currentItem?.linkedToFlock !== !!priorItem.linkedToFlock);
       if (changed) next.elements.namedItem('item').value = '';
       layout(next);
-      configure(next, previous);
+      configure(next,currentItem?.bundle ? undefined : previous);
+      if (next.elements.price) {
+        Object.assign(next.elements.price.dataset,priorPrice);
+        if (priorPrice.priceRevision==='manual') manualPrices.add(next.elements.price);
+      }
+      refreshPackaging(next, changed ? {} : packaging);
       if (taxDraft) next.dispatchEvent(new CustomEvent('draft-restored', {detail:taxDraft}));
       preview(next, changed ? 'item' : '');
       if (taxDraft?.itemRevision && taxDraft.itemRevision!==next.elements.itemTaxTemplate?.dataset.revision) {
@@ -521,6 +547,17 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
     if (!select || select.disabled) return;
     const item = selectedItem(form.elements);
     const type = form.dataset?.type;
+    if (['purchase','sale'].includes(type)) {
+      if (!raw.priceList) delete raw.priceList;
+      Object.assign(raw,priceInput(form.elements));
+    }
+    if (type==='sale' && item?.bundle) {
+      raw.product='item';
+      raw.expectedBundleVersion=item.bundle.version;
+      delete raw.uom;
+      delete raw.flock;
+      return;
+    }
     const options = movementUnits(type, item);
     const selected = select.selectedOptions[0];
     const current = options.find((row) => row.unit === select.value && row.code === selected?.dataset.code);
@@ -533,6 +570,8 @@ export function createStockUnits({ farm, tr, E, M, locale }) {
     if (current.ratio) raw.expectedRatio = current.ratio;
     if (type === 'sale') {
       raw.product = saleProduct(item);
+      const packaging = packingSlots.has(form) && readPackaging(packingSlots.get(form));
+      if (packaging) raw.packaging = packaging;
       if (item.linkedToFlock && !raw.flock) throw Error(tr('اختر القطيع المرتبط بالمنتج.'));
       if (!item.linkedToFlock) delete raw.flock;
       if (raw.product !== 'item') {

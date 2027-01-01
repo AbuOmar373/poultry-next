@@ -92,11 +92,11 @@ function journals(ctx, exporting) {
 }
 
 const categories = { land: '131', building: '132', equipment: '133', vehicle: '134', other: '135' };
-const fixed = new Set(['130', ...Object.values(categories)]);
 const disposedIn = (a,month) => a.disposed?.date.slice(0,7)===month;
 
 function balances(ctx, exporting) {
   const { state, tr, params, link } = ctx;
+  const fixed=new Set(['130',...Object.values(categories),...state.assets.map(a=>a.capitalWorkInProgressAccount).filter(Boolean)]);
   const grouped = params.get('groupBy') === 'account';
   const events = new Map(state.events.map(e => [e.ref, e]));
   const changes = new Map();
@@ -114,7 +114,7 @@ function balances(ctx, exporting) {
   const removals = state.assets.some(a=>disposedIn(a,state.month));
   const references = !grouped && state.assets.some(a=>a.disposed);
   for (const a of state.assets) {
-    const id = a.ready ? categories[a.category] : '130';
+    const id = a.ready ? categories[a.category] : a.capitalWorkInProgressAccount || '130';
     const key = grouped ? id : a.code;
     const removed = disposedIn(a,state.month);
     const cost = a.disposed ? 0 : a.cost;
@@ -153,6 +153,7 @@ function depreciation(ctx, exporting) {
   const barns = new Map(state.barns.map(b => [b.code, b.code + ' · ' + b.name]));
   const asset = assets.has(params.get('asset')) ? params.get('asset') : '';
   const barn = barns.has(params.get('barn')) ? params.get('barn') : '';
+  const ledgers=[...new Set(state.assets.filter(a=>!asset || a.code===asset).map(a=>a.accumulatedDepreciationAccount || '139'))];
   const accumulated = new Map(state.assets.map(a => [a.code, a.openingAccumulated]));
   const rows = [];
   const disposals = state.assets.filter(a=>disposedIn(a,state.month) && (!asset || a.code===asset) &&
@@ -178,7 +179,7 @@ function depreciation(ctx, exporting) {
     [['', tr('الكل')], ...state.assets.map(a => [a.code, assetName(a)])]) +
     select(ctx, 'barn', tr('الحظيرة'), barn, [['', tr('الكل')], ...barns]) +
     link('asset-depreciations-and-balances', tr('أرصدة الأصول وإهلاكها'), {}, 'btn small') +
-    link('general-ledger', tr('مجمع الإهلاك'), { account: '139' }, 'btn small');
+    link('general-ledger', tr('مجمع الإهلاك'), ledgers.length>1?{glMulti:JSON.stringify({account:ledgers})}:{account:ledgers[0] || '139'}, 'btn small');
   return grid(ctx, exporting,
     tr('كل سطر يمثل حصة حظيرة. يظهر المجمع وصافي القيمة للأصل كله بعد احتساب كل حصة، حتى عند تصفية الحظائر.'),
     [tr('التاريخ'), tr('الأصل'), tr('الحظيرة'), tr('التكلفة'), tr('المجمع السابق'), tr('حصة الإهلاك'),

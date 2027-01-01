@@ -1,3 +1,5 @@
+import { mountTracking, readTracking } from '../stock/_components/tracking.js';
+import { bundleOptions, invoicePriceField } from '../../public/invoice-stock.js';
 import { currencyStep } from '../../public/base-currency.js';
 import { flockEvents } from '../flocks/_api/flocks.js';
 import { assetEvents } from '../assets/_api/assets.js';
@@ -14,6 +16,7 @@ import { collectItemTax } from '../../public/item-tax.js';
 import { bindWithholding, withholdingFields } from '../accounts/_components/invoices/withholding.js';
 import { bindInvoiceTaxFields, invoiceTaxFields } from '../accounts/_components/invoices/tax-rule-fields.js';
 import { collectDimensions, dimensionPrefix } from '../../public/accounting-dimensions.js';
+import { branchWarehouse } from '../../public/invoice-branch.js';
 
 export function createEvents(ui) {
   const { model } = ui;
@@ -56,7 +59,8 @@ export function createEvents(ui) {
       return x.isStockItem !== false && !x.isFixedAsset &&
         findUnit(model.state, x.unit, x.unitCode)?.enabled !== false &&
         (t !== 'purchase' || x.isPurchaseItem !== false) && (t !== 'sale' || x.isSalesItem !== false);
-    }).map((x) => [x.code, x.code + ' · ' + x.name + ' (' + x.unit + ')']);
+    }).map((x) => [x.code, x.code + ' · ' + x.name + ' (' + x.unit + ')'])
+      .concat(t==='sale' ? bundleOptions(model.state,tr) : []);
   }
 
   function watchExpense(form) {
@@ -99,7 +103,8 @@ export function createEvents(ui) {
         'location',
         tr('المستودع / الصومعة'),
         locOpts,
-        model.state.items.find(x => x.code === choose(itemOpts))?.defaultLocation ||
+        t==='sale' || t==='purchase' ? branchWarehouse(model.state,preset.branch,model.state.items.find(x=>x.code===choose(itemOpts))) :
+          model.state.items.find(x => x.code === choose(itemOpts))?.defaultLocation ||
           (locOpts.find((x) => x[0] === 'MAIN') ? 'MAIN' : choose(locOpts)),
       );
     const item = () => sf('item', tr('الصنف'), itemOpts, choose(itemOpts));
@@ -132,12 +137,13 @@ export function createEvents(ui) {
     // Keep defaults active on everyday forms even when options are collapsed.
     const accounting = extraAccountingFields(t,accountingContext());
     const full = model.page === 'accounts' && model.accountingPath.startsWith('/accounts/');
-    const optional = new Set(['invoiceRateRef','paymentRateRef','fxAccount','settlementRateRef',
+    const optional = new Set(['branch','invoiceRateRef','paymentRateRef','fxAccount','settlementRateRef',
       'withholdingRate','withholdingCategory','withholdingGroup','termRef','paymentMode','center','book','project','taxTemplate','itemTaxTemplate','dueDate']);
     const advanced = full ? [] : accounting.filter(f=>(optional.has(f.name) || f.name.startsWith(dimensionPrefix)) &&
       !f.required && !Object.hasOwn(preset,f.name));
     const fields = [
       ...common,
+      ...invoicePriceField(model.state,t,tr,sf,preset.priceList),
       ...specific,
       ...accounting.filter(f=>!advanced.includes(f)),
       noteField(['mortality', 'dispose', 'waste', 'adjust', 'egg_waste'].includes(t)),
@@ -163,6 +169,9 @@ export function createEvents(ui) {
       target,
     );
     const form = document.getElementById(formId);
+    if (preset.stockRequest) form.stockRequest = preset.stockRequest;
+    if (preset.center && form.elements.center) form.elements.center.dataset.manualCenter='yes';
+    if (preset.location && form.elements.location) form.elements.location.dataset.manualLocation='yes';
     bindInvoiceTaxFields(form,model.state);
     bindWithholding(form,model.state);
     if (t === 'expense') watchExpense(form);
@@ -213,6 +222,8 @@ export function createEvents(ui) {
       });
     }
     stockUnits.mount(form);
+    if (Object.hasOwn(stockEvents,t) || t==='sale')
+      mountTracking(form,{state:model.state,tr,E},()=>form.elements.namedItem('item')?.value);
     settlementInput(form, accountingContext());
     suggestDueDate(form, model.state.accountingSettings, model.state.setup);
     if (t === 'daily') dailyPreview();
@@ -226,7 +237,10 @@ export function createEvents(ui) {
       if (!raw.supplierBill) delete raw.supplierBill;
     }
     f.partyPicker?.prepare(raw);
+    if (f.stockRequest) raw.stockRequest = f.stockRequest;
     stockUnits.prepare(f, raw);
+    const tracking=readTracking(f);
+    if (tracking.length) raw.tracking=tracking;
     Object.assign(raw, collectDimensions(raw));
     for (const key of Object.keys(raw)) if (key.startsWith(dimensionPrefix)) delete raw[key];
     // An empty submitted rate would let the server reapply the very

@@ -1,4 +1,5 @@
 import { pushPage } from '../../_client/mobile-back.js';
+import { layerMethod } from '../../inventory/_components/stock-fields.js';
 import { focusDialogField } from '../../../public/dialog-focus.js';
 import { saveItem, unitDefaults, importItemRow, saveLinkedItem, itemValue as value } from '../_api/items.js';
 import { itemGroupCode, itemTaxLinks } from '../../item-groups/_components/item-groups.js';
@@ -9,6 +10,7 @@ import { isEggCountUnit } from '../../../public/egg-units.js';
 import { availableConversions, formulaText, maxConversionFactor, requiresFormula, scaledFactor } from '../../../public/conversion-factors.js';
 import { isExact } from '../../../public/conversion-ratios.js';
 import { itemAccounting, mountItemAccounting } from './item-accounting.js';
+import { packagingUnitFields, salePackaging, syncPackagingUnits, syncSalePackaging } from './sale-packaging.js';
 
 // The list and the editor share the farm session, translations and master-data endpoint.
 export const isItemsPath = () => /^\/items\/?$/.test(location.pathname);
@@ -556,6 +558,10 @@ export function createItemDesk({
             check(item, 'isSalesItem', tr('السماح بالمبيعات'), true),
             check(item, 'isPurchaseItem', tr('السماح بالشراء'), true),
             check(item, 'allowAlternativeItem', tr('السماح بصنف بديل')),
+            check(item, 'hasBatchNo', tr('تتبّع الدفعات إلزامي'), false,
+              tr('يتطلب تخصيص كامل الكمية للدفعات عند الترحيل. اربط الحركات السابقة قبل التفعيل.')),
+            check(item, 'hasSerialNo', tr('تتبّع الأرقام التسلسلية إلزامي'), false,
+              tr('يتطلب رقمًا فريدًا لكل وحدة ويمنع الكميات الكسرية.')),
             check(item, 'isCustomerProvidedItem', tr('يقدّم العميل الصنف')),
             check(
               item,
@@ -581,7 +587,8 @@ export function createItemDesk({
       [
         'uom',
         tr('وحدة القياس'),
-        section(tr('تفاصيل تحويل وحدة القياس'), unitEditor(item)),
+        section(tr('تفاصيل تحويل وحدة القياس'), unitEditor(item)) +
+          salePackaging(item, farm(), { tr, field, check, section }),
       ],
       [
         'tax',
@@ -612,7 +619,7 @@ export function createItemDesk({
               ${iconButton('unit-inline', 'plus', tr('أضف وحدة قياس'), 'weightUom')}
             </div>`,
             input('barcode', tr('الباركود'), { maxLength: 80 }),
-            `<div class="field"><b>${tr('طريقة التقييم')}</b>${tr('المتوسط المتحرك')}</div>`,
+            `<div class="field"><b>${tr('طريقة التقييم')}</b>${layerMethod(farm()) || tr('المتوسط المتحرك')}</div>`,
           ),
       ],
       [
@@ -836,6 +843,7 @@ export function createItemDesk({
       select.replaceChildren(...options);
       form.querySelector(`[data-action=item-unit-link][data-value=${name}] bdi`).textContent = select.value || stock || '—';
     }
+    syncPackagingUnits(form, farm(), { baseUnit, rows, defaults, unitKey, tr });
   }
 
   function selectNewUnit(control, unit) {
@@ -909,7 +917,8 @@ export function createItemDesk({
     const form = itemForm();
     const previousQuick = quickForm();
     const edited = dirty();
-    const defaults = edited && Object.fromEntries(unitDefaults.map((key) => [key, form.elements[key].value]));
+    const defaults = edited && Object.fromEntries(
+      [...unitDefaults, ...packagingUnitFields].map((key) => [key, form.elements[key].value]));
     const before = farm();
     // Unit inputs store labels. Follow a renamed master by code without
     // replacing free text or a valid alias the user chose to type.
@@ -940,7 +949,7 @@ export function createItemDesk({
           const field = next.elements[key];
           if (field.value !== field.defaultValue) field.value = currentLabel(field.value);
         }
-        for (const key of unitDefaults) defaults[key] = currentLabel(defaults[key]);
+        for (const key of Object.keys(defaults)) defaults[key] = currentLabel(defaults[key]);
         const rows = [...form.querySelectorAll('#item-uoms .item-uom-row')];
         byId('item-uoms').innerHTML = rows.map(() => conversionRow()).join('');
         for (const key of ['factor', 'altUnit']) {
@@ -1060,7 +1069,10 @@ export function createItemDesk({
       if (el.matches('[data-select-default], #item-default-columns input')) return;
       if (el.name === 'isFixedAsset') syncAccountingTab(form);
       markDirty(form);
-      if (['altUnit', 'factor', 'unit', 'group', ...unitDefaults].includes(el.name)) syncUnits(form, {}, el);
+      if (['altUnit', 'factor', 'unit', 'group', 'variantOf', ...unitDefaults].includes(el.name)) syncUnits(form, {}, el);
+      else if (el.closest('[data-sale-packaging]') ||
+          ['isStockItem', 'isFixedAsset', 'isSalesItem', 'hasVariants', 'linkedToFlock', 'flockProduct'].includes(el.name))
+        syncSalePackaging(form, tr);
     }
   }
 

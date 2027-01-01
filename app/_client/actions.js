@@ -51,6 +51,7 @@ export function createActions(ui) {
     if (updating && model.refreshing) return;
     const finish = updating ? buttonProgress(b, tr('جارٍ التحديث…'), ui.signal) : undefined;
     try {
+      if (a.startsWith('stock-') && ui.permissions.wh()) return await ui.stock.action(a,v,b);
       if (a.startsWith('acc-') && finance() && model.page === 'accounts') return await accountAction(a, b, v);
 
       if (a === 'record-text' && finance()) {

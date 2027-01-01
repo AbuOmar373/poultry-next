@@ -1,5 +1,6 @@
 import { loginStep, farmRoute } from '../../public/farm-routes.js';
 import { bankStart, clearancePath } from '../../public/bank-filters.js';
+import { needsBudgetVariance } from '../../public/variance-range.js';
 import { bankShortcut, bankSelection } from '../accounts/_client/bank-feed.js';
 import { revealNavigationLink } from '../accounts/_components/professional-navigation.js';
 import { installDrawerSwipe } from './drawer-swipe.js';
@@ -64,7 +65,7 @@ export function createListeners(ui) {
     const previous = {
       page: model.page, month: model.month, reportTab: model.reportTab,
       flockFilter: model.flockFilter, ledgerAccount: model.ledgerAccount, translationView: model.translationView,
-      search: model.search, accountingPath: model.accountingPath,
+      search: model.search, accountingPath: model.accountingPath, stockPath: model.stockPath,
     };
     model.loading = true;
     try {
@@ -72,6 +73,7 @@ export function createListeners(ui) {
       if (previous.month !== model.month ||
           bankStart(previous.accountingPath)!==bankStart(model.accountingPath) ||
           clearancePath(previous.accountingPath)!==clearancePath(model.accountingPath) ||
+          needsBudgetVariance(model.state,model.accountingPath) ||
           ['settings', 'audit', 'subscription'].includes(model.page)) {
         const view = await loadRoute();
         if (account !== model.user) return;

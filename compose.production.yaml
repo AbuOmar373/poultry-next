@@ -10,6 +10,7 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL}
       FARM_SMTP_KEY: ${FARM_SMTP_KEY:?set FARM_SMTP_KEY}
+      FARM_SHIPPING_CONNECTIONS: ${FARM_SHIPPING_CONNECTIONS:-[]}
       FARM_PUBLIC_ORIGIN: https://poultry.alaram.net
       FARM_SECURE_COOKIE: "1"
     ports:

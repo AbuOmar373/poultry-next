@@ -47,7 +47,7 @@ export function createWidgets(ui) {
     if (ui.signal.aborted) return;
     document.querySelector('.toast')?.remove();
     const x = document.createElement('div');
-    x.className = 'toast' + (error ? ' error' : '');
+    x.className = 'toast' + (error === 'warning' ? ' warning' : error ? ' error' : '');
     x.setAttribute('role', 'status');
     x.textContent = msg;
     document.body.append(x);

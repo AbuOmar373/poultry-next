@@ -26,6 +26,8 @@ const neutral = new Set(['cost_center', 'finance_book', 'payment_term', 'payment
 export function currencyLocked(data) {
   return !!(data.currencyLocked || data.closedThrough || data.events?.some(e => !e.voided && !neutral.has(e.type)) ||
     data.budgets?.some(plan => plan.lines.length) || data.professional?.some(row => row.kind === 'annual-budget' || row.kind==='budget-document' && !row.deleted ||
+      (row.kind==='company' && (row.monthlySalesTarget>0 || row.creditLimit>0)) ||
+      (row.kind==='distribution-target' && !row.deleted && row.amount>0) ||
       (row.kind === 'tax-withholding-category' && !row.deleted && row.rates.some(rate=>Number(rate.singleThreshold) || Number(rate.cumulativeThreshold)))) ||
     data.items?.some(item => Number(item.standardRate) > 0 || Number(item.valuationRate) > 0));
 }

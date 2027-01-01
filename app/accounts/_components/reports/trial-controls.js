@@ -26,7 +26,7 @@ export function trialControls(ctx,f) {
     list.map(([id,name])=>option(id,name,value)).join('')+'</select>');
   const dates=(key,title,value)=>field(title,'<input type="date" required data-tb="'+key+'" value="'+E(value)+
     '" min="'+E(f.start)+'" max="'+E(f.ceiling)+'">');
-  const years=f.years.map(year=>option(year.from,year.name || year.code,f.year?.from,
+  const years=f.years.map(year=>option(year.key,year.name || year.code,f.year?.key,
     ' data-first="'+E(year.first)+'" data-last="'+E(year.last)+'"')).join('');
   const currencies=f.fx.currencies.map(id=>option(id,id,f.currency)).join('');
   const period=field(tr('السنة المالية'),'<select data-tb="tbYear" class="select-top">'+years+'</select>')+

@@ -68,6 +68,16 @@ test('الفترة المالية تستبعد المدفوعات الأقدم،
   assert.deepEqual(paymentRegister(drafts).rows.map(r=>r.ref),['D']);
   assert.equal(farmRoute('/accounts/customers?side=transfer&status=unallocated').params.size,0);
 });
+test('تتبع تدوينات المدفوعات سنة يوم التقرير عند انقسام الشهر',()=>{
+  const ctx=fixture('period=year');
+  ctx.state.professional=[{kind:'fiscal-year',from:'2026-05',to:'2026-05',startDate:date,endDate:'2026-05-06'}];
+  ctx.state.paymentDrafts[0].date='2026-05-05';
+  ctx.state.cancelledPayments[0].date='2026-05-03';
+  assert.deepEqual(paymentRegister(ctx).rows.map(r=>r.ref),['A']);
+  ctx.today=()=> '2026-05-07';
+  assert.deepEqual(paymentRegister(ctx).rows,[]);
+});
+
 test('تبقى دقة العملة المحفوظة في السند الملغى بعد إزالة حساب العملة',()=>{
   const ctx = fixture('status=cancelled');
   ctx.state.cancelledPayments = [{type:'receive',ref:'OLD',date,party:'Buyer',amount:'3.125',

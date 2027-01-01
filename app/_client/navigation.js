@@ -1,9 +1,11 @@
+import { stockURL } from '../../public/stock-routes.js';
 import { farmRoute, workspaceURL, pagePath } from '../../public/farm-routes.js';
 import { adminReturnURL } from '../../public/admin-routes.js';
 import { accountingURL } from '../accounts/_components/index.js';
 import { isProfessional } from '../accounts/_components/professional-menu.js';
 import { pushPage } from './mobile-back.js';
 import { clearancePath } from '../../public/bank-filters.js';
+import { needsBudgetVariance } from '../../public/variance-range.js';
 
 export function createRouting(ui) {
   const { model } = ui;
@@ -64,12 +66,14 @@ export function createRouting(ui) {
     return accountingURL(code, {}, model.page === 'accounts' && isProfessional(model.accountingPath));
   }
   function navURL(destination, code) {
+    if (destination === 'stock') return withPeriod(stockURL(code));
     if (destination === 'reports') return reportURL();
     if (destination === 'accounts') return withPeriod(accountingTarget(code));
     const query = code ? '?code=' + encodeURIComponent(code) : destination === 'items' ? '?disabled=0' : '';
     return withPeriod(pagePath(destination) + query);
   }
   function currentURL() {
+    if (model.page === 'stock') return withPeriod(model.stockPath);
     if (model.page === 'accounts') return withPeriod(model.accountingPath);
     if (ui.masters.masterDesks[model.page]) return withPeriod(ui.masters.masterDesks[model.page].currentURL());
     if (model.translationView) return withPeriod('/settings?view=translations');
@@ -82,7 +86,10 @@ export function createRouting(ui) {
   // users, translations, audit entries or subscription information.
   function selectRoute(route) {
     if (!route || !ui.shell.navItems().some(([id]) => id === route.page)) route = farmRoute('/');
+    if (route.page === 'stock' && !ui.stock.allowed(route.url))
+      route = farmRoute(workspaceURL('/stock',route.params));
     model.page = route.page;
+    model.stockPath = model.page === 'stock' ? route.url : '/stock';
     model.accountingPath = model.page === 'accounts' ? route.url : '/accounts';
     model.month = route.params.get('month') || initialMonth();
     const end=route.params.get('bfTo')?.slice(0,7);
@@ -118,10 +125,11 @@ export function createRouting(ui) {
       writeURL(navURL(destination, code), true);
       model.translationView = null;
       if (destination === 'accounts') model.accountingPath = accountingTarget(code);
+      if (destination === 'stock') model.stockPath = stockURL(code);
       model.page = destination;
       model.search = '';
       if (destination==='accounts' && (model.accountingPath.split('?')[0]==='/accounts/bank-reconciliation' ||
-          clearancePath(model.accountingPath)))
+          clearancePath(model.accountingPath) || needsBudgetVariance(model.state,model.accountingPath)))
         await ui.workspace.refresh();
       else ui.shell.draw();
       window.scrollTo(0, 0);

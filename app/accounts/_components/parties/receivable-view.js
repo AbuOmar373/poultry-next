@@ -147,7 +147,7 @@ function drill(ctx,f,row) {
   if (row.invoice) filters.against=row.ref;
   else if (!row.advance) filters.voucher=row.meta?.voucherRef || row.ref;
   else {
-    filters.account=f.payable?'AD1':'AD2';
+    if (row.advance.advanceAccount) filters.account=row.advance.advanceAccount;
     if (row.partyKey) filters.party=row.partyKey;
   }
   return ctx.link('general-ledger',row.accounts.join('، '),filters);

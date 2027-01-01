@@ -20,6 +20,7 @@ import { createDashboard } from '../dashboard/_components/dashboard.js';
 import { createAssets } from '../assets/_components/assets.js';
 import { createAllocation } from '../assets/_components/allocation.js';
 import { createFlocks } from '../flocks/_components/flocks.js';
+import { createStock } from '../stock/_components/workspace.js';
 import { createInventory } from '../inventory/_components/inventory.js';
 import { createDaily } from '../daily/_components/daily.js';
 import { createSales } from '../sales/_components/sales.js';
@@ -101,6 +102,7 @@ export function mountFarm(root, { section = 'dashboard', view, entry, render }) 
   ui.saleForm = createSaleForm(ui);
   ui.financeForm = createFinanceForm(ui);
   ui.events = createEvents(ui);
+  ui.stock = createStock(ui);
   ui.dialogs = createDialogs(ui);
   ui.masters = createMasters(ui);
   ui.links = createLinks(ui);

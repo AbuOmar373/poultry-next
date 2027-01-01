@@ -1,5 +1,7 @@
+import { enabledCenter, centerLabel } from '../../../../public/center-options.js';
 import { baseCurrency, currencyPrecision, currencyStep } from '../../../../public/base-currency.js';
-import { budgetAccounts, budgetPeriods, budgetYears } from '../../../../public/budget-document.js';
+import { budgetAccounts, budgetPeriods, budgetYears, budgetTemplates, budgetPeriodWeights } from '../../../../public/budget-document.js';
+import { templateWeights } from '../../../../public/monthly-distribution.js';
 import { budgetLedger, budgetUsageIndex } from '../../../../public/budget-controls.js';
 import { dimensionDefinitions, dimensionKey } from '../../../../public/accounting-dimensions.js';
 import { minorUnits } from '../../../../public/invoice-currency.js';
@@ -8,7 +10,7 @@ import { matchesSearch } from '../../../../public/search-text.js';
 const kind='budget-document';
 const documents=state=>(state.professional ?? []).filter(r=>r.kind===kind && !r.deleted);
 const company=state=>state.professional?.find(r=>r.kind==='company')?.name || state.name;
-const centers=state=>(state.setup ?? []).filter(r=>r.type==='cost_center' && !r.disabled && !r.voided);
+const centers=state=>(state.setup ?? []).filter(enabledCenter);
 const dimensions=state=>dimensionDefinitions(state).filter(r=>!r.disabled);
 const labels=tr=>({center:tr('مركز التكلفة'),project:tr('المشروع'),dimension:tr('البعد المحاسبي')});
 const statuses=tr=>({draft:tr('مسودة'),submitted:tr('معتمدة'),cancelled:tr('ملغاة')});
@@ -27,7 +29,7 @@ const units=(raw,digits)=>minorUnits(normalizeDecimal(raw),digits);
 function scope(ctx,doc) {
   const {state,tr}=ctx;
   const dim=dimensionDefinitions(state).find(d=>d.code===doc.dimension);
-  const name=doc.against==='center'?centers(state).find(c=>c.ref===doc.target)?.name:
+  const name=doc.against==='center'?(state.setup ?? []).find(c=>c.type==='cost_center' && c.ref===doc.target)?.name:
     dim?.options.find(r=>r.code===doc.target)?.name;
   return (dim?.name || labels(tr)[doc.against])+' · '+(name || doc.target);
 }
@@ -120,8 +122,11 @@ function detail(ctx,doc) {
   const sources=controls(tr);
   const actions=choices(tr);
   const dimension=doc.against==='center'?{center:doc.target}:doc.against==='dimension'?{[dimensionKey(doc.dimension)]:doc.target}:{glMulti:JSON.stringify({project:[doc.target]})};
+  // The ledger holds the recipients of an allocation. Filtering by its
+  // original centre would hide this voucher from the source budget.
   const entries=rows.map(row=>[E(row.date),row.source==='actual'?link('general-ledger',row.ref,
-    {account:doc.account,voucher:row.ref,from:row.date.slice(0,7),glFrom:row.date,glTo:row.date,...dimension}):E(row.ref),E(sources[row.source]),M(row.amount)]);
+    {account:doc.account,voucher:row.ref,from:row.date.slice(0,7),glFrom:row.date,glTo:row.date,
+      ...(!row.allocated && dimension)}):E(row.ref),E(sources[row.source]),M(row.amount)]);
   const periods=doc.periods.map(p=>{
     const actual=rows.filter(r=>r.source==='actual' && r.date.slice(0,7)>=p.from && r.date.slice(0,7)<=p.to).reduce((a,r)=>a+r.amount,0);
     return [E(range(ctx,p)),M(p.amount),E(p.percent)+'%',p.from>month?'—':M(actual)];
@@ -132,6 +137,8 @@ function detail(ctx,doc) {
   dialog(title,scope(ctx,doc)+' · '+range(ctx,doc)+' · '+baseCurrency(state),
     '<div class="stax-form bd-detail"><p class="caption">'+E(tr('الفعلي'))+' · '+E(monthName(month))+'</p>'+summary(ctx,doc,total)+
     '<h3>'+E(tr('توزيع الميزانية'))+' · '+E(frequencies(tr)[doc.frequency])+'</h3>'+
+    (doc.distribution?'<p class="caption">'+E(tr('التوزيع الشهري'))+' · '+E(doc.distribution)+' · '+
+      E(tr('الإصدار'))+' '+E(doc.distributionVersion)+'</p>':'')+
     table([tr('الفترة'),tr('المبلغ'),tr('النسبة المئوية'),tr('الفعلي')],periods,{compact:true})+
     '<h3>'+E(tr('الرقابة على التجاوز'))+'</h3>'+table([tr('العملية'),tr('إجمالي الميزانية'),tr('المخصص التراكمي')],limits,{compact:true})+
     '<h3>'+E(tr('الحركات'))+'</h3>'+table([tr('التاريخ'),tr('المرجع'),tr('العملية'),tr('المبلغ')],entries,
@@ -225,7 +232,7 @@ function bindScope(form,ctx,doc) {
     }
     const dim=dimensions(state).find(d=>d.code===f.dimension.value);
     const options=custom?(dim?.options ?? []).filter(o=>!o.disabled).map(o=>[o.code,o.name+' · '+o.code]):
-      centers(state).map(c=>[c.ref,c.name+' · '+c.ref+(c.isGroup?' · '+tr('مجموعة'):'')]);
+      centers(state).map(c=>[c.ref,centerLabel(c)+(c.isGroup?' · '+tr('مجموعة'):'')]);
     const hint=options.length?'':custom?tr('اختر بُعدًا له قيم نشطة.'):tr('أضف مركز تكلفة أولًا أو اختر مشروعًا.');
     slot.innerHTML=field({...sf('target',custom?dim?.name || tr('قيمة البعد'):tr('مركز التكلفة'),options,value,true,hint),disabled:locked});
   }
@@ -248,6 +255,27 @@ function bindSchedule(form,ctx,doc) {
   let rows=[],driver='amount',weights;
   const amount=()=>units(f.amount.value,digits) ?? 0;
   const schedule=parts=>budgetPeriods(f.from.value,f.to.value,f.frequency.value,amount(),parts);
+  let templates=[];
+  const selected=()=>templates[f.distribution.selectedIndex-1];
+  const automatic=()=>f.equal.checked || !!selected();
+  function refreshTemplates(current) {
+    const {from,to}=f;
+    templates=budgetTemplates(state,from.value,to.value);
+    if (doc.distribution && doc.from===from.value && doc.to===to.value && !templates.some(t=>
+      t.code===doc.distribution && t.version===doc.distributionVersion))
+      templates.unshift({code:doc.distribution,version:doc.distributionVersion,weights:doc.distributionWeights,
+        name:tr('النسخة المحفوظة في الميزانية'),snapshot:true});
+    f.distribution.length=1;
+    for (const row of templates) {
+      const choice=new Option(row.name+' · '+row.code+' · '+tr('الإصدار')+' '+row.version,
+        row.snapshot?'#snapshot':row.code);
+      f.distribution.add(choice);
+      if (row.code===current?.code && row.version===current.version) choice.selected=true;
+    }
+    f.distribution.closest('.field').hidden=!templates.length;
+  }
+  const templateParts=()=>budgetPeriodWeights(f.from.value,f.to.value,f.frequency.value,templateWeights(selected()));
+  refreshTemplates({code:doc.distribution,version:doc.distributionVersion});
   const read=(key,index)=>units(f[key+'_'+index].value,key==='percent'?3:digits);
   const values=key=>rows.map((_,i)=>read(key,i));
   const required=()=>driver==='percent'?100000:amount();
@@ -260,7 +288,9 @@ function bindSchedule(form,ctx,doc) {
     const allocated=sum(amounts),percent=sum(shares);
     const exact=amounts.every(n=>n!=null) && shares.every(n=>n!=null) && allocated===amount() && percent===100000;
     const missing=!rows.length;
-    f.to.setCustomValidity(missing?tr('اختر فترة مالية صحيحة.'): '');
+    const noShares=missing && selected() && f.from.value<=f.to.value;
+    f.to.setCustomValidity(missing && !noShares?tr('اختر فترة مالية صحيحة.'): '');
+    f.distribution.setCustomValidity(noShares?tr('لا توجد نسب توزيع في أشهر الميزانية المحددة.'):'');
     const error=amount() && !missing && !exact?tr('يجب أن يطابق التوزيع مبلغ الميزانية وأن يكون مجموع النسب 100٪.'):'';
     feedback.hidden=!error;
     feedback.textContent=error;
@@ -269,17 +299,18 @@ function bindSchedule(form,ctx,doc) {
     totals.classList.toggle('bad',missing || !!error);
     totals.innerHTML='<span>'+E(tr('إجمالي التوزيع'))+'</span><strong>'+M(allocated)+' / '+M(amount())+
       '</strong><strong>'+E((percent/1000).toFixed(3))+'%</strong>';
-    balance.hidden=f.equal.checked || !rows.length;
+    balance.hidden=automatic() || !rows.length;
     balance.disabled=!amount() || sum(values(driver).slice(0,-1))>required() || exact;
   }
   function draw(parts) {
     rows=parts;
     const input=(key,p,i,label)=>'<input type="number" required dir="ltr" min="0" name="'+key+'_'+i+'" data-share="'+key+'" '+
       'aria-label="'+E(label+' · '+range(ctx,p))+'" step="'+(key==='percent'?'0.001':currencyStep(state))+
-      '" value="'+(key==='amount'?decimal(p.amount,digits):p.percent)+'"'+(key==='percent'?' max="100"':'')+(f.equal.checked?' readonly':'')+'>';
+      '" value="'+(key==='amount'?decimal(p.amount,digits):p.percent)+'"'+(key==='percent'?' max="100"':'')+(automatic()?' readonly':'')+'>';
     list.innerHTML=rows.length ? rows.map((row,i)=>'<div class="bd-period" data-bd-from="'+row.from+'" data-bd-to="'+row.to+'">'+
       '<span>'+E(range(ctx,row))+'</span>'+input('amount',row,i,tr('المبلغ'))+input('percent',row,i,tr('النسبة المئوية'))+'</div>').join(''):
-      '<p class="warn">'+E(tr('اختر فترة مالية صحيحة.'))+'</p>';
+      '<p class="warn">'+E(selected() && f.from.value<=f.to.value?
+        tr('لا توجد نسب توزيع في أشهر الميزانية المحددة.'):tr('اختر فترة مالية صحيحة.'))+'</p>';
     check();
   }
   function sync(key) {
@@ -311,15 +342,19 @@ function bindSchedule(form,ctx,doc) {
       event.stopPropagation();
       target.setCustomValidity('');
       sync(target.dataset.share);
-    } else if ([f.from,f.to,f.frequency,f.equal].includes(target)) {
+    } else if ([f.from,f.to,f.frequency,f.equal,f.distribution].includes(target)) {
       event.stopPropagation();
       if (target===f.from && f.from.value>f.to.value) {
         const year=budgetYears(state).find(y=>y.from===f.from.value);
         if (year) f.to.value=year.to;
       }
+      if (target===f.from || target===f.to) refreshTemplates(selected());
+      if (target===f.equal) f.distribution.value='';
+      if (target===f.distribution) f.equal.checked=false;
       driver='amount';
-      weights=undefined;
-      draw(schedule());
+      // Clearing a template turns its amounts into editable manual rows.
+      weights=selected()?templateParts():target===f.distribution && amount() && rows.length?values('amount'):undefined;
+      draw(schedule(weights));
     } else if (target===f.amount) {
       const next=schedule(f.equal.checked?undefined:weights);
       if (weights) {
@@ -339,15 +374,24 @@ function bindSchedule(form,ctx,doc) {
     f[driver+'_'+(rows.length-1)].value=decimal(left,driver==='amount'?digits:3);
     sync(driver);
   });
-  if (doc.periods && !doc.equal) {
+  if (selected()) {
+    weights=templateParts();
+    draw(schedule(weights));
+  } else if (doc.periods && !doc.equal) {
     weights=doc.periods.map(p=>units(p.percent,3));
     if (schedule(weights).every((p,i)=>p.amount===doc.periods[i].amount)) driver='percent';
     draw(doc.periods);
   } else draw(schedule());
   // Preserve both columns when equal shares differ from the percentages
   // implied by rounded currency, e.g. one minor unit across four quarters.
-  form.distribution=()=>rows.map(({from,to},i)=>({from,to,
+  form.templateSelection=selected;
+  form.periodRows=()=>rows.map(({from,to},i)=>({from,to,
     amount:normalizeDecimal(f['amount_'+i].value),percent:normalizeDecimal(f['percent_'+i].value)}));
+}
+
+export function budgetFromTemplate(ctx,template,year) {
+  return editor(ctx,{from:year.from,to:year.to,equal:false,distribution:template.code,
+    distributionVersion:template.version,distributionWeights:templateWeights(template)});
 }
 
 function editor(ctx,doc={}) {
@@ -368,6 +412,7 @@ function editor(ctx,doc={}) {
     fixed(sf('from',tr('من سنة مالية'),years.map(y=>[y.from,y.name]),doc.from || year?.from))+
     fixed(sf('to',tr('إلى سنة مالية'),years.map(y=>[y.to,y.name]),doc.to || year?.to))+
     fixed(sf('frequency',tr('تكرار التوزيع'),Object.entries(frequencies(tr)),doc.frequency || 'monthly'))+
+    field({...sf('distribution',tr('التوزيع الشهري'),[],'',false),emptyLabel:tr('بدون')})+
     '<label class="stax-check"><input name="equal" type="checkbox"'+(doc.equal===false?'':' checked')+'>'+E(tr('التوزيع بالتساوي'))+'</label>';
   const distribution='<section class="bd-section"><div class="bd-head"><h3>'+E(tr('توزيع الميزانية'))+'</h3>'+
     '<button type="button" class="btn small" data-bd-balance>'+E(tr('إكمال الفترة الأخيرة'))+'</button></div>'+
@@ -403,7 +448,11 @@ export function payload(form) {
     values.amount=normalizeDecimal(f.amount.value);
     if (values.against==='dimension') values.dimension=f.dimension.value;
     values.equal=f.equal.checked;
-    if (!values.equal) values.periods=form.distribution();
+    const template=form.templateSelection();
+    if (template) {
+      values.distribution=template.code;
+      values.distributionVersion=template.version;
+    } else if (!values.equal) values.periods=form.periodRows();
     values.controls=readControls(form);
   } else if (form.id==='acc-bdoc-controls') {
     values.action='controls';
@@ -420,7 +469,15 @@ export function open(ctx,action,code) {
   const row=documents(state).find(d=>d.code===code);
   if (!row) return;
   if (op==='edit') return editor(ctx,row);
-  if (op==='copy') return editor(ctx,{...row,code:'',revisionOf:'',amendedFrom:'',version:0});
+  if (op==='copy') {
+    const copy={...row,code:'',revisionOf:'',amendedFrom:'',version:0};
+    if (row.distribution && !budgetTemplates(state,row.from,row.to)
+      .some(t=>t.code===row.distribution && t.version===row.distributionVersion)) {
+      copy.distribution='';
+      copy.periods=portablePeriods(row);
+    }
+    return editor(ctx,copy);
+  }
   if (op==='detail') return detail(ctx,row);
   if (op==='download') return downloadBudget(ctx,row);
   if (op==='controls' && row.status==='submitted' && state.accounts[row.account]?.[1]==='expense')
@@ -439,8 +496,19 @@ export function open(ctx,action,code) {
     '<button type="button" class="btn" data-action="close-dialog">'+E(tr('رجوع'))+'</button></div></form>');
 }
 
+// A detached copy cannot rely on a template in the source farm. Retain the
+// exact currency shares if the displayed percentages are too coarse.
+function portablePeriods(row) {
+  const {periods,from,to,frequency,amount}=row;
+  if (!row.distribution) return periods;
+  const byPercent=budgetPeriods(from,to,frequency,amount,periods.map(p=>units(p.percent,3)));
+  if (byPercent.every((p,i)=>p.amount===periods[i].amount)) return periods;
+  return budgetPeriods(from,to,frequency,amount,periods.map(p=>p.amount));
+}
+
 function downloadBudget({state,download},row) {
-  const {against,target,dimension,account,from,to,frequency,amount,equal,periods,controls}=row;
+  const {against,target,dimension,account,from,to,frequency,amount,equal,controls}=row;
+  const periods=portablePeriods(row);
   const data={kind,currency:baseCurrency(state),against,target,dimension,account,from,to,frequency,amount,equal,periods,controls};
   download('bayyad-budget-'+row.code+'.json',JSON.stringify(data,null,2),'application/json');
 }

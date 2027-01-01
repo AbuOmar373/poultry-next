@@ -38,6 +38,8 @@ export class SaveItemDto {
   endOfLife?: string;
   disabled?: boolean;
   wholeUnit?: boolean;
+  hasBatchNo?: boolean;
+  hasSerialNo?: boolean;
   isStockItem?: boolean;
   isFixedAsset?: boolean;
   isSalesItem?: boolean;
@@ -69,5 +71,6 @@ export class SaveItemDto {
   maxDiscount?: string | number;
   purchaseUom?: string;
   salesUom?: string;
+  salePackaging?: { trayUnit: string; trayItem: string; cartonUnit?: string; cartonItem?: string } | null;
   uoms?: { unit: string; factor?: string | number | null }[];
 }

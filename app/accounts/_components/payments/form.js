@@ -46,7 +46,7 @@ export function entryForm(ctx,type,source,party,action) {
   }
   fields.push(nf('amount',tr('المبلغ'),source.amount),
     nf('receivedAmount',tr('المبلغ المستلم'),source.receivedAmount ?? source.amount),
-    sf('feeAccount',tr('حساب رسوم التحويل'),expenses,source.feeAccount));
+    sf('feeAccount',tr('حساب رسوم التحويل'),expenses,source.feeAccount || state.professional?.find(r=>r.kind==='company')?.bankChargesAccount));
   const grid = items=>'<div class="form-grid">'+items.map(field).join('')+'</div>';
   const section = (title,content,open=false,attrs='')=>'<details class="pe-section" '+attrs+(open?' open':'')+'>'+
     '<summary>'+E(title)+'</summary>'+content+'</details>';

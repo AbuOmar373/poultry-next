@@ -14,6 +14,9 @@ export default async function RootLayout({ children }) {
       <head>
         <link rel="stylesheet" href={farmStyles} />
         <link rel="stylesheet" href="/accounting.css" />
+        <link rel="stylesheet" href="/stock.css" />
+        <link rel="stylesheet" href="/stock-warehouses.css" />
+        <link rel="stylesheet" href="/stock-reports.css" />
         <link rel="stylesheet" href="/accounting-lines.css" />
         <link rel="stylesheet" href="/accounting-payments.css" />
         <link rel="stylesheet" href="/accounting-journals.css" />
@@ -29,7 +32,16 @@ export default async function RootLayout({ children }) {
         <link rel="stylesheet" href="/accounting-reconciliation.css" />
         <link rel="stylesheet" href="/accounting-clearance-summary.css" />
         <link rel="stylesheet" href="/accounting-sales-tax.css" />
+        <link rel="stylesheet" href="/accounting-company.css" />
+        <link rel="stylesheet" href="/accounting-fiscal.css" />
+        <link rel="stylesheet" href="/accounting-centers.css" />
+        <link rel="stylesheet" href="/accounting-company-dashboard.css" />
         <link rel="stylesheet" href="/accounting-budgets.css" />
+        <link rel="stylesheet" href="/accounting-allocation.css" />
+        <link rel="stylesheet" href="/accounting-monthly.css" />
+        <link rel="stylesheet" href="/accounting-budget-variance.css" />
+        <link rel="stylesheet" href="/accounting-budget-variance-chart.css" />
+        <link rel="stylesheet" href="/accounting-monthly-editor.css" />
         <link rel="stylesheet" href="/accounting-bank-entry-expanded.css" />
         <link rel="stylesheet" href="/accounting-cheques.css" />
         <link rel="stylesheet" href="/accounting-cheque-print.css" />

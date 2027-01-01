@@ -10,12 +10,12 @@ export function statementControls(ctx,f) {
     '</select>',hidden);
   const date=(name,title,value)=>field(title,'<input type="date" required name="'+name+'" value="'+E(value)+
     '" min="'+E(f.start)+'" max="'+E(f.ceiling)+'"'+(f.range?'':' disabled')+'>',!f.range);
-  const years=f.years.map(y=>[y.from,y.name || y.code,' data-first="'+E(y.first)+'" data-last="'+E(y.last)+'"']);
+  const years=f.years.map(y=>[y.key,y.name || y.code,' data-first="'+E(y.first)+'" data-last="'+E(y.last)+'"']);
   const direct=f.view==='direct';
   const period=select('plBasis',tr('تحديد الفترة'),f.range?'range':'year',
     [['year',tr('السنة المالية')],['range',tr('نطاق التاريخ')]])+
-    select('plStart',tr('من سنة مالية'),f.startYear?.from,years,f.range)+
-    select('plEnd',tr('إلى سنة مالية'),f.endYear?.from,years,f.range)+
+    select('plStart',tr('من سنة مالية'),f.startYear?.key,years,f.range)+
+    select('plEnd',tr('إلى سنة مالية'),f.endYear?.key,years,f.range)+
     date('plFrom',tr('من تاريخ'),f.first)+date('plTo',tr('إلى تاريخ'),f.last)+
     select('plFreq',tr('الدورية'),f.frequency,[['yearly',tr('سنوي')],['half',tr('نصف سنوي')],
       ['quarterly',tr('ربع سنوي')],['monthly',tr('شهري')]],direct)+

@@ -7,6 +7,8 @@ import {
   WasteDto,
   AdjustDto,
   OpenStockDto,
+  StockDocumentDto,
+  CarrierDto,
 } from './dto/inventory.dto.js';
 import { InventoryService } from './inventory.service.js';
 
@@ -14,6 +16,16 @@ import { InventoryService } from './inventory.service.js';
 @FarmEntry()
 export class InventoryController {
   constructor(private readonly inventory: InventoryService) {}
+
+  @Post('inventory/document')
+  document(@Context() ctx: FarmContext, @Body() body: StockDocumentDto) {
+    return this.inventory.document(ctx, body);
+  }
+
+  @Post('inventory/carrier')
+  carrier(@Context() ctx: FarmContext, @Body() body: CarrierDto) {
+    return this.inventory.carrier(ctx, body);
+  }
 
   @Post('inventory/consume')
   consume(@Context() ctx: FarmContext, @Body() body: ConsumeDto) {

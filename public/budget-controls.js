@@ -24,22 +24,26 @@ function visit(state,docs,add) {
     lookup.get(key).push(doc);
     accounts.add(doc.account);
   }
-  function record(account,against,target,dimension,source,date,ref,amount,origin=date) {
+  function record(account,against,target,dimension,source,date,ref,amount,origin=date,allocationSource) {
     if (!target || !amount) return;
-    const values = against==='center' ? ancestors(target) : [target];
+    const posted = against==='center' ? ancestors(target) : [target];
+    // Every share also consumes its source budget. A parent common to the
+    // original and receiving centres must count the share only once.
+    const values=allocationSource ? new Set([...posted,...ancestors(allocationSource)]) : posted;
     for (const value of values) {
       const rows=lookup.get(scopeKey(account,against,value,dimension));
       if (!rows) continue;
       const month=date.slice(0,7);
       for (const doc of rows) {
-        if (origin.slice(0,7)>=doc.from && month<=doc.to) add(doc,month,source,amount,date,ref);
+        if (origin.slice(0,7)>=doc.from && month<=doc.to)
+          add(doc,month,source,amount,date,ref,allocationSource && !posted.has(value));
       }
     }
   }
   for (const line of budgetPostings(state,accounts)) {
     const {account,center,project,dimensions,date,ref}=line;
     const amount=income.has(account) ? -line.amount : line.amount;
-    record(account,'center',center,'','actual',date,ref,amount);
+    record(account,'center',center,'','actual',date,ref,amount,date,line.allocationSource);
     record(account,'project',project,'','actual',date,ref,amount);
     for (const [code,value] of Object.entries(dimensions ?? {}))
       record(account,'dimension',value,code,'actual',date,ref,amount);
@@ -55,11 +59,12 @@ function visit(state,docs,add) {
 
 export function budgetLedger(state,doc,month=doc.to) {
   const rows=new Map();
-  visit(state,[doc],(_,period,source,amount,date,ref)=>{
+  visit(state,[doc],(_,period,source,amount,date,ref,allocated)=>{
     if (period>month) return;
     const key=JSON.stringify([source==='actual' ? date : '',source,ref]);
     if (!rows.has(key)) rows.set(key,{date,ref,source,amount:0});
     rows.get(key).amount+=amount;
+    if (allocated) rows.get(key).allocated=true;
   });
   return [...rows.values()].filter(row=>row.amount).sort((a,b)=>a.date.localeCompare(b.date));
 }

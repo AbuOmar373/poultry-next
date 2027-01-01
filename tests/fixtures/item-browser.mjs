@@ -8,11 +8,11 @@ import { chromium } from 'playwright-core';
 import { chromiumPath } from '../../lib/renewal-export.mjs';
 import { isolate } from './isolate.mjs';
 
-export function itemBrowserTest(title, tenant, run) {
-  test(title, { timeout: 90000 }, t => withItemBrowser(t, tenant, run));
+export function itemBrowserTest(title, tenant, run, options = {}) {
+  test(title, { timeout: 90000 }, t => withItemBrowser(t, tenant, run, options));
 }
 
-async function withItemBrowser(t, tenant, run) {
+async function withItemBrowser(t, tenant, run, { mockShipping }) {
   await isolate(t);
   const env = { ...process.env, DATABASE_URL: process.env.DATABASE_URL ?? '', FARM_PUBLIC_ORIGIN: '',
     FARM_BANK_ACCOUNT_KEY: randomBytes(32).toString('base64'),
@@ -20,6 +20,14 @@ async function withItemBrowser(t, tenant, run) {
   delete env.FARM_TEST_POSTGRES;
   delete env.FARM_BANK_CONNECTIONS;
   delete env.FARM_ZATCA_UNITS;
+  delete env.FARM_SHIPPING_CONNECTIONS;
+  if (mockShipping) {
+    env.FARM_SHIPPING_CONNECTIONS = JSON.stringify([{
+      tenant, mode:'live', provider:'easypost', environment:'test', apiKey:'EZTK-local-fixture-only',
+      from:{name:'Farm',street1:'1 First Rd',city:'Los Angeles',state:'CA',zip:'90001',country:'US',phone:'+12135550100'},
+    }]);
+    env.NODE_OPTIONS = '--import=' + new URL('./mock-shipping.mjs',import.meta.url).href;
+  }
   const server = spawn(process.execPath, ['backend/dist/main.js', '--port', '0'], { env, stdio: ['ignore', 'pipe', 'inherit'] });
   let browser;
   try {

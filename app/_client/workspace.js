@@ -1,5 +1,7 @@
+import { readTracking } from '../stock/_components/tracking.js';
 import { loadFarmState } from '../dashboard/_api/state.js';
 import { bankStart, clearancePath } from '../../public/bank-filters.js';
+import { budgetVariancePath } from '../../public/variance-range.js';
 import { extensionFor, accountingInput, settlementInput } from '../accounts/_components/index.js';
 
 export function createWorkspace(ui) {
@@ -12,7 +14,8 @@ export function createWorkspace(ui) {
   async function loadView(lang, signal) {
     const options = { lang, signal };
     const path=model.page==='accounts' ? model.accountingPath : undefined;
-    const data = await loadFarmState(api, model.month, options,bankStart(path),clearancePath(path) && finance());
+    const data = await loadFarmState(api,model.month,options,bankStart(path),clearancePath(path) && finance(),
+      finance() && budgetVariancePath(path));
     const accounts = model.page === 'settings' && owner() ? await ui.preferences.users(options) : [];
     const entries = model.page === 'audit' && finance() ? await ui.records.entries(options) : [];
     const translations = model.translationView && finance() ? (await ui.preferences.translations(options)).rows : null;
@@ -73,9 +76,12 @@ export function createWorkspace(ui) {
     const editor = dialog?.querySelector('#translation-form');
     const editingAsset = dialog?.querySelector('#event-form[data-type="asset_edit"]');
     const editingDocument = dialog?.querySelector('#edit-document-form');
+    const trackedForm=dialog?.querySelector('form:is(#event-form,#acc-return,#acc-lines-return)');
+    const allocations=readTracking(trackedForm);
     const restoreUnits = stockUnits.capture(dialog?.querySelector('#event-form'));
     const lineEditor = dialog?.querySelector('form[id^="acc-lines-"], #acc-feed-allocate, #acc-feed-statement, #acc-feed-entry, #acc-feed-rule-save, #acc-ba-save');
-    const professional = dialog?.querySelector('form:is([id^="acc-p"], #acc-costitem, #acc-banking-template, #acc-banking-publish)[data-version]');
+    const stockDraft = dialog?.querySelector('form[id^="stock-"][data-version]');
+    const professional = dialog?.querySelector('form:is([id^="acc-p"], [id^="acc-cc-"], #acc-costitem, #acc-banking-template, #acc-banking-publish)[data-version]');
     const restoreLines = lineEditor && extensionFor(lineEditor.id)?.capture?.(lineEditor);
     const previousPlan = dialog?.querySelector('#renewal-form input[name=plan]:checked');
     const active = document.activeElement;
@@ -111,6 +117,7 @@ export function createWorkspace(ui) {
           );
         }
       } else if (!calculator) dialog?.reopen();
+      if (stockDraft) ui.stock.restore(stockDraft);
       if (professional?.id === 'acc-pconfig-custom-dimension')
         document.getElementById(professional.id)?.dispatchEvent(new CustomEvent('dimension-draft', { detail:professional }));
       let focus = active?.id && !active.form ? document.getElementById(active.id) : null;
@@ -189,6 +196,7 @@ export function createWorkspace(ui) {
       }
       if (confirmed && root.querySelector('#closeConfirm')) root.querySelector('#closeConfirm').checked = true;
       if (dialog) {
+        if (stockDraft) document.getElementById(stockDraft.id)?.dispatchEvent(new Event('draft-restored'));
         const documentForm = document.getElementById('edit-document-form');
         if (editingDocument && documentForm &&
             (editingDocument.dataset.stale || editingDocument.dataset.version !== documentForm.dataset.version)) {
@@ -211,6 +219,7 @@ export function createWorkspace(ui) {
         if (first?.form.id.startsWith('acc-pbudget-')) first.form.dispatchEvent(new Event('draft-restored'));
         if (first?.form.id === 'acc-feed-auto') first.form.dispatchEvent(new Event('draft-restored'));
         if (first?.form.id === 'acc-payments-entry') first.form.dispatchEvent(new Event('draft-restored'));
+        if (first?.form.id === 'acc-pconfig-fiscal-year') first.form.dispatchEvent(new Event('draft-restored'));
         if (first?.form.id === 'acc-costitem') first.form.dispatchEvent(new Event('draft-restored'));
         if (first?.form.dataset.journalEntry || first?.form.id==='acc-journals-quick') first.form.dispatchEvent(new Event('draft-restored'));
         const restored = professional && document.getElementById(professional.id);
@@ -222,6 +231,7 @@ export function createWorkspace(ui) {
         }
         restoreUnits?.(form);
         restoreLines?.();
+        if (trackedForm) document.getElementById(trackedForm.id)?.trackingEditor?.(allocations);
         settlementInput(form, ui.accounts.accountingContext());
         const draft = root.querySelector('dialog[open] form:is(#event-form, #edit-document-form, [id^="acc-"])');
         if (draft && (previousCurrency !== model.state?.baseCurrency || currencyChanged)) {

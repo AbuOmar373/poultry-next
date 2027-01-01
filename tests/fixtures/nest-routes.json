@@ -38,6 +38,7 @@
   "POST accounting/budget",
   "POST accounting/cheque-template",
   "POST accounting/clearances",
+  "POST accounting/cost-center",
   "POST accounting/import",
   "POST accounting/journal-entry",
   "POST accounting/payment-entry",

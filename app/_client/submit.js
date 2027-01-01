@@ -31,7 +31,7 @@ export function createForms(ui) {
     const active = f.dataset.savingDraft === 'yes'
       ? f.querySelector(draftButtons)
       : e.submitter ?? f.querySelector('button[type=submit]');
-    const saving = !['login-form', 'forgot-password-form', 'renewal-form', 'expired-renewal-form', 'acc-profit-filters','acc-ar-filters','acc-cs-filters','acc-bf-filters','acc-br-filters','acc-ba-filters','acc-ba-day','acc-cheque-filters','acc-cp-filters','acc-bc-filters','acc-stax-filters','acc-ptpl-filters','acc-itpl-filters','acc-trule-filters','acc-wh-filters','acc-bdoc-filters'].includes(f.id);
+    const saving = !(f.id.startsWith('stock-') && f.id.endsWith('-filters')) && !['login-form', 'forgot-password-form', 'renewal-form', 'expired-renewal-form', 'acc-profit-filters','acc-ar-filters','acc-cs-filters','acc-bf-filters','acc-br-filters','acc-ba-filters','acc-ba-day','acc-cheque-filters','acc-cp-filters','acc-bc-filters','acc-stax-filters','acc-ptpl-filters','acc-itpl-filters','acc-trule-filters','acc-wh-filters','acc-bdoc-filters','acc-cca-filters','acc-md-filters','acc-fy-filters','acc-cc-filters','acc-bv-filters'].includes(f.id);
     const translates = f.matches(
       '#event-form, #master-form, #linked-master-form, #linked-asset-form, #input-text-form, ' +
       '#user-form, #settings-form, [data-kind=item], [id^="acc-lines-"], #acc-journal, #acc-payments-entry',
@@ -51,7 +51,7 @@ export function createForms(ui) {
     };
     function saved(message) {
       if (budgetWarning) {
-        toast([message,budgetWarning,translationStatus==='partial' && tr('تم الحفظ، لكن بعض الترجمات لم تكتمل. يمكنك إدخالها يدويًا.')].filter(Boolean).join(' · '),true);
+        toast([message,budgetWarning,translationStatus==='partial' && tr('تم الحفظ، لكن بعض الترجمات لم تكتمل. يمكنك إدخالها يدويًا.')].filter(Boolean).join(' · '),'warning');
       } else if (translationStatus === 'partial') {
         toast(tr('تم الحفظ، لكن بعض الترجمات لم تكتمل. يمكنك إدخالها يدويًا.'), true);
       } else if (translationStatus === 'complete') {
@@ -64,6 +64,7 @@ export function createForms(ui) {
       if (f.id === 'forgot-password-form') return await submitRecovery(raw);
       if (f.id === 'reset-password-form') return await submitReset(raw, save);
       if (f.id === 'renewal-form') return await submitRenewal(f, save, saved);
+      if (f.id.startsWith('stock-') && model.page === 'stock' && ui.permissions.wh()) return await ui.stock.submit(f,raw,e.submitter);
       if (f.id.startsWith('acc-') && finance() && model.page === 'accounts') return await submitAccounting(f, raw, save, saved);
       if (f.id === 'event-form' || f.id === 'linked-asset-form') return await submitEvent(f, raw, save, saved);
       if (f.id === 'translation-form') {

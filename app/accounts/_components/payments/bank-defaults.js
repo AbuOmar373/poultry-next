@@ -5,10 +5,13 @@ export const freshPayment=action=>['new','receive','pay','transfer'].includes(ac
 // Version zero is the initial cash fallback supplied by the store.
 export function paymentAccounts(state,type,source,method,action,date) {
   const settings=state.accountingSettings;
-  const cashAccount=source.cashAccount || method?.defaultAccount || settings.cashAccount;
+  const company=state.professional?.find(r=>r.kind==='company');
+  const preferred=method?.modeType==='bank'?company?.defaultBankAccount:
+    method?.modeType==='cash'?company?.defaultCashAccount:company?.defaultCashAccount || company?.defaultBankAccount;
+  const cashAccount=source.cashAccount || method?.defaultAccount || preferred || settings.cashAccount;
   const original={cashAccount,fxAccount:source.fxAccount,paymentRateRef:source.paymentRateRef};
   if (!freshPayment(action) || source.cashAccount || source.fxAccount || method?.defaultAccount ||
-      method?.modeType==='cash' || settings.version || settings.cashAccount!=='111') return original;
+      preferred || method?.modeType==='cash' || settings.version || settings.cashAccount!=='111') return original;
   const bank=directory(state).find(row=>row.isCompanyAccount && row.isDefault && !row.disabled && row.date<=date);
   if (!bank) return original;
   if (bank.cashAccount && state.chartOfAccounts.some(a=>a.code===bank.cashAccount && a.cash &&

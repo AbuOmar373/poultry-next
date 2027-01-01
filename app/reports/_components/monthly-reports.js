@@ -1,9 +1,9 @@
 // The printed document and the review pane show the same Arabic report.
 // Archive controls follow the operator's language and always cover the farm.
 export function monthlyReports({ tr, E, I, btn, pill, panel, state, tenant, monthName, stamp }) {
-  const { month, mode, closedThrough, monthlyReports: entries } = state;
+  const { month, closedThrough, monthlyReports: entries } = state;
   const isClosed = closedThrough >= month + '-01';
-  const query = version => new URLSearchParams({ mode, tenant, month, version });
+  const query = version => new URLSearchParams({ tenant, month, version });
   const edition = report => tr('الإصدار {number}', { number: report.version });
   const fileStatus = report => ({
     ready: tr('ملف PDF جاهز'),

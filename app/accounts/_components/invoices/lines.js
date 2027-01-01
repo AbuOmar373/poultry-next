@@ -1,4 +1,6 @@
+import { mountTracking, readTracking } from '../../../stock/_components/tracking.js';
 import { baseCurrency, currencyPrecision, moneyScale } from '../../../../public/base-currency.js';
+import { suggestBranchCenter, suggestWarehouse } from '../../../../public/invoice-branch.js';
 import { extraAccountingFields, suggestDueDate } from '../ledger/forms.js';
 import { collectDimensions, collectRowDimensions, dimensionKey, rowPrefix } from '../../../../public/accounting-dimensions.js';
 import { dimensionHeaders, rowDimensionFields, updateRowDimensions } from '../ledger/custom-dimensions.js';
@@ -18,6 +20,8 @@ import { invoiceTemplates,templateLabel } from '../../../../public/sales-tax-tem
 import { priceForeignInvoice } from '../../../../public/invoice-currency.js';
 import { stockConversions, stockThousandths, suggestedRate } from '../../../../public/stock-units.js';
 import { saleProduct } from '../../../../public/sale-products.js';
+import { readPackaging, renderPackaging } from '../../../../public/sale-packaging.js';
+import { applyStockPrice, bundleOptions, bundlePreview, invoicePriceField, priceInput, saleBundles, saleItem } from '../../../../public/invoice-stock.js';
 import { eggPackSize } from '../../../../public/egg-units.js';
 import { stockFormulaQuantity, formulaNeedsRounding } from '../../../../public/conversion-formulas.js';
 import { stockByRatio } from '../../../../public/conversion-ratios.js';
@@ -48,6 +52,7 @@ function newLine(ctx, type, id, previousTemplate, previousItemTax) {
     findUnit(state, i.unit, i.unitCode)?.enabled !== false && (sale ? i.isSalesItem : i.isPurchaseItem) !== false)
     .map(i => [i.code, i.code + ' · ' + i.name]);
   const locations = state.locations.map(loc => [loc.code, loc.name]);
+  if (sale) items.push(...bundleOptions(state,tr));
   const templates = invoiceTemplates(state).filter(t=>t.appliesTo===type)
     .map(t=>[t.ref,templateLabel(t,tr)]);
   if (previousTemplate && !templates.some(([ref])=>ref===previousTemplate))
@@ -77,6 +82,7 @@ function newLine(ctx, type, id, previousTemplate, previousItemTax) {
   return `<fieldset class="acc-invoice-row" data-invoice-row="${id}">
     <legend></legend>
     <div class="acc-invoice-fields">${fields.map(def => field({ ...def, name:def.name + '_' + id })).join('')}</div>
+    ${sale ? '<div data-line-packaging></div>' : ''}
     ${rowDimensionFields(ctx,id)}
     <div class="acc-row-foot">
       <small data-stock></small><span data-line-amount></span>
@@ -91,11 +97,16 @@ function controls(row) {
     .map(el => [el.name.startsWith('row-') ? el.name : el.name.split('_')[0], el]));
 }
 
+function linePackaging(row) {
+  const container = row.querySelector('[data-line-packaging]');
+  return container ? readPackaging(container) : undefined;
+}
+
 function configureLine({ state, tr }, row, changed, previous) {
   const c = controls(row);
   const type = row.form.dataset.type;
   const sale = type === 'sale';
-  let item = state.items.find(i => i.code === c.item.value);
+  let item = saleItem(state,c.item.value,tr);
   // A copied or restored invoice must never switch between warehouse and
   // flock stock because the item definition changed while it was closed.
   if (sale && previous && item && (previous.product !== saleProduct(item) ||
@@ -106,17 +117,22 @@ function configureLine({ state, tr }, row, changed, previous) {
   const product = sale && item ? saleProduct(item) : 'item';
   const eggs = product === 'eggs';
   row.dataset.product = product;
+  if (item?.bundle) row.dataset.bundleVersion=String(previous?.expectedBundleVersion ?? item.bundle.version);
+  else delete row.dataset.bundleVersion;
   if (sale) {
     c.flock.disabled = c.flock.closest('.field').hidden = !item?.linkedToFlock;
     if (c.flock.disabled || changed === 'item') c.flock.value = '';
     c.location.disabled = c.location.closest('.field').hidden = product !== 'item';
-    if (c.location.disabled) c.location.value = '';
-    else if (changed === 'item') c.location.value = [...c.location.options].find(o => o.defaultSelected)?.value ?? '';
+    if (c.location.disabled) {
+      c.location.value = '';
+      delete c.location.dataset.manualLocation;
+    }
   }
   if (changed === 'item' || changed === 'init') {
-    const conversions = stockConversions(state, item, type);
+    const conversions = item?.bundle ? [{unit:item.unit,factor:'1'}] : stockConversions(state, item, type);
     const rules = eggs ? conversions.filter(eggPackSize) : conversions;
-    if (!c.location.disabled && item?.defaultLocation && !previous) c.location.value = item.defaultLocation;
+    if (previous?.values.location) c.location.dataset.manualLocation='yes';
+    else if (!previous) suggestWarehouse(state,row.form.elements.branch?.value,c.location,item);
     c.uom.replaceChildren(...rules.map(rule => {
       const option = new Option(rule.unit, eggs ? findUnit(state,rule.unit,rule.code)?.name ?? rule.unit : rule.unit);
       option.conversion = rule;
@@ -124,7 +140,7 @@ function configureLine({ state, tr }, row, changed, previous) {
     }));
     if (!rules.length) c.uom.add(new Option(tr('اختر الصنف أولًا'), ''));
     const preferred = sale ? item?.salesUom : item?.purchaseUom;
-    if (previous && item) {
+    if (previous && item && !item.bundle) {
       const {unit,factor,formula,ratio} = previous.unit ?? {};
       const code = previous.unit?.code ?? findUnit(state,unit)?.code;
       c.uom.selectedIndex = rules.findIndex(r => (code ? r.code === code : r.unit === unit) &&
@@ -140,7 +156,7 @@ function configureLine({ state, tr }, row, changed, previous) {
   const rule = c.uom.selectedOptions[0]?.conversion;
   const whole = (c.uom.selectedIndex === 0 && (eggs || item?.wholeUnit)) ||
     (rule && findUnit(state, rule.unit, rule.code)?.wholeUnit);
-  c.qty.min = c.qty.step = whole ? '1' : '0.001';
+  if (changed !== 'currency') c.qty.min = c.qty.step = whole ? '1' : '0.001';
   if (!previous) {
     const rate = sale && !row.form.elements.invoiceRateRef?.value && item?.standardRate;
     c.price.value = rate && rule?.factor ? suggestedRate(rate,rule.factor) : '';
@@ -273,7 +289,9 @@ const editors = new WeakMap();
 function captureLine(row, id = Number(row.dataset.invoiceRow)) {
   const c = controls(row);
   const old = rowPrefix(row.dataset.invoiceRow);
-  return { id, product:row.dataset.product, unit:c.uom.selectedOptions[0]?.conversion, manualTax:c.taxRate.dataset.manualTax,
+  return { id, product:row.dataset.product, tracking:readTracking(row), packaging:linePackaging(row),
+    unit:c.uom.selectedOptions[0]?.conversion, manualTax:c.taxRate.dataset.manualTax,
+    ...priceInput(c),expectedBundleVersion:row.dataset.bundleVersion,
     values:Object.fromEntries(Object.entries(c).map(([key, el]) =>
       [key.replace(old,rowPrefix(id)),(key==='taxTemplate' && c.taxRate.dataset.salesTemplate) ||
         (key==='itemTaxTemplate' && el.dataset.suggested) ? '' : el.value])) };
@@ -304,6 +322,12 @@ function editInvoice(ctx,type,source,action) {
   if (!sale) extra.find(f=>f.name==='dueDate').help =
     tr('تبدأ مهلة السداد من تاريخ فاتورة المورد عند إدخاله، وإلا فمن تاريخ الحركة.');
   if (source) {
+    const branch=extra.find(f=>f.name==='branch');
+    if (source.branch && !branch?.options.some(([code])=>code===source.branch)) {
+      const option=[source.branch,source.branch+' · '+tr('غير متاح')];
+      if (branch) branch.options.push(option);
+      else extra.push(ctx.sf('branch',tr('الفرع'),[option],source.branch,false));
+    }
     // The selected reporting month may predate an existing draft's quote.
     // Never reinterpret its unit prices as domestic rates in that case.
     if (source.invoiceRateRef) {
@@ -329,6 +353,7 @@ function editInvoice(ctx,type,source,action) {
   const fields = [df('date', tr('تاريخ الحركة'), date),
     { ...tf('ref', tr('رقم المستند'), draft ? source.ref : newRef(type)), maxLength:80 },
     { ...tf('party', sale ? tr('العميل') : tr('المورد'),source?.party ?? ''), partyType:type,partyKey },
+    ...invoicePriceField(state,type,tr,ctx.sf,source?.priceList),
     ...(!sale ? [{...tf('supplierBill',tr('رقم فاتورة المورد'),bill?.supplierBill ?? '',false),maxLength:80},
       df('billDate',tr('تاريخ فاتورة المورد'),bill?.billDate ?? '',false)] : []),
     ...extra,...(taxChoices.some(t=>t.version) ?
@@ -351,6 +376,7 @@ function editInvoice(ctx,type,source,action) {
   bindWithholding(form,state);
   const container = form.querySelector('[data-invoice-lines]');
   const f = form.elements;
+  if (source?.center && f.center) f.center.dataset.manualCenter='yes';
   if (draft) {
     form.dataset.originalRef = source.ref;
     form.dataset.version = source.version;
@@ -362,6 +388,28 @@ function editInvoice(ctx,type,source,action) {
   let lastCurrency = baseCurrency(state);
   const update = () => priceForm(ctx,form);
   if (!sale) bindFreight(form,ctx,()=>rowsOf(form).map(controls),()=>currencyOf(ctx,form),update);
+  // Remember hidden choices while switching units on the same product.
+  // Only the controls currently rendered on this row are submitted.
+  const selections = new WeakMap();
+  function updatePackaging(row,c,restored) {
+    const slot = row.querySelector('[data-line-packaging]');
+    const item = saleItem(state,c.item.value,tr);
+    const old = selections.get(row);
+    const values = old && old.item===item ? {...old.values,...linePackaging(row)} : restored;
+    selections.set(row,{item,values});
+    // Keep the slot in layout even when empty. Toggling its display during
+    // a unit change can collapse the adjacent number input in Chromium.
+    slot.innerHTML = item?.bundle ? bundlePreview(ctx,item.bundle,c.location.value,c.qty.value)
+      : item ? renderPackaging(ctx,item,c.uom.value || item.unit,c.qty.value,values,f.date.value) : '';
+    if (slot.querySelector('[data-packaging-field]') && c.qty.step!=='1') c.qty.min = c.qty.step = '1';
+  }
+  if (sale) form.addEventListener('change',({target})=>{
+    const row = target.closest('[data-invoice-row]');
+    if (!row || !target.dataset.packagingField) return;
+    const focus = document.activeElement===target;
+    updatePackaging(row,controls(row));
+    if (focus) row.querySelector(`[data-packaging-field="${target.dataset.packagingField}"]`)?.focus({preventScroll:true});
+  });
   function append(previous) {
     const key = previous?.id ?? ++counter;
     counter = Math.max(counter,key);
@@ -376,6 +424,11 @@ function editInvoice(ctx,type,source,action) {
       configureLine(ctx,row,'init');
       if (f[allTaxes]?.value && c.taxTemplate) c.taxTemplate.value=f[allTaxes].value;
     }
+    if (sale) updatePackaging(row,c,previous?.packaging);
+    if (previous?.priceRevision) c.price.dataset.priceRevision=previous.priceRevision;
+    else if (previous?.values.price && f.priceList) c.price.dataset.priceRevision='manual';
+    applyStockPrice(state,form,c,previous?'':'item',tr);
+    mountTracking(row,ctx,()=>c.item.value,previous?.tracking);
     suggestTax(form, state, c);
     updateRowDimensions(form,ctx);
     return c.item;
@@ -416,9 +469,12 @@ function editInvoice(ctx,type,source,action) {
   });
   form.addEventListener('input', ({target}) => {
     const row = target.closest('[data-invoice-row]');
+    if (sale && target === f.date) for (const line of rowsOf(form)) updatePackaging(line,controls(line));
     if (row) {
+      if (target.hasAttribute('data-packaging-field')) return;
       const key = target.name.split('_')[0];
       const c = controls(row);
+      if (key==='location') target.dataset.manualLocation='yes';
       if (key==='taxTemplate') {
         const selected = invoiceTemplates(state).find(t=>t.ref===c.taxTemplate.value);
         c.taxRate.value = selected?.percent ?? state.accountingSettings?.[type+'Tax'] ?? '0';
@@ -429,6 +485,8 @@ function editInvoice(ctx,type,source,action) {
         c.uom.setCustomValidity('');
         configureLine(ctx,row,key);
       }
+      if (sale && ['item','uom','qty','location'].includes(key)) updatePackaging(row,c);
+      if (['item','uom','qty','price'].includes(key)) applyStockPrice(state,form,c,key,tr);
       if (['item','taxRate','taxTemplate'].includes(key)) suggestTax(form, state, c, key);
     } else if (target.name===allTaxes) {
       for (const item of rowsOf(form)) {
@@ -438,7 +496,16 @@ function editInvoice(ctx,type,source,action) {
         c.taxRate.value=state.accountingSettings?.[type+'Tax'] || '0';
         suggestTax(form,state,c,target.value?'taxTemplate':'');
       }
+    } else if (target.name==='branch') {
+      suggestBranchCenter(state,f);
+      for (const row of rowsOf(form)) {
+        const c=controls(row);
+        suggestWarehouse(state,target.value,c.location,state.items.find(item=>item.code===c.item.value));
+        if (sale) updatePackaging(row,c);
+      }
+      updateRowDimensions(form,ctx);
     } else if (['center','book','project'].includes(target.name) || target.name.startsWith('dimension-')) {
+      if (target.name==='center') target.dataset.manualCenter='yes';
       updateRowDimensions(form,ctx);
     } else if (target.name === 'invoiceRateRef') {
       const next = currency(ctx,currencyOf(ctx,form));
@@ -452,6 +519,9 @@ function editInvoice(ctx,type,source,action) {
         }
       }
       lastCurrency = next;
+      for (const line of rowsOf(form)) applyStockPrice(state,form,controls(line),'invoiceRateRef',tr);
+    } else if (target.name==='priceList') {
+      for (const line of rowsOf(form)) applyStockPrice(state,form,controls(line),'priceList',tr);
     } else if (target.name==='paidAmount' || target.name==='includePayment') {
       if (target.name==='paidAmount') target.dataset.edited = 'yes';
     } else if (['withholdingCategory','withholdingGroup'].includes(target.name)) {
@@ -460,7 +530,10 @@ function editInvoice(ctx,type,source,action) {
       for (const line of rowsOf(form)) suggestTax(form,state,controls(line));
     } else if (['date','party','billDate','dueDate','termRef'].includes(target.name)) {
       if (target.name === 'party' || target.name === 'date')
-        for (const line of rowsOf(form)) suggestTax(form, state, controls(line));
+        for (const line of rowsOf(form)) {
+          applyStockPrice(state,form,controls(line),target.name,tr);
+          suggestTax(form, state, controls(line));
+        }
       if (target.name === 'dueDate') target.dataset.edited = 'yes';
       templateInput(target,state);
       suggestDueDate(form,state.accountingSettings,state.setup);
@@ -472,7 +545,7 @@ function editInvoice(ctx,type,source,action) {
     function scan() {
       const code = scanner.value.trim();
       const first = controls(container.firstElementChild);
-      const matches = state.items.filter(i=>code && (i.code===code || i.barcode===code) &&
+      const matches = state.items.concat(sale?saleBundles(state):[]).filter(i=>code && (i.code===code || i.barcode===code) &&
         [...first.item.options].some(o=>o.value===i.code));
       const empty = !first.qty.value &&
         (!first.item.value || first.item.value===matches[0]?.code);
@@ -512,6 +585,7 @@ function editInvoice(ctx,type,source,action) {
 function readLine(row,savingDraft) {
   const c = controls(row);
   const line = { product:row.dataset.product, qty:normalized(c.qty.value),
+    ...priceInput(c),
     ...salePrice(c.price.value,c.discountRate?.value),
     taxRate:normalized(c.taxRate.value || (c.taxRate.dataset.manualTax ? '0' : '')) };
   if (savingDraft && c.taxRate.dataset.manualTax) line.manualTax = 'yes';
@@ -519,6 +593,10 @@ function readLine(row,savingDraft) {
   if (c.taxRate.dataset.taxRevision) line.taxRevision = c.taxRate.dataset.taxRevision;
   collectItemTax(c.itemTaxTemplate,line);
   if (c.freight) line.freight = normalized(c.freight.value || '0');
+  const packaging = linePackaging(row);
+  if (packaging) line.packaging = packaging;
+  const tracking=readTracking(row);
+  if (tracking.length) line.tracking=tracking;
   if (c.flock && !c.flock.disabled) line.flock = c.flock.value;
   if (line.product === 'eggs') line.eggItem = c.item.value;
   else if (line.product === 'manure') line.manureItem = c.item.value;
@@ -526,7 +604,8 @@ function readLine(row,savingDraft) {
     line.item = c.item.value;
     line.location = c.location.value;
   }
-  if (c.item.value) {
+  if (row.dataset.bundleVersion) line.expectedBundleVersion=Number(row.dataset.bundleVersion);
+  else if (c.item.value) {
     const rule = c.uom.selectedOptions[0]?.conversion;
     if (savingDraft && !rule) return line;
     if (savingDraft && rule.code) line.unitCode = rule.code;
@@ -547,8 +626,9 @@ export function payload(form, raw) {
   if (form.id === 'acc-lines-sale' || form.id === 'acc-lines-purchase') {
     event.type = form.dataset.type;
     event.party = raw.party;
+    if (raw.priceList) event.priceList=raw.priceList;
     Object.assign(event, collectDimensions(raw));
-    for (const key of ['partyRef','invoiceRateRef','dueDate','center','book','project','termRef']) if (raw[key]) event[key] = raw[key];
+    for (const key of ['partyRef','invoiceRateRef','dueDate','branch','center','book','project','termRef']) if (raw[key]) event[key] = raw[key];
     event.lines = rowsOf(form).map(row => ({ ...readLine(row,savingDraft), ...collectRowDimensions(raw,row.dataset.invoiceRow) }));
     for (const [key] of invoiceDetails(key=>key,event.type)) if (raw[key]) event[key] = raw[key];
     for (const key of [...taxRuleFields(event.type),'withholdingCategory','withholdingGroup']) if (raw[key]) event[key]=raw[key];
@@ -578,6 +658,8 @@ export function payload(form, raw) {
     event.lineNo = Number(raw.lineNo);
     if (form.id === 'acc-lines-return') {
       event.type = 'return_item';
+      const tracking=readTracking(form);
+      if (tracking.length) event.tracking=tracking;
       event.qty = normalized(raw.qty);
       if (raw.refundAmount) Object.assign(event,{refundAmount:normalized(raw.refundAmount),cashAccount:raw.cashAccount});
     } else {
@@ -640,6 +722,7 @@ function adjustment(ctx,bill,returning) {
     `data-invoice="${E(bill.ref)}"`));
   const form = document.getElementById(id);
   const f = form.elements;
+  if (returning) mountTracking(form,ctx,()=>rows.find(r=>r.lineNo===Number(f.lineNo.value))?.item);
   const summary = form.querySelector('[data-adjustment]');
   const update = () => {
     const line = rows.find(row => row.lineNo === Number(f.lineNo.value));

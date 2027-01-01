@@ -61,7 +61,7 @@ export function createDashboard(ui) {
         }</div>
       </section>
     </div>`;
-    return panel(tr('ابدأ إعداد مزرعتك'), tr('لا توجد حركات فعلية بعد.'), setup);
+    return panel(tr('ابدأ إعداد مزرعتك'), tr('لم تُسجّل أي حركات بعد.'), setup);
   }
   function dashboard() {
     const r = model.state.report,

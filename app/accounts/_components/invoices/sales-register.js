@@ -1,7 +1,6 @@
 import { baseCurrency, moneyScale } from '../../../../public/base-currency.js';
-import { budgetYear } from '../../../../public/budget-period.js';
 import { matchesSearch } from '../../../../public/search-text.js';
-import { invoiceCutoff, invoiceLabels, invoiceSide, partyDirectory, partyDocuments } from '../parties/statements.js';
+import { invoiceCutoff, invoiceYearStart, invoiceLabels, invoiceSide, partyDirectory, partyDocuments } from '../parties/statements.js';
 import { draftTotals } from './sales-editor.js';
 import { activePurchaseHolds } from '../parties/matching.js';
 
@@ -126,7 +125,7 @@ export function salesRegister(ctx) {
   const template=params.get('stRef');
   const itemTemplate=params.get('itRef');
   const rule=params.get('trRef');
-  const from = period==='month' ? month : period==='year' ? budgetYear(state,month).from : '';
+  const from = period==='year' ? invoiceYearStart(state,cutoff) : '';
   const scale = moneyScale(state);
   const items = new Map(state.items?.map(i=>[i.code,i]));
   const filtered = rows.filter(r=>{
@@ -134,7 +133,7 @@ export function salesRegister(ctx) {
       (r.kind==='draft' && l?.taxRevision?.startsWith('tax-rule/'+rule+'/')))) return false;
     if (itemTemplate && !(r.event?.lines ?? [r.event]).some(l=>l?.itemTaxTemplate===itemTemplate)) return false;
     if (template && !(r.event?.lines ?? [r.event]).some(l=>l?.taxTemplate===template)) return false;
-    if (from && (r.date.slice(0,7)<from || r.date.slice(0,7)>month)) return false;
+    if (period==='month' && r.date.slice(0,7)!==month || from && (r.date<from || r.date>cutoff)) return false;
     if (party && party!==r.key || !applies(r,status)) return false;
     if (s.start && r.date<s.start || s.end && r.date>s.end) return false;
     if (s.dueStart && !(r.dueDate>=s.dueStart) || s.dueEnd && !(r.dueDate && r.dueDate<=s.dueEnd)) return false;

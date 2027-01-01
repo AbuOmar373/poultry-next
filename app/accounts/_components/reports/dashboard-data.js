@@ -1,4 +1,5 @@
-import { budgetYear } from '../../../../public/budget-period.js';
+import { budgetYear, fiscalPeriodAt } from '../../../../public/budget-period.js';
+import { fiscalStart, fiscalEnd, fiscalMonthEnd } from '../../../../public/fiscal-year.js';
 import { invoiceDocuments } from '../parties/invoice-documents.js';
 import { invoiceCutoff, paymentAmounts } from '../parties/statements.js';
 
@@ -60,7 +61,12 @@ function summarize(rows) {
 export function dashboardData(ctx) {
   const {state,month,params} = ctx;
   const cutoff = invoiceCutoff(ctx);
-  const fy = budgetYear(state,month);
+  const fy = fiscalPeriodAt(state,cutoff);
+  const first = fiscalStart(fy)<state.start ? state.start : fiscalStart(fy);
+  const lastMonth = cutoff.slice(0,7);
+  // A plan belongs to the year containing the last day of its calendar
+  // month. Some very short fiscal years own no monthly budget at all.
+  const planYear = fiscalMonthEnd(fy.from)<=fiscalEnd(fy) ? budgetYear(state,fy.from) : null;
   const bankAccounts = banks(state);
   const selected = params?.get('account');
   const bankAccount = bankAccounts.find(a=>a.code===selected)?.code ??
@@ -70,6 +76,14 @@ export function dashboardData(ctx) {
   }));
   const byMonth = new Map(history.map(row=>[row.month,row]));
   const planned = targets(state,byMonth);
+  // Rebuild the fiscal series by posting day, without changing the trailing
+  // charts or resetting bank balances at the fiscal boundary.
+  const fiscalMonths=history.filter(r=>r.month>=fy.from && r.month<=lastMonth).map(({month})=>({
+    month,first:month===first.slice(0,7)?first:month+'-01',last:month===lastMonth?cutoff:fiscalMonthEnd(month),
+    ...zeroFlows(),income:0,expense:0,result:0,actual:0,variance:0,
+    budget:month<=planYear?.to?byMonth.get(month).budget:0,
+  }));
+  const fiscal=new Map(fiscalMonths.map(row=>[row.month,row]));
   const days = new Map();
   function day(date) {
     if (!days.has(date)) days.set(date,{date,...zeroFlows(),bank:0});
@@ -87,7 +101,14 @@ export function dashboardData(ctx) {
     const row = byMonth.get(key);
     if (!row) continue;
     const accounts = entry.periodClosing === true ? undefined : planned.get(key);
+    const period = !entry.periodClosing && entry.date>=first && entry.date<=cutoff && fiscal.get(key);
     for (const line of entry.lines) {
+      if (period) {
+        const group=state.accounts[line.account]?.[1];
+        if (group==='income') period.income+=line.credit-line.debit;
+        if (group==='expense') period.expense+=line.debit-line.credit;
+        if (key<=planYear?.to && accounts?.has(line.account)) period.actual+=line.debit-line.credit;
+      }
       if (accounts?.has(line.account)) row.actual += line.debit-line.credit;
       if (line.account===bankAccount && entry.date<=cutoff) day(entry.date).bank += line.debit-line.credit;
     }
@@ -106,6 +127,8 @@ export function dashboardData(ctx) {
   for (const row of daily) {
     const period = byMonth.get(row.date.slice(0,7));
     for (const field of flows) period[field] += row[field];
+    const current=fiscal.get(period.month);
+    if (current && row.date>=first) for (const field of flows) current[field]+=row[field];
     period.bank += row.bank;
     bank += row.bank;
     row.bank = bank;
@@ -116,11 +139,16 @@ export function dashboardData(ctx) {
     bank += row.bank;
     row.bank = bank;
   }
-  const fiscalMonths = history.filter(row=>row.month>=fy.from);
+  for (const row of fiscalMonths) {
+    row.bank=byMonth.get(row.month).bank;
+    row.variance=row.budget-row.actual;
+    row.result=row.income-row.expense;
+  }
   return {
-    fy,from:fy.from,to:month,cutoff,history,daily,months:history.slice(-13),fiscalMonths,
+    fy,from:fy.from,to:lastMonth,first,cutoff,history,daily,months:history.slice(-13),fiscalMonths,
+    budgetRange:planYear && !planYear.disabled ? {bvFrom:planYear.from,bvTo:planYear.to} : {},
     totals:summarize(fiscalMonths),previous:summarize(fiscalMonths.slice(0,-1)),
     ageing:ageingAt(state.invoices,cutoff),bankAccounts,bankAccount,
-    hasBudget:fiscalMonths.some(row=>planned.has(row.month)),
+    hasBudget:fiscalMonths.some(row=>row.month<=planYear?.to && planned.has(row.month)),
   };
 }

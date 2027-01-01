@@ -1,3 +1,4 @@
+import { postingCenter, postingCenterOptions } from '../../../../public/center-options.js';
 import { dimensionDefinitions, dimensionEntries, dimensionKey, dimensionTypes, lineScope, projectTypes, rowPrefix } from '../../../../public/accounting-dimensions.js';
 import { focusDialogField } from '../../../../public/dialog-focus.js';
 
@@ -47,7 +48,7 @@ export function rowDimensionFields({ state, tr, sf, field }, index) {
   const fields = [];
   for (const [key, type, title] of [['center','cost_center',tr('مركز تكلفة')],['book','finance_book',tr('دفتر مالي')]]) {
     const rule = state.professional?.find(row => row.kind === 'dimension' && row.code === key && !row.disabled);
-    const choices = (state.setup ?? []).filter(row => row.type === type && !row.isGroup)
+    const choices = key === 'center' ? postingCenterOptions(state) : (state.setup ?? []).filter(row => row.type === type && !row.isGroup)
       .map(row => [row.ref, row.name + ' · ' + row.ref]);
     if (choices.length) fields.push(sf(key, rule?.name || title, choices));
   }
@@ -63,7 +64,10 @@ export function updateRowDimensions(form, { state, tr }) {
     for (const row of state.professional ?? []) {
       if (row.disabled || !row.required) continue;
       if (row.kind === 'custom-dimension') required.set(dimensionKey(row.code),row.defaultRef);
-      if (row.kind === 'dimension' && form.id === 'acc-journal') required.set(row.code,row.defaultRef);
+      if (row.kind === 'dimension' && form.id === 'acc-journal') {
+        const usable = row.code !== 'center' || state.setup?.some(c => postingCenter(c) && c.ref === row.defaultRef);
+        required.set(row.code,usable ? row.defaultRef : '');
+      }
     }
   }
   for (const input of form.querySelectorAll('[data-dimension-row] select')) {

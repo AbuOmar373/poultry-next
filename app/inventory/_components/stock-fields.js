@@ -1,3 +1,11 @@
+export function layerMethod(state) {
+  return ['FIFO','LIFO'].includes(state?.valuationMethod) ? state.valuationMethod : '';
+}
+
+export function valuationCaption(state, tr) {
+  return layerMethod(state) && tr('طريقة التقييم') + ' · ' + layerMethod(state);
+}
+
 export function createStockForm(ui) {
   const { nf, sf } = ui.fields;
   const { tr } = ui.i18n;
@@ -7,7 +15,7 @@ export function createStockForm(ui) {
     switch (t) {
       case 'purchase':
         specific = [item(), loc(), qty(), uom(), price(), nf('freight', tr('نقل مباشر للمواد'), '0'), party(tr('اسم المورد'))];
-        help = tr('يزيد المخزون ويحسب المتوسط المتحرك ويثبت المستحق على المورد.');
+        help = valuationCaption(ui.model?.state, tr) || tr('يزيد المخزون ويحسب المتوسط المتحرك ويثبت المستحق على المورد.');
         break;
       case 'consume':
         specific = [fl(), item(), loc(), qty(tr('المستهلك فعليًا')), uom()];

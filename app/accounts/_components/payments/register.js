@@ -1,9 +1,8 @@
 import { baseCurrency, currencyPrecision, moneyScale } from '../../../../public/base-currency.js';
 import { minorUnits } from '../../../../public/invoice-currency.js';
 import { bankMovements } from '../../../../public/bank-fx.js';
-import { budgetYear } from '../../../../public/budget-period.js';
 import { matchesSearch } from '../../../../public/search-text.js';
-import { invoiceCutoff, partyDirectory, paymentAmounts, paymentPartyLabels, paymentPartyTypes } from '../parties/statements.js';
+import { invoiceCutoff, invoiceYearStart, partyDirectory, paymentAmounts, paymentPartyLabels, paymentPartyTypes } from '../parties/statements.js';
 import { decimal } from './allocation.js';
 
 export const paymentTypes = tr => ({ar:tr('قبض'),ap:tr('دفع'),transfer:tr('تحويل داخلي')});
@@ -93,8 +92,8 @@ export function paymentRows(ctx) {
     const cash = fxAccount ? [fxAccount,wallet?.fxName,currency].filter(Boolean).join(' · ') : accountName(cashAccount || '111');
     const partySide = doc?.side ?? side;
     const partyKind = transfer?'':classify(doc,partySide);
-    const accounts = new Set(parts.map(p=>p.doc.account || (p.doc.side==='ar'?'AD2':'AD1')));
-    if (!accounts.size && !transfer) accounts.add(doc?.account || (side==='ar'?'AD2':'AD1'));
+    const accounts = new Set(parts.map(p=>p.doc.account || p.doc.advanceAccount || (p.doc.side==='ar'?'AD2':'AD1')));
+    if (!accounts.size && !transfer) accounts.add(doc?.account || doc?.advanceAccount || (side==='ar'?'AD2':'AD1'));
     const counter = [...accounts].map(accountName).join('، ');
     const bank = kind!=='posted' ? [] : transfer ? movements.get(ref) ?? [] : parts.flatMap(p=>p.bank);
     const matched = bank.length && bank.every(m=>m.clearance);
@@ -151,12 +150,12 @@ export function paymentRegister(ctx) {
   const side = params.get('side') || '', status = params.get('status') || '', party = params.get('party') || '';
   const period = params.get('period') || 'all';
   const partyType = params.get('partyType') || '';
-  const from = period==='year'?budgetYear(state,month).from:period==='month'?month:'';
+  const from = period==='year' ? invoiceYearStart(state,data.cutoff) : '';
   const rows = data.all.filter(r=>{
     if (side && r.side!==side || party && r.key!==party || partyType && partyType!==r.partyKind) return false;
     if (status==='uncleared' ? !['partial','uncleared'].includes(r.clearanceKey) :
       status && ![r.kind,r.status,r.clearanceKey].includes(status)) return false;
-    if (from && (r.date.slice(0,7)<from || r.date.slice(0,7)>month)) return false;
+    if (period==='month' && r.date.slice(0,7)!==month || from && (r.date<from || r.date>data.cutoff)) return false;
     if (s.start && r.date<s.start || s.end && r.date>s.end || s.onlyStarred && !s.stars.includes(r.ref)) return false;
     if (s.currency && r.currency!==s.currency || s.mode && r.event.paymentMode!==s.mode ||
         s.assignee && r.organization?.assignee!==s.assignee) return false;

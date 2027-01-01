@@ -90,7 +90,7 @@ export function createLinks(ui) {
     creation: linkedCreation,
     recordSearch: (control) => recordSearch(model.state, control),
     details: (control, option) => optionDetails(model.state, control, option),
-    jumpRows: () => [...jumpOptions(model.state, navItems()), ...(finance() ? accountingSearch(tr,model.page==='accounts' && model.accountingPath.startsWith('/accounts/')) : [])],
+    jumpRows: () => [...jumpOptions(model.state, navItems()), ...ui.stock.search(), ...(finance() ? accountingSearch(tr,model.page==='accounts' && model.accountingPath.startsWith('/accounts/')) : [])],
     icon: I,
     navigate: (row) => navigate(row.page, row.code).catch((err) => toast(err.message, true)),
   });

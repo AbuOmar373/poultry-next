@@ -1,3 +1,6 @@
+import { stockViews, stockParams } from './stock-routes.js';
+import { companyTabs } from './company-settings.js';
+import { varianceParams, varianceSection } from './variance-filters.js';
 import { accountingViews, professionalSections } from './accounting-menu.js';
 import { ledgerDate, ledgerParams } from './ledger-filters.js';
 import { trialParams } from './trial-filters.js';
@@ -10,7 +13,7 @@ import { dimensionPrefix, dimensionReports, validDimensionCode, validDimensionVa
 
 // The Next.js page, preview server and browser accept the same set of paths.
 const pages = new Set([
-  'dashboard', 'assets', 'flocks', 'inventory', 'daily', 'sales', 'accounts',
+  'dashboard', 'assets', 'flocks', 'inventory', 'stock', 'daily', 'sales', 'accounts',
   'reports', 'audit', 'subscription', 'settings',
   'items', 'item-groups', 'units', 'unit-categories', 'unit-conversions',
 ]);
@@ -46,6 +49,7 @@ export function farmPage(path) {
   if (!path.startsWith('/')) return null;
   const name = path.slice(1).replace(/\/$/, '');
   if (name.startsWith('accounts/') && accountingViews.has(name.slice(9))) return 'accounts';
+  if (name.startsWith('stock/') && stockViews.has(name.slice(6))) return 'stock';
   return pages.has(name) ? name : null;
 }
 
@@ -65,9 +69,34 @@ export function farmRoute(candidate) {
   // Never open an old dataset's record or form against the current farm.
   if (input.getAll('mode').some(value => value !== 'live'))
     return { page: 'dashboard', url: '/', params: new URLSearchParams() };
-  const section = page === 'accounts' ? path.split('/')[2] : '';
+  const section = ['accounts','stock'].includes(page) ? path.split('/')[2] : '';
   const params = new URLSearchParams();
+  if (page === 'stock') stockParams(input,params);
+  if (section==='cost-centers') {
+    params.set('desk','professional');
+    for (const [key,max] of [['ccSearch',160],['ccRef',80]]) {
+      const value=input.get(key)?.trim();
+      if (value && value.length<=max && !/[\p{Cc}\p{Cf}]/u.test(value)) params.set(key,value);
+    }
+    if (input.get('ccView')==='list') params.set('ccView','list');
+    if (input.get('ccAll')==='1') params.set('ccAll','1');
+    if (['asc','desc','number'].includes(input.get('ccOrder'))) params.set('ccOrder',input.get('ccOrder'));
+  }
   // The public section link also works when copied without the desk flag.
+  if (section==='settings' && input.get('section')==='fiscal-year' && (!input.has('desk') || input.get('desk')==='professional')) {
+    params.set('desk','professional');
+    const code=input.get('fyCode'),term=input.get('fyTerm')?.trim();
+    if (code && code.length<=50 && /^[\p{L}\p{N}\p{M}_-]+$/u.test(code)) params.set('fyCode',code);
+    if (term && term.length<=140 && !/[\p{Cc}\p{Cf}]/u.test(term)) params.set('fyTerm',term);
+    if (ledgerDate(input.get('fyDay'))) params.set('fyDay',input.get('fyDay'));
+    for (const [key,options] of Object.entries({fyStatus:['active','disabled'],fyKind:['standard','custom'],fySource:['manual','auto']}))
+      if (options.includes(input.get(key))) params.set(key,input.get(key));
+  }
+  if (section==='settings' && input.get('section')==='company' && (!input.has('desk') || input.get('desk')==='professional')) {
+    params.set('desk','professional');
+    const tab=input.get('coTab');
+    if (companyTabs.includes(tab) && tab!=='profile') params.set('coTab',tab);
+  }
   if (section==='budgets') {
     params.set('desk','professional');
     for (const [name,allowed] of Object.entries({
@@ -77,6 +106,26 @@ export function farmRoute(candidate) {
     if (/^20\d\d-(0[1-9]|1[0-2])$/.test(year)) params.set('bdYear',year);
     if (term && term.length<=160 && !/[\p{Cc}\p{Cf}]/u.test(term)) params.set('bdTerm',term);
     if (account && /^[A-Z0-9]{1,12}$/.test(account)) params.set('bdAccount',account);
+  }
+  if (section==='budget' && input.get('section')===varianceSection) varianceParams(input,params);
+  if (section==='budget' && input.get('section')==='monthly-distribution') {
+    params.set('desk','professional');
+    for (const key of ['mdTerm','mdCode','mdYear']) {
+      const value=input.get(key)?.trim();
+      if (value && value.length<=(key==='mdTerm'?160:50) && !/[\p{Cc}\p{Cf}]/u.test(value)) params.set(key,value);
+    }
+    if (['active','disabled'].includes(input.get('mdStatus'))) params.set('mdStatus',input.get('mdStatus'));
+    if (['monthly','quarterly','half-yearly','yearly'].includes(input.get('mdPeriod'))) params.set('mdPeriod',input.get('mdPeriod'));
+  }
+  if (section==='budget' && input.get('section')==='cost-center-allocation') {
+    params.set('desk','professional');
+    for (const key of ['ccSource','ccTarget','ccTerm']) {
+      const value=input.get(key)?.trim();
+      if (value && value.length<=(key==='ccTerm'?160:80) && !/[\p{Cc}\p{Cf}]/u.test(value)) params.set(key,value);
+    }
+    const status=input.get('ccStatus');
+    if (['draft','submitted','cancelled','effective','scheduled','expired'].includes(status)) params.set('ccStatus',status);
+    if (ledgerDate(input.get('ccDate'))) params.set('ccDate',input.get('ccDate'));
   }
   const rulePage=section==='tax-templates' && input.get('section')==='tax-rule';
   const withholdingPage=section==='tax-templates' && input.get('section')==='tax-withholding-category';
@@ -172,7 +221,7 @@ export function farmRoute(candidate) {
     params.set('partyType',input.get('partyType'));
   if (['balance-sheet','profit-and-loss','cash-flow'].includes(section))
     profitParams(input,params,section==='balance-sheet',section==='cash-flow');
-  if (section==='dashboard') for (const key of dashboardFilters) {
+  if (page==='accounts' && section==='dashboard') for (const key of dashboardFilters) {
     const value = input.get(key);
     if (value && validDashboardFilter(key,value)) params.set(key,value);
   }

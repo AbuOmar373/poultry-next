@@ -45,7 +45,10 @@ function outstanding(rows, side, tr) {
     const r = rows.find(row => row.account === account);
     return r ? checked(r.opening + (r.debit - r.credit), tr) : 0;
   };
-  return side === 'ar' ? amount('112') : checked(-amount('211') - amount('212'), tr) || 0;
+  let balance=side==='ar'?amount('112'):checked(-amount('211')-amount('212'),tr);
+  for (const row of rows) if (row.control===side)
+    balance=checked(balance+(side==='ar'?1:-1)*checked(row.opening+(row.debit-row.credit),tr),tr);
+  return balance || 0;
 }
 
 // Do not export invoices, parties, notes, user information or journal references.
@@ -53,8 +56,9 @@ export function snapshot(ctx) {
   const { state, tenant, month, tr } = ctx;
   const opening = new Set(state.events.filter(e => e.type.startsWith('open_') || e.opening).map(e => e.ref));
   const cash = new Set(state.chartOfAccounts.filter(a => a.cash).map(a => a.code));
+  const controls=new Map(state.invoices.filter(b=>!['112','211','212'].includes(b.account)).map(b=>[b.account,b.side]));
   const rows = new Map(state.trial.map(({ account, name, group, debit, credit }) => [account,
-    { account, name, group, cash: cash.has(account), opening: debit - credit, debit: 0, credit: 0 }]));
+    { account, name, group, ...(controls.has(account) && {control:controls.get(account)}), cash: cash.has(account), opening: debit - credit, debit: 0, credit: 0 }]));
   for (const entry of state.journal) {
     if (!entry.date.startsWith(month + '-') || opening.has(entry.ref)) continue;
     for (const { account, debit, credit } of entry.lines) {
@@ -93,7 +97,9 @@ export function readSnapshot(raw, { month, state, tr }) {
     if (!row || typeof row.account !== 'string' || !/^[A-Z0-9]{1,12}$/.test(row.account) || codes.has(row.account) ||
         !validText(row.name) || !groups.has(row.group) || typeof row.cash !== 'boolean' || (row.cash && row.group !== 'asset') ||
         ![row.opening, row.debit, row.credit].every(Number.isSafeInteger) || row.debit < 0 || row.credit < 0) throw invalid();
-    const { account, name, group, cash, opening, debit, credit, closingTransfer } = row;
+    const { account, name, group, cash, opening, debit, credit, closingTransfer, control } = row;
+    if (control!==undefined && (cash || ['112','211','212'].includes(account) ||
+        (control==='ar'?group!=='asset':control==='ap'?group!=='liability':true))) throw invalid();
     if (closingTransfer !== undefined) {
       if (!Number.isSafeInteger(closingTransfer) || closingTransfer > debit || closingTransfer < -credit ||
           !['income','expense','equity'].includes(group)) throw invalid();
@@ -104,7 +110,7 @@ export function readSnapshot(raw, { month, state, tr }) {
     dr = checked(dr + debit, tr);
     cr = checked(cr + credit, tr);
     checked(opening + (debit - credit), tr);
-    return { account, name, group, cash, opening, debit, credit,
+    return { account, name, group, cash, opening, debit, credit, ...(control && {control}),
       ...(closingTransfer !== undefined ? {closingTransfer} : {}) };
   });
   if (initial !== 0 || dr !== cr || transfers !== 0) throw invalid();

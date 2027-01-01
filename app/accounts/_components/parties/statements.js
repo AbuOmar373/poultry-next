@@ -1,5 +1,6 @@
 import { baseCurrency, currencyPrecision, moneyScale } from '../../../../public/base-currency.js';
-import { budgetYear } from '../../../../public/budget-period.js';
+import { fiscalPeriodAt } from '../../../../public/budget-period.js';
+import { fiscalStart } from '../../../../public/fiscal-year.js';
 import { invoiceDocuments, invoiceSide } from './invoice-documents.js';
 import { activePurchaseHolds } from './matching.js';
 import { payableAdvanceSources } from './receivable-ledger.js';
@@ -40,6 +41,8 @@ export function invoiceCutoff({ month, today }) {
   const current = today();
   return current < end ? current : end;
 }
+
+export const invoiceYearStart=(state,cutoff)=>fiscalStart(fiscalPeriodAt(state,cutoff));
 
 export function partyDocuments({ state, view, TYPE }, cutoff) {
   const events = new Map(state.events.map((event) => [event.ref, event]));
@@ -167,7 +170,7 @@ function movements(state, events, invoices, advances) {
     if (!invoice && !advance) continue;
     for (const line of entry.lines) {
       const party = line.account === invoice?.account ? invoice :
-        advance && line.account === (advance.side === 'ar' ? 'AD2' : 'AD1') ? advance : null;
+        advance && line.account === (advance.advanceAccount || (advance.side === 'ar' ? 'AD2' : 'AD1')) ? advance : null;
       if (!party) continue;
       rows.push({
         ref: entry.ref, date: entry.date, invoice: invoice?.ref, type: event.type,
@@ -271,9 +274,9 @@ function partyReport(ctx) {
   const requested = params.get('period');
   const period = requested === 'year' && annual ? 'year' :
     requested === 'all' || (!requested && directory) ? 'all' : 'month';
-  const from = period === 'year' ? budgetYear(state,month).from : month;
+  const from = period === 'year' ? invoiceYearStart(state,cutoff) : month+'-01';
   const inPeriod = (row) => period === 'all' || (period === 'year'
-    ? row.date >= from+'-01' && row.date <= cutoff : row.date.slice(0,7) === month);
+    ? row.date >= from && row.date <= cutoff : row.date.slice(0,7) === month);
   const selectedSide = params.get('side') || '';
   const statuses = invoiceLabels(tr);
   const options = aging ? ['overdue', 'partial', 'unpaid'] : ['paid', 'partial', 'unpaid', 'overdue'];
@@ -414,7 +417,7 @@ function partyReport(ctx) {
     for (const [,key,format] of foreignColumns)
       if (format === 'money') total[key] = rows.reduce((sum,row) => sum + (row[key] || 0),0);
     return {
-      ...report, title: tr('سندات القبض والصرف'), subtitle: tr('تظهر حركات القبض والصرف الفعلية مرة واحدة، حتى عند فك الارتباط أو إعادة المطابقة.'),
+      ...report, title: tr('سندات القبض والصرف'), subtitle: tr('تظهر كل حركة قبض أو صرف مرة واحدة، حتى عند فك الارتباط أو إعادة المطابقة.'),
       actions: eventBtn('receive', tr('قبض'), 'primary') + eventBtn('pay', tr('سداد')),
       metrics: [
         metric(tr('المقبوضات'), total.received, 'wallet'), metric(tr('المدفوعات'), total.sent, 'cash'),
@@ -517,8 +520,8 @@ function partyReport(ctx) {
     // even when its original invoice belongs to an earlier year. Filter by
     // the original document's party/status but use the credit's own date.
     const refs = new Set(selected.filter(matchesStatus).map(row=>row.ref));
-    const net = invoiceDocuments(state,from,true)
-      .filter(row=>row.sale === ar && row.date <= cutoff && refs.has(row.event.ref))
+    const net = invoiceDocuments(state,from.slice(0,7),true)
+      .filter(row=>row.sale === ar && inPeriod(row) && refs.has(row.event.ref))
       .reduce((value,row)=>value+row.net,0);
     report.metrics = [
       metric(ar ? tr('صافي المبيعات') : tr('صافي المشتريات'), net, 'chart'),

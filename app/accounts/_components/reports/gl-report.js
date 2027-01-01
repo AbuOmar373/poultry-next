@@ -1,8 +1,8 @@
 import {splitEntry} from '../../../../public/center-allocation.js';
 import {dimensionDefinitions,dimensionKey,lineScope} from '../../../../public/accounting-dimensions.js';
 import {conversionBasis,ledgerDate,ledgerGroups,ledgerSelections} from '../../../../public/ledger-filters.js';
-import {fiscalYearAt} from '../../../../public/fiscal-year.js';
-import {trialYears} from '../../../../public/trial-filters.js';
+import {fiscalYearAt,fiscalStart} from '../../../../public/fiscal-year.js';
+import {fiscalPeriodAt} from '../../../../public/budget-period.js';
 import {accountGroups,accountLabel,accountScope} from '../ledger/account-scope.js';
 import {centerScope} from '../ledger/cost-centers.js';
 import {dimensionReport} from '../ledger/custom-dimensions.js';
@@ -69,11 +69,11 @@ function ledgerFilters({state,params,tr,ledgerDetails,today:ctxToday},from) {
   const rateDate=flags.has('closingRate') && ledgerDate(asOf) && asOf>=last && asOf<=limit &&
     (!today || asOf<=today) ? asOf : last;
   const rolling=last===today && !['from','glFrom','glTo','voucher'].some(key=>params.has(key));
-  const initial=rolling ? monthEarlier(last) : from+'-01';
+  const active=!rolling && !params.has('from') && !params.has('voucher') && fiscalYearAt(state,last);
+  const initial=rolling ? monthEarlier(last) : active && active.from===from ? fiscalStart(active) : from+'-01';
   const first=params.get('glFrom') || (initial<start ? start : initial);
   if (rolling) from=first.slice(0,7);
-  const year=fiscalYearAt(state,first.slice(0,7)) || (flags.has('trialBasis') &&
-    trialYears(state).find(y=>y.from<=first.slice(0,7) && y.to>=first.slice(0,7)));
+  const year=flags.has('trialBasis') ? fiscalPeriodAt(state,first) : fiscalYearAt(state,first);
   const bookDefault=state.professional?.find(r=>r.kind==='dimension' && r.code==='book' && !r.disabled)?.defaultRef;
   const voucher=params.get('voucher') || '', day=params.get('day'), against=params.get('against') || '';
   // Explicit source-document links must continue to show all their legs.
@@ -107,15 +107,20 @@ function ledgerFilters({state,params,tr,ledgerDetails,today:ctxToday},from) {
     detailed,voucher,day,against,wallet,originalWallet,error};
 }
 
-// Allocate both sides in source order before filtering a single center.
-// The last share absorbs any rounding remainder in the transaction currency.
+// Allocate before filtering a single center. New snapshots split transaction
+// units directly. Historical snapshots used the proportions of rounded book amounts.
 function scopedLines(entry,source,allocate) {
-  const lines=entry.lines.map((line,index)=>({...line,index,meta:source(entry,line,index)}));
+  const lines=entry.lines.map((line,index)=>{
+    const meta=source(entry,line,index);
+    return {...line,index,meta,transactionDebit:meta.transactionDebit,transactionCredit:meta.transactionCredit};
+  });
   if (!allocate) return lines.map(line=>({line,part:{...entry,...lineScope(entry,line)},meta:line.meta}));
   const pieces=splitEntry({...entry,lines});
   const distributed=new Map();
   return pieces.flatMap(part=>part.lines.map(line=>{
     const {meta,index}=line;
+    if (Object.hasOwn(part,'allocationSource')) return {line,part,meta:{...meta,
+      transactionDebit:line.transactionDebit,transactionCredit:line.transactionCredit}};
     const whole=entry.lines[index].debit || entry.lines[index].credit;
     const amount=line.debit || line.credit;
     if (whole===amount || !whole) return {line,part,meta};
@@ -148,7 +153,7 @@ function matches(f,row) {
   if (f.flags.has('ignoreFx') && (fxTypes.has(meta.voucherCode) || fxTypes.has(meta.subtypeCode))) return false;
   if (f.flags.has('ignoreNotes') && meta.systemNote && (!f.partyKey || row.date>=f.first)) return false;
   if (row.periodClosing && f.flags.has(row.opening?'noPriorClosing':'noCurrentClosing')) return false;
-  if (!f.flags.has('unclosed') && f.year && row.date<f.year.from+'-01' &&
+  if (!f.flags.has('unclosed') && f.year && row.date<fiscalStart(f.year) &&
       ['expense','income'].includes(f.accounts.get(row.account).group)) return false;
   return true;
 }
@@ -345,7 +350,7 @@ export function ledgerPostings(ctx,from) {
       if (f.error || date>scope.last || opening && (cancelled || f.flags.has('noOpening'))) continue;
       const row={ref,date,desc:entry.desc,linked:!!event && !cancelled,account,lineNo,debit,credit,center,book,
         periodClosing:entry.periodClosing || meta.subtypeCode==='period_closing',
-        dimensions,flock,project,meta,cancelled,voidReason,opening,against:sides[debit?1:0],
+        dimensions,flock,project,meta,cancelled,voidReason,opening,against:sides[debit || meta.transactionDebit?1:0],
         originalName:entry.accountNames?.[account],movement:entry.movement ?? walletMovements.get(ref)};
       if (matches(scope,row)) candidates.push(row);
     }

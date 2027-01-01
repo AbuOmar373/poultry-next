@@ -10,7 +10,7 @@ import legacyRoutes from './fixtures/nest-routes.json' with { type: 'json' };
 import eventRoutes from './fixtures/event-routes.json' with { type: 'json' };
 
 const masters = ['items', 'item-groups', 'locations', 'barns', 'accounts', 'units', 'unit-categories', 'unit-conversions'];
-const directRoutes = [...masters, ...Object.values(eventRoutes)].map(path => 'POST ' + path);
+const directRoutes = ['inventory/document', 'inventory/carrier', ...masters, ...Object.values(eventRoutes)].map(path => 'POST ' + path);
 const expectedRoutes = [...legacyRoutes, ...directRoutes];
 
 async function launch(t) {

@@ -1,0 +1,61 @@
+.md-editor .md-settings,.md-editor .md-months {
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:12px;
+}
+.md-editor .md-months,.md-editor .md-settings:has([name=disabled]) {
+  grid-template-columns:repeat(4,minmax(0,1fr));
+}
+.md-editor :is(.field,.md-month) { min-width:0; }
+.md-editor input:read-only { background:var(--bg); color:var(--muted); }
+.md-editor .md-head {
+  display:flex;
+  align-items:end;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:12px;
+  padding-block:15px 12px;
+  margin-top:14px;
+  border-top:1px solid var(--line);
+}
+.md-editor h3 { margin:0 0 9px; }
+.md-editor .actions { flex-wrap:wrap; }
+.md-editor .md-head > .field { flex:0 1 218px; }
+.md-editor .md-month {
+  display:grid;
+  align-items:end;
+  gap:6px;
+  padding:10px;
+  border-radius:10px;
+  background:var(--bg);
+}
+.md-editor .md-month output { text-align:end; color:var(--green); font-size:.92rem; font-weight:650; }
+.md-editor .num { white-space:normal; }
+.md-editor [data-md-total] {
+  display:flex;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:6px;
+  margin-block:14px 6px;
+  padding:12px 14px;
+  border-radius:10px;
+  color:var(--green);
+  background:var(--light);
+  font-variant-numeric:tabular-nums;
+}
+.md-editor [data-md-total].bad { color:var(--bad); background:#fff0ee; }
+@media (max-width:870px) {
+  .md-editor .md-months { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .md-editor .md-settings:has([name=disabled]) { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media (max-width:695px) {
+  .md-editor .md-head > .field { flex-basis:100%; }
+  .md-editor .md-months { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .md-editor .md-settings,.md-editor .md-settings:has([name=disabled]) { grid-template-columns:minmax(0,1fr); }
+  .md-editor .md-month { padding:8px; }
+  .md-editor .md-head .btn { white-space:normal; }
+}
+@media (max-width:435px) {
+  .md-editor .md-month .number-stepper > button[data-step] { display:none; }
+  .md-editor .md-month .number-stepper > input[type=number]:read-write { padding-inline:4px; }
+}

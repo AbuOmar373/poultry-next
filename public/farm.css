@@ -1542,6 +1542,20 @@ html[dir=rtl] .translation-search .searchbox:placeholder-shown { direction:rtl; 
 }
 .stock-unit-preview > div > span { color: var(--muted); }
 .stock-unit-preview strong { font-weight: 600; }
+.sale-packaging-slot, [data-line-packaging] { min-width: 0; grid-column: 1 / -1; }
+.sale-packaging {
+  background: #f4f8f4;
+  border: 1px solid #dae6db;
+  border-radius: 9px;
+  padding: 12px;
+  display: grid;
+  gap: 8px;
+  font-size: 13px;
+  min-width: 0;
+}
+.sale-packaging .form-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 164px), 1fr)); }
+.sale-packaging .field select { margin-top: 4px; text-overflow: ellipsis; font-weight: 400; }
+.sale-packaging [role=status]:empty { display: none; }
 .unit-amount { display: inline-block; overflow-wrap: anywhere; }
 #event-form [name=uom] { text-overflow: ellipsis; }
 #event-form .field:has([name=uom]) { min-width: 0; }

@@ -68,11 +68,14 @@ test('Restoring a sales line preserves its original rate, unit snapshot and row 
   assert.equal(row.values['row-3-dimension-P'],'North');
 });
 
-function invoiceRow({values,unit,product},code,linked,draft=false) {
+function invoiceRow({values,unit,product,packaging},code,linked,draft=false) {
   const controls = ['flock','item','location','qty','price','taxRate']
     .map(key=>({name:key+'_1',value:values[key],disabled:key==='flock' && !linked,dataset:{}}));
   controls.push({name:'uom_1',value:unit.unit,selectedIndex:1,selectedOptions:[{conversion:{...unit,code}}]});
-  const row = {dataset:{invoiceRow:'1',product},querySelectorAll:()=>controls};
+  const slot = packaging && {querySelectorAll:()=>Object.entries(packaging)
+    .map(([packagingField,value])=>({dataset:{packagingField},value}))};
+  const row = {dataset:{invoiceRow:'1',product},querySelectorAll:()=>controls,
+    querySelector:selector=>selector==='[data-line-packaging]' ? slot : null};
   const form = {id:'acc-lines-sale',dataset:{type:'sale'},elements:{dueDate:{dataset:{}}},querySelectorAll:()=>[row]};
   if (draft) form.dataset.savingDraft='yes';
   return payload(form,sale)[1].event.lines[0];
@@ -107,6 +110,17 @@ test('Manure uses the chosen conversion and only linked warehouse products carry
   const stockRow = editorLine(warehouse,1,data);
   assert.deepEqual(invoiceRow(stockRow,'bag',true),warehouse);
   assert.equal(invoiceRow(stockRow,'bag',false).flock,undefined);
+});
+
+test('Packaging selections survive draft and copy without reusing posted stock quantities',()=>{
+  const data = {items:[{code:'E',unit:'Each',linkedToFlock:true,flockProduct:'eggs'}]};
+  const packaging = {location:'STORE',trayItem:'TRAY',cartonItem:'CARTON'};
+  const line = {product:'eggs',flock:'A',eggItem:'E',eggUom:'Box',qty:'2',price:'35',taxRate:'0',packaging};
+  const row = editorLine({...line,pack:'96',postedPackaging:[{item:'TRAY',location:'STORE',qty:'16'}]},1,data);
+  const draft = invoiceRow(row,'box',true,true);
+  assert.deepEqual(draft,{...line,unitCode:'box',expectedFactor:'96'});
+  assert.deepEqual(invoiceRow(editorLine(draft,1,data),'box',true),{...line,expectedFactor:'96'});
+  assert.deepEqual(draftTotals(data,{lines:[line]}),draftTotals(data,{lines:[{...line,packaging:undefined}]}));
 });
 
 test('Copying a legacy flock line without an item requires a fresh product choice',()=>{

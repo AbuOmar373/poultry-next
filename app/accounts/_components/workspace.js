@@ -1,5 +1,6 @@
 import { activePurchaseHolds, proposedMatches } from './parties/matching.js';
 import { baseCurrency, currencyPrecision, moneyScale } from '../../../public/base-currency.js';
+import { varianceRange } from '../../../public/variance-range.js';
 import { accountingMenu } from './menu.js';
 import { isProfessional, professionalSelection } from './professional-menu.js';
 import { professionalSetup } from './ledger/professional-setup.js';
@@ -36,6 +37,11 @@ export function accountingURL(view, filters = {}, professional = false) {
   if (professional && view && !['professional', 'dashboard'].includes(view)) params.set('desk', 'professional');
   if (section) params.set('section', section);
   return '/accounts' + (view ? '/' + view : '') + (params.size ? '?' + params : '');
+}
+
+function reportHeading(state,E) {
+  const heading=state.professional?.find(r=>r.kind==='company')?.defaultLetterHeadReport;
+  return heading?'<div class="co-print-heading">'+E(heading)+'</div>':'';
 }
 
 const dailyViews = new Set(['sales-invoices','purchase-invoices','payments','expenses','cost-items','receivables','payables',
@@ -250,7 +256,7 @@ export function accountingPage(context, path, exporting = false) {
     btn(tr('طباعة'), 'acc-print', '', 'small');
   const statement=['balance-sheet','profit-and-loss','cash-flow'].includes(view);
   const bank=view==='bank-feed' || reconciliation || ctx.clearance && params.get('bcView')==='entries';
-  const currency=ctx.clearance && !bank?tr('عملة الحساب'):
+  const currency=view==='settings' && params.get('section')==='company'?baseCurrency(state):ctx.clearance && !bank?tr('عملة الحساب'):
     ['cheque-register','cheque-templates','budget','budgets'].includes(view)?baseCurrency(state):
     directory?(directory.accounts.find(a=>a.ref===params.get('baRef'))?.currency || baseCurrency(state)):
     bank?((state.fx?.accounts || []).find(a=>a.ref===params.get('fxAccount'))?.currency || baseCurrency(state)):
@@ -259,7 +265,8 @@ export function accountingPage(context, path, exporting = false) {
     openBalances?(params.get(side+'Flags')?.split(',').includes('currency')?tr('عملة الطرف'):baseCurrency(state)):
     aging?params.get('glCurrency') || baseCurrency(state):
     statement?(!params.has('plTemplate') && params.get('plCurrency')) || baseCurrency(state):tr('ريال');
-  const period=bank && params.has('bfFrom') && params.has('bfTo')?
+  const range=view==='budget' && params.get('section')==='budget-variance' && varianceRange(state,month,params);
+  const period=range?monthName(range.from)+' – '+monthName(range.to):bank && params.has('bfFrom') && params.has('bfTo')?
     tr('من تاريخ')+' '+params.get('bfFrom')+' · '+tr('إلى تاريخ')+' '+params.get('bfTo'):
     monthName(openBalances && params.get(side+'Date')?.slice(0,7) || partyStatement && params.get('glTo')?.slice(0,7) || month);
   return `<div class="accounting acc-detail${chart?' acc-coa':''}"><div class="acc-crumbs">
@@ -267,5 +274,5 @@ export function accountingPage(context, path, exporting = false) {
     ${context.I('arrow')}<span>${E(focus?.group?.label ?? group)}</span>
     <select class="select-top" data-acc-jump aria-label="${tr('الانتقال إلى صفحة محاسبية')}">${picker}</select></div>
     ${journals || payments || register || chart?'':header(title, state.name + ' · ' +
-      period + ' · ' + currency, tools)}${settings}${content}${banking}</div>`;
+      period + ' · ' + currency, tools)}${settings}${reportHeading(state,E)}${content}${banking}</div>`;
 }

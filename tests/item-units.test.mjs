@@ -233,10 +233,10 @@ test('تحويل وحدات الأصناف ومطابقة القيود مع ال
     const { api, openFlock, save, state, create, edit } = await farm('egg-sale-units');
     await openFlock();
     await save({ type: 'open_egg', ref: 'O', flock: 'A', qty: '150', amount: '30' });
-    const item = { ...eggs, unit: 'Nos', wholeUnit: false, purchaseUom: '',
-      uoms: [{ unit: 'طبق', factor: '24' }, { unit: 'صندوق', factor: '2.5' }] };
+    const item = { ...eggs, unit: 'Nos', wholeUnit: false, purchaseUom: '', salesUom:'عبوة',
+      uoms: [{ unit: 'عبوة', factor: '24' }, { unit: 'صندوق', factor: '2.5' }] };
     await create(item);
-    const line = { product: 'eggs', eggItem: item.code, flock: 'A', eggUom: 'طبق',
+    const line = { product: 'eggs', eggItem: item.code, flock: 'A', eggUom: 'عبوة',
       qty: '1.5', price: '12', expectedFactor: '24' };
     const sale = { type: 'sale', ref: 'TRAYS', party: 'عميل', ...line };
     for (const invalid of [
@@ -252,7 +252,7 @@ test('تحويل وحدات الأصناف ومطابقة القيود مع ال
     await save(mixed);
     const sold = await state();
     const posted = byRef(sold.events, sale.ref);
-    assert.deepEqual([posted.eggItem, posted.eggUom, posted.pack, posted.qty], [item.code, 'طبق', '24', '1.5']);
+    assert.deepEqual([posted.eggItem, posted.eggUom, posted.pack, posted.qty], [item.code, 'عبوة', '24', '1.5']);
     assert.equal(posted.stockQty, '36');
     assert.equal(posted.item, undefined);
     assert.deepEqual(byRef(sold.events, mixed.ref).lines.map(l => l.pack), ['1', '24']);
@@ -264,12 +264,12 @@ test('تحويل وحدات الأصناف ومطابقة القيود مع ال
     assert.equal(byCode(sold.items, item.code).used, true);
     await api('master', { kind: 'item', originalCode: item.code, value: { ...item, unit: 'كجم' } }, 400);
 
-    await edit({ ...item, uoms: [{ unit: 'طبق', factor: '30' }] });
+    await edit({ ...item, uoms: [{ unit: 'عبوة', factor: '30' }] });
     assert.equal((await save(sale)).alreadySaved, true);
     assert.equal((await save(mixed)).alreadySaved, true);
     await save({ ...sale, ref: 'STALE' }, 400);
     assert.deepEqual((await state()).report, sold.report);
-    const correction = { ref: sale.ref, version: sold.documentEdits[sale.ref].version, reason: 'مراجعة عدد الأطباق' };
+    const correction = { ref: sale.ref, version: sold.documentEdits[sale.ref].version, reason: 'مراجعة عدد العبوات' };
     await api('audit/edit', { ...correction, changes: { qty: '1.01' } }, 400);
     await api('audit/edit', { ...correction, changes: { qty: '2' } });
     const revised = await state();
@@ -294,6 +294,7 @@ test('تحويل وحدات الأصناف ومطابقة القيود مع ال
     const warehouse = { location: 'MAIN', item: feed.code };
     await save({ type: 'open_stock', ref: 'Q', ...warehouse, qty: '50', amount: '10' });
     await save({ type: 'open_stock', ref: 'E', ...warehouse, item: eggs.code, qty: '5', amount: '1' });
+    await save({ type: 'open_stock', ref: 'T', ...warehouse, item: 'P01', qty: '1', amount: '1' });
     const header = { type: 'sale', party: 'عميل', ref: 'FIRST' };
     const stock = { product: 'item', ...warehouse, qty: '1', price: '10' };
     await save({ ...header, ...stock });
@@ -304,7 +305,8 @@ test('تحويل وحدات الأصناف ومطابقة القيود مع ال
     assert.equal(byCode(linked.items, feed.code).linkedToFlock, true);
     assert.equal(byCode(linked.items, feed.code).flockProduct, 'item');
     assert.equal((await save({ ...header, ...stock })).alreadySaved, true);
-    const tray = { product: 'eggs', eggItem: eggs.code, eggUom: 'طبق', qty: '1', price: '12', flock: 'A' };
+    const tray = { product: 'eggs', eggItem: eggs.code, eggUom: 'طبق', qty: '1', price: '12', flock: 'A',
+      packaging: { trayItem:'P01', location:'MAIN' } };
     for (const line of [
       stock, { ...stock, flock: 'UNKNOWN' }, { ...stock, item: eggs.code, flock: 'A' },
       { ...tray, eggItem: feed.code }, { ...tray, flock: undefined }, { ...tray, flock: 'UNKNOWN' },
@@ -383,15 +385,17 @@ test('تحويل وحدات الأصناف ومطابقة القيود مع ال
   });
 
   await t.test('تُحفظ أصناف القطيع وضريبة كل بند في مسودة مختلطة وعند اعتمادها', async () => {
-    const { api, produceEggs, state } = await farm('sale-flock-tax');
+    const { api, produceEggs, state, save } = await farm('sale-flock-tax');
     await produceEggs();
+    await save({ type: 'open_stock', ref: 'T', item: 'P01', location: 'MAIN', qty: '1', amount: '1' });
     const eggItem = 'POULTRY-EGGS', manureItem = 'POULTRY-MANURE';
     const code = 'FLOCK-VAT';
     await api('accounting/professional', { kind: 'item-tax-template', code, version: 0, values: {
       name: 'ضريبة منتجات القطيع', rows: [{ account: '213', rate: '5' }], assignments: [{ item: eggItem }],
     } });
     const event = { type: 'sale', date, ref: 'MIX', party: 'عميل', lines: [
-      { product: 'eggs', eggItem, flock: 'A', eggUom: 'طبق', qty: '1', price: '12' },
+      { product: 'eggs', eggItem, flock: 'A', eggUom: 'طبق', qty: '1', price: '12',
+        packaging: { trayItem:'P01', location:'MAIN' } },
       { product: 'manure', manureItem, flock: 'A', qty: '1.5', price: '8', itemTaxTemplate: code },
     ] };
     const path = 'accounting/sales-draft';
@@ -404,11 +408,11 @@ test('تحويل وحدات الأصناف ومطابقة القيود مع ال
     assert.deepEqual(lines.map(l => l.stockQty), ['30', '1.5']);
     assert.equal(posted.report.eggQty, 20);
     for (const id of [eggItem, manureItem]) assert.equal(byCode(posted.items, id).used, true);
-    assert.equal(posted.materialMoves.length, 0);
+    assert.deepEqual(posted.materialMoves.filter(m => m.ref === event.ref).map(m => [m.item,m.qty]), [['P01',-1000]]);
   });
 
-  await t.test('لا تُعتمد مسودة البيض دون اختيار صنف أو حجم عبوة يدوي', async () => {
-    const { api, produceEggs, create, state } = await farm('egg-sale-draft');
+  await t.test('لا تُعتمد مسودة البيض بعبوة مجهولة، وتلزم الأطباق عند اختيار وحدتها', async () => {
+    const { api, produceEggs, create, state, save } = await farm('egg-sale-draft');
     await produceEggs();
     await create(eggs);
     const line = { product: 'eggs', flock: 'A', qty: '1', price: '12' };
@@ -419,8 +423,11 @@ test('تحويل وحدات الأصناف ومطابقة القيود مع ال
     await submit(await saveDraft('EMPTY', { eggItem: '' }), 400);
     await submit(await saveDraft('NO-UNIT', { eggItem: eggs.code }), 400);
     assert.equal((await state()).report.eggQty, 50);
-    await submit(await saveDraft('TRAY', { eggItem: eggs.code, eggUom: 'طبق', expectedFactor: '30' }), 200);
-    await submit(await saveDraft('PACK', { pack: '12' }), 200);
+    await save({ type:'open_stock', ref:'PACK-OPEN', item:'P01', location:'MAIN', qty:'1', amount:'1' });
+    await submit(await saveDraft('TRAY', { eggItem: eggs.code, eggUom: 'طبق', expectedFactor: '30',
+      packaging:{trayItem:'P01', location:'MAIN'} }), 200);
+    await submit(await saveDraft('UNTYPED', { pack: '12' }), 400);
+    await submit(await saveDraft('PACK', { pack: '12', eggUom:'عبوة' }), 200);
     const after = await state();
     assert.equal(after.report.eggQty, 8);
     assert.equal(byRef(after.invoices, 'TRAY').lines[0].stockQty, '30');
@@ -440,7 +447,9 @@ test('تحويل وحدات الأصناف ومطابقة القيود مع ال
     const sale = { type: 'sale', product: 'item', ...stock, party: 'عميل', qty: '1', price: '12' };
     await save({ ...sale, ref: 'CARTON', uom: 'كرتون', expectedFactor: '180' });
     await save({ ...sale, ref: 'TRAY', uom: 'Tray', expectedFactor: '30' });
+    await save({ type:'open_stock', ref:'PACK-OPEN', item:'P01', location:'MAIN', qty:'1', amount:'1' });
     await save({ type: 'sale', ref: 'FLOCK', product: 'eggs', flock: 'A', eggItem: variant.code,
+      packaging:{trayItem:'P01', location:'MAIN'},
       eggUom: 'طبق', qty: '1', price: '12', party: sale.party });
     const after = await state();
     const { stockConversions } = await import('../public/stock-units.js');
@@ -468,7 +477,10 @@ test('تحويل وحدات الأصناف ومطابقة القيود مع ال
     const waste = { type: 'egg_waste', ref: 'W', flock: 'A', qty: '1', eggPack: '30', note: 'كسر' };
     await save({ ...waste, qty: '14' }, 400);
     await save(waste);
-    await save({ type: 'sale', ref: 'S', product: 'eggs', flock: 'A', qty: '2', pack: '30', price: '12', party: 'عميل' });
+    const sale = { type: 'sale', ref: 'S', product: 'eggs', flock: 'A', qty: '2', pack: '30', price: '12', party: 'عميل' };
+    await save(sale, 400);
+    await save({ type:'open_stock', ref:'TRAYS', item:'P01', location:'MAIN', qty:'2', amount:'1' });
+    await save({ ...sale, eggItem:'POULTRY-EGGS', eggUom:'طبق', packaging:{trayItem:'P01', location:'MAIN'} });
     const { report, dailyRecords, events } = await state();
     assert.equal(byRef(events, 'D').collected, '2');
     assert.equal(byRef(events, 'D').eggPack, '30');
@@ -483,6 +495,6 @@ test('تحويل وحدات الأصناف ومطابقة القيود مع ال
     assert.equal(report.eggValue + report.cogs + report.wasteCost, 3600);
     assert.equal(report.sales, 2400);
     assert.equal(report.itemSales, 0);
-    assert.equal(report.itemCogs, 0);
+    assert.equal(report.itemCogs, 100);
   });
 });

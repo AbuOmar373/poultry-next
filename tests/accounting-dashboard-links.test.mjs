@@ -71,3 +71,22 @@ test('Fiscal payment links count net bank flows and classify refunds by their ac
   assert.deepEqual(partyExport(calendar).map(row=>row['المرجع']),['A','OLD']);
   assert.equal(context('expenses').params.has('period'),false);
 });
+
+test('تراعي روابط لوحة القيادة يوم بدء السنة وتاريخ الإشعار والمرتجع داخل الشهر',()=>{
+  const professional=[{kind:'fiscal-year',code:'S',from:'2026-04',to:'2026-05',
+    startDate:'2026-04-04',endDate:'2026-05-01'}];
+  for (const [view,key,net] of [['sales-invoices','صافي المبيعات','-5.00'],['purchase-invoices','صافي المشتريات','-10.00']]) {
+    const ctx=context(view);
+    ctx.state={...state,professional};
+    ctx.today=()=> '2026-05-01';
+    partyView(ctx);
+    assert.equal(ctx.figures[key],net);
+    assert.deepEqual(partyExport(ctx),[]);
+  }
+  const ctx=context('payments');
+  ctx.state={...state,professional};
+  ctx.today=()=> '2026-05-01';
+  assert.deepEqual(partyExport(ctx).map(r=>r['المرجع']),['A','B']);
+  ctx.today=()=> '2026-05-02';
+  assert.deepEqual(partyExport(ctx).map(r=>r['المرجع']),['F']);
+});

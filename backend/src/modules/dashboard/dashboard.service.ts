@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { compute, today } from '../../../../lib/engine.mjs';
-import { bankClearanceProjection, safeState } from '../../../../lib/farm-state.mjs';
+import { bankClearanceProjection, budgetVarianceProjection, safeState } from '../../../../lib/farm-state.mjs';
 import type { FarmContext } from '../../common/context.js';
 import { allowedTypes, finance, owner } from '../../common/permissions.js';
 import { StateQueryDto } from './dto/state-query.dto.js';
@@ -17,6 +17,8 @@ export class DashboardService {
       result.documentEdits = await store.documentEdits(mode, data, month);
       if (url.searchParams.get('clearanceSummary') === '1')
         result.bankClearance = bankClearanceProjection(data, totals, t);
+      if (url.searchParams.get('budgetVariance') === '1')
+        result.budgetVariance = budgetVarianceProjection(data, totals, url.searchParams, t);
       const reports = await store.monthly.list(mode, month);
       result.monthlyReports = reports;
       result.cancelledPurchases = await store.cancelledPurchases(mode, month);

@@ -1,5 +1,7 @@
 import { restrictedAccounts } from './account-types.js';
-import { budgetYear } from './budget-period.js';
+import { budgetYear, fiscalPeriodAt } from './budget-period.js';
+import { fiscalEnd, fiscalMonthEnd } from './fiscal-year.js';
+import { compatibleDistribution, periodWeights } from './monthly-distribution.js';
 
 const intervals = new Map([['monthly',1],['quarterly',3],['half-yearly',6],['yearly',12]]);
 const validMonth = month => typeof month==='string' && /^20\d\d-(?:0[1-9]|1[0-2])$/.test(month);
@@ -9,6 +11,23 @@ const monthAt = n => Math.floor(n/12)+'-'+String(n%12+1).padStart(2,'0');
 export function budgetAccounts(chart) {
   const blocked = restrictedAccounts(chart);
   return chart.filter(row => !row.isGroup && !blocked.has(row.code) && ['income','expense'].includes(row.group));
+}
+
+// An unrestricted template repeats by calendar month across fiscal years.
+// A year-specific template must cover the entire budget.
+export function budgetTemplates(state,from,to) {
+  if (!validMonth(from) || !validMonth(to) || to<from) return [];
+  const year=fiscalPeriodAt(state,from+'-01');
+  const covered=fiscalMonthEnd(to)<=fiscalEnd(year);
+  return (state.professional ?? []).filter(row=>compatibleDistribution(row,year) &&
+    (!row.fiscalYear || covered));
+}
+
+// Sum only the calendar months actually covered by each period. Allocate
+// currency from those exact weights, independently of displayed percentages.
+export function budgetPeriodWeights(from,to,frequency,weights) {
+  return budgetPeriods(from,to,frequency).map(period=>
+    periodWeights({weights},period.from,period.to,'yearly')[0].weight);
 }
 
 // Calendars without an explicit fiscal year use the same disjoint fallback

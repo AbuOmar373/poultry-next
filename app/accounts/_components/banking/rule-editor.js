@@ -1,4 +1,5 @@
-import {ruleAccount,ruleCenter,transferAccount,checkLimit,lineLimit,validRule,compileRule,splitBankRule} from '../../../../public/bank-rules.js';
+import { postingCenterOptions } from '../../../../public/center-options.js';
+import {ruleAccount,transferAccount,checkLimit,lineLimit,validRule,compileRule,splitBankRule} from '../../../../public/bank-rules.js';
 import {ruleRequest} from '../../_api/bank-rules.js';
 import {ruleParties} from './rule-suggestions.js';
 
@@ -28,7 +29,7 @@ export function openRuleEditor(ctx,attrs,rule,source,kinds,directions) {
   const accounts=state.chartOfAccounts.filter(ruleAccount);
   const banks=state.chartOfAccounts.filter(transferAccount);
   const label=a=>[a.code,a.code+' · '+(a.name || state.accounts?.[a.code]?.[0] || '')];
-  const centers=(state.setup ?? []).filter(ruleCenter).map(c=>[c.ref,c.name+' · '+c.ref]);
+  const centers=postingCenterOptions(state);
   const party=state.invoices?.find(i=>i.ref===rule?.partyRef);
   const choices=ruleParties(state);
   if (party && !choices.includes(party)) choices.push(party);

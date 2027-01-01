@@ -31,6 +31,7 @@ export function createDialogs(ui) {
   function openDialog(kind, value, preset) {
     const element = document.getElementById('dialog');
     element.reopen = () => openDialog(kind, value, preset);
+    if (kind.startsWith('stock-')) return ui.stock.dialog(kind, value, preset);
     dialogRenderers[kind](value, preset);
   }
   function masterDialog(k) {

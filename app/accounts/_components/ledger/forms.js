@@ -1,3 +1,6 @@
+import { mountTracking } from '../../../stock/_components/tracking.js';
+import { postingCenter } from '../../../../public/center-options.js';
+import { varianceInput } from '../reports/variance-controls.js';
 import { adjustAccount, openChartForm } from './chart-dialog.js';
 import { defaultAges } from '../../../../public/receivable-filters.js';
 import { baseCurrency, currencyPrecision, currencyStep, moneyScale } from '../../../../public/base-currency.js';
@@ -280,6 +283,7 @@ function updateLines(form, { M, tr, E, state }) {
 }
 
 export function accountingInput(el, ctx) {
+  if (el.form?.id==='acc-bv-filters') return varianceInput(el,ctx);
   if (el.id === 'f-statement') {
     const output = el.closest('.acc-check').querySelector('[data-acc-difference]');
     const digits=Number(output.dataset.precision);
@@ -361,7 +365,7 @@ export function accountingDialog(context, action, value, previous) {
       } else fields.push(...dimensionHeaders(setupFields(type,ctx),tr));
       if (template) subtitle += ' · ' + template.name;
       const lines = previous ? indices(previous) : template ? template.lines.map((_,i) => i) : [0,1];
-      const tagged = state.setup?.some(row => row.type === 'finance_book' || row.type === 'cost_center' && !row.isGroup) ||
+      const tagged = state.setup?.some(row => row.type === 'finance_book' || postingCenter(row)) ||
         state.professional?.some(row => row.kind === 'custom-dimension' && !row.disabled);
       extra = `<div class="acc-lines">${lines.map(i => journalRow(ctx, i)).join('')}</div>
         ${btn(tr('إضافة سطر'), 'acc-add', '', 'small', 'plus')}
@@ -425,6 +429,7 @@ export function accountingDialog(context, action, value, previous) {
   dialog(title, subtitle, formHTML(action, fields, extra, attrs));
   const form = d.querySelector('form');
   form.dataset.value = value;
+  if (action==='acc-return') mountTracking(form,ctx,()=>state.events.find(e=>e.ref===value)?.item);
   if (!previous && action === 'acc-journal' && value.startsWith('use:')) {
     const template = state.setup.find(r => r.type === 'journal_template' && r.ref === value.slice(4));
     template.lines.forEach((line,i) => {

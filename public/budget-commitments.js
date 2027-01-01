@@ -22,7 +22,8 @@ export function commitmentPrice(state,{amount,qty='1',rateRef='',date}) {
 export function centerTree(state) {
   const parents=new Map(), cache=new Map();
   for (const row of state.setup ?? state.events ?? []) {
-    if (row.type==='cost_center' && !row.voided && row.parentCenter) parents.set(row.ref,row.parentCenter);
+    if (row.type==='cost_center' && !row.voided && (row.mergedInto || row.parentCenter))
+      parents.set(row.ref,row.mergedInto || row.parentCenter);
   }
   return center=>{
     if (!cache.has(center)) {
@@ -43,7 +44,7 @@ export function* budgetPostings(state,accounts,references) {
     for (const part of splitEntry(entry)) for (const line of part.lines) {
       if (!accounts.has(line.account)) continue;
       const project=line.project || line.dimensions?.PROJECT || part.project || part.dimensions?.PROJECT;
-      yield {date:entry.date,ref:entry.ref,account:line.account,center:part.center,project,
+      yield {date:entry.date,ref:entry.ref,account:line.account,center:part.center,allocationSource:part.allocationSource,project,
         dimensions:part.dimensions,amount:(line.debit ?? 0)-(line.credit ?? 0)};
     }
   }
@@ -87,7 +88,8 @@ function billOrders(state,orders,parents,through) {
     const matches=byVoucher.get(line.ref).filter(record=>{
       const row=record.row;
       if (row.account!==line.account || !applies(record,line.date)) return false;
-      if (row.against==='center') return parents(line.center).has(row.target);
+      if (row.against==='center') return parents(line.center).has(row.target) ||
+        (line.allocationSource && parents(line.allocationSource).has(row.target));
       if (row.against==='project') return line.project===row.target;
       return line.dimensions?.[row.dimension]===row.target;
     });

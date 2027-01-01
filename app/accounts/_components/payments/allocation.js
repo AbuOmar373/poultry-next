@@ -41,7 +41,7 @@ export function quoteAllocation(row,amount,terms) {
   const {basePrecision,wallet,rate,settlement,withholding} = terms;
   const invoiceRate = row.foreign ? settlement : 1_000_000;
   if (!amount || amount>outstanding(row) || !Number.isSafeInteger(withholding) ||
-      withholding<0 || withholding>=10000 || (withholding && row.account!=='211')) return null;
+      withholding<0 || withholding>=10000 || (withholding && row.account!=='211' && (row.side!=='ap' || row.account==='212'))) return null;
   if (wallet) return paymentAmounts(row,amount,invoiceRate,wallet.precision,rate,withholding,
     wallet.currency===row.foreign?.currency,basePrecision);
   if (row.foreign) return cashSettlementAmounts(row,amount,invoiceRate,withholding,basePrecision);

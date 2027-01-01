@@ -7,6 +7,7 @@ import { invoiceItemCode } from '../../../../public/sale-products.js';
 
 export function lineItem({ state, TYPE, tr }, event) {
   const code = invoiceItemCode(event);
+  if (event.postedBundle) return [code+' · '+event.postedBundle.name,tr('حزمة')];
   const item = state.items.find((row) => row.code === code);
   if (item && (event.item || event.manureItem))
     return [[item.code, item.name, event.flock].filter(Boolean).join(' · '), event.uom || item.unit];
@@ -53,10 +54,11 @@ function postedLines(ctx, invoice, event, amount) {
     ...(discount ? [tr('السعر قبل الخصم'),tr('خصم البند (%)')] : []),tr('سعر الوحدة'),
     ...(freight ? [tr('النقل')] : []), tr('قبل الضريبة'), event.postedPurchaseTax?tr('صافي الرسوم على الفاتورة'):tr('الضريبة'), tr('الإجمالي')];
   const rows = invoice.lines.map((line, index) => {
-    const [name, unit] = lineItem(ctx, { type: event.type, ...line });
+    const submitted=event.lines?.[(line.lineNo ?? index+1)-1];
+    const [name, unit] = lineItem(ctx, { type: event.type, ...submitted, ...line });
     const source = line.foreign ?? line;
     const itemTax=event.postedItemTax?.find(t=>t.code===line.itemTaxTemplate);
-    const description = [name, locations.get(line.location),itemTax?.name].filter(Boolean).join(' · ');
+    const description = [name, locations.get(line.location),itemTax?.name,submitted?.postedPrice?.list].filter(Boolean).join(' · ');
     return [E(line.lineNo ?? index + 1), E(description), E(line.qty), E(unit || '—'),
       ...(discount ? [E(F(line.listRate ?? line.price,4)),E(F(line.discountRate ?? 0,2))] : []),E(F(line.price,4)),
       ...(freight ? [amount(line.foreign?.freight ?? Math.round(Number(line.freight || 0) * factor))] : []),
@@ -121,6 +123,7 @@ export function invoicePrint(ctx, ref) {
   ];
   if (event.type==='sale' || event.type==='purchase') {
     if (event.amendedFrom) details.push([tr('تعديل الفاتورة الملغاة'),event.amendedFrom]);
+    if (event.postedPrice) details.push([tr('قائمة الأسعار'),event.postedPrice.list]);
     if (event.supplierBill) details.push([tr('رقم فاتورة المورد'),event.supplierBill]);
     if (event.billDate) details.push([tr('تاريخ فاتورة المورد'),event.billDate]);
     if (event.taxCategory) details.push([tr('الفئة الضريبية'),event.taxCategory]);
@@ -136,7 +139,8 @@ export function invoicePrint(ctx, ref) {
   const company = event.postedCompany;
   if (company) {
     for (const [label, value] of [
-      [tr('السجل التجاري'), company.registration], [tr('الرقم الضريبي'), company.taxId],
+      [tr('الفرع'),company.branch],
+      [tr('الموقع الإلكتروني'),company.website], [tr('السجل التجاري'), company.registration], [tr('الرقم الضريبي'), company.taxId],
       [tr('العنوان'), company.address], [tr('الهاتف'), company.phone], [tr('البريد الإلكتروني'), company.email],
     ]) if (value) details.push([tr('الشركة') + ' · ' + label, value]);
   }
@@ -219,6 +223,7 @@ export function invoicePrint(ctx, ref) {
       amount((row.addDeductTax==='Deduct'?-1:1)*lines.reduce((n,l)=>n+((l.foreign ?? l).charges?.[i] ?? 0),0))]);
   });
   return `<article class="acc-invoice">
+    ${company?.letterHead ? '<p class="acc-sale-terms">'+E(company.letterHead)+'</p>' : ''}
     <div class="rowline"><strong>${E(company?.name ?? state.name)}</strong><span class="caption">${E(tr('بيّاض'))} · ${E(f?.currency ?? tr('ريال'))}</span></div>
     <div class="rowline"><h2>${E(sale ? tr('فاتورة بيع') : tr('فاتورة شراء'))}</h2>
       ${pill(statusText, invoice.balance ? 'open' : 'closed')}</div>
@@ -247,7 +252,7 @@ export function invoicePrint(ctx, ref) {
       ...(hasCross ? [tr('المبلغ بعملة الدفعة')] : []),
       ...(showDifference ? [tr('فرق محقق')] : [])], movements) : ''}
     ${walletPayments(ctx, invoice)}
-    ${event.terms ? `<h3>${E(tr('الشروط والأحكام'))}</h3><p class="acc-sale-terms">${E(event.terms)}</p>` : ''}
+    ${event.terms || company?.terms ? `<h3>${E(tr('الشروط والأحكام'))}</h3><p class="acc-sale-terms">${E(event.terms || company.terms)}</p>` : ''}
     ${event.note ? `<p class="callout">${E(event.note)}</p>` : ''}
     <p class="caption">${E(tr('نسخة إدارية'))} · ${E(tr('الأرصدة حتى {date}', { date: cutoff }))}</p>
   </article>`;

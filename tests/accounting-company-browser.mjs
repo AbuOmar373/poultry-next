@@ -1,0 +1,113 @@
+import assert from 'node:assert/strict';
+import { itemBrowserTest } from './fixtures/item-browser.mjs';
+
+itemBrowserTest('ملف الشركة وفروعها وافتراضيات الفاتورة وهدف المبيعات وثبات العنوان عند الطباعة',
+  'company-browser',async ({page,origin,post,submit})=>{
+    const date='2025-01-01';
+    await post('settings',{start:date,name:'مزرعة النخيل'});
+    for (const ref of ['C1','C2']) await post('event',{event:{type:'cost_center',date,ref,name:ref}});
+    const url=route=>origin+'/accounts/'+route+'?desk=professional&month=2025-01';
+    const profile=url('settings')+'&section=company';
+    const desk=page.locator('.co-desk');
+    const dialog=page.locator('#dialog[open]');
+    const form=dialog.locator('form');
+    const field=name=>form.locator('[name="'+name+'"]');
+    const tab=async id=>{
+      await desk.locator('.co-tabs a[href*="coTab='+id+'"]').click();
+      await page.locator('.co-desk[data-company-tab="'+id+'"]').waitFor();
+    };
+    const edit=()=>desk.locator('[data-action=acc-pconfig-company]').click();
+    const save=async ()=>{
+      const previous=await desk.elementHandle();
+      const body=await submit(form,'accounting/professional');
+      await page.waitForFunction(el=>!el.isConnected,previous);
+      await previous.dispose();
+      await desk.waitFor();
+      return body.values;
+    };
+    await page.setViewportSize({width:1366,height:900});
+    await page.goto(profile,{waitUntil:'domcontentloaded'});
+    await edit();
+    await field('name').fill('شركة النخيل');
+    await field('abbr').fill('PALM');
+    await field('address').fill('المقر الرئيسي');
+    await field('defaultLetterHead').fill('ترويسة النخيل');
+    await save();
+    assert.equal(await desk.locator('.co-emblem').innerText(),'PALM');
+    await tab('accounts');
+    await edit();
+    await field('costCenter').selectOption('C2');
+    assert.equal((await save()).costCenter,'C2');
+    await tab('closing');
+    await desk.locator('a[href*="period-closing"]').waitFor();
+    await tab('stock');
+    await edit();
+    await field('defaultWarehouse').selectOption('MAIN');
+    await save();
+    await tab('trade');
+    await edit();
+    await field('monthlySalesTarget').fill('100');
+    await field('defaultSellingTerms').fill('يستحق عند التسليم');
+    await save();
+    await tab('branches');
+    for (const [code,name,center] of [['WEST','فرع الغرب','C1'],['EAST','فرع الشرق','C2']]) {
+      await desk.locator('[data-action=acc-co-branch]').first().click();
+      await field('code').fill(code);
+      await field('name').fill(name);
+      await field('address').fill('عنوان '+name);
+      await field('center').selectOption(center);
+      await field('warehouse').selectOption('MAIN');
+      if (code==='WEST') await field('primary').selectOption('yes');
+      assert.equal((await save()).primary,code==='WEST');
+    }
+    assert.equal(await desk.locator('.co-branch').count(),2);
+    await page.setViewportSize({width:390,height:844});
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    await page.setViewportSize({width:1366,height:900});
+    await post('event',{event:{date,type:'purchase',ref:'PI',party:'مورد',item:'F01',qty:'5',price:'2',location:'MAIN'}});
+    for (const [route,type] of [['purchase-invoices','purchase'],['sales-invoices','sale']]) {
+      await page.goto(url(route),{waitUntil:'domcontentloaded'});
+      await page.locator('.si-desk [data-action=acc-lines-'+type+']').first().click();
+      assert.equal(await field('branch').inputValue(),'WEST');
+      assert.equal(await field('center').inputValue(),'C1');
+      await field('branch').selectOption('EAST');
+      assert.equal(await field('center').inputValue(),'C2');
+      if (type==='purchase') await page.keyboard.press('Escape');
+    }
+    await field('branch').selectOption('WEST');
+    await field('date').fill('2025-01-15');
+    await field('ref').fill('SI-PALM');
+    await field('party').fill('مشتري');
+    await field('item_1').selectOption('F01');
+    await field('qty_1').fill('1');
+    await field('price_1').fill('20');
+    await field('taxRate_1').fill('15');
+    await form.locator('.sales-addresses summary').click();
+    await field('customerOrder').fill('PO-PALM');
+    const {event}=await submit(form,'event');
+    assert.equal(event.branch,'WEST');
+    await page.locator('[data-sales-ref="SI-PALM"]').first().waitFor();
+    await page.goto(profile,{waitUntil:'domcontentloaded'});
+    await tab('branches');
+    await desk.locator('[data-action=acc-co-branch][data-value=WEST]').click();
+    assert.equal(await field('primary').inputValue(),'yes');
+    await field('disabled').selectOption('yes');
+    assert.equal(await field('primary').inputValue(),'no');
+    assert(await field('primary').isDisabled());
+    await field('disabled').selectOption('no');
+    await field('primary').selectOption('yes');
+    await field('address').fill('العنوان الجديد');
+    assert.equal((await save()).original,'WEST');
+    const west=desk.locator('.co-branch').filter({hasText:'WEST'});
+    assert.match(await west.locator('.co-balance').innerText(),/23\.00/);
+    await tab('dashboard');
+    const dashboard=desk.locator('.company-dashboard');
+    assert.equal(await dashboard.locator('progress').evaluate(el=>el.value),23);
+    const order=dashboard.locator('details').filter({hasText:'PO-PALM'});
+    await order.locator('summary').click();
+    await order.locator('[data-action=acc-invoice]').click();
+    const printed=await dialog.locator('.acc-invoice').innerText();
+    for (const value of ['شركة النخيل','ترويسة النخيل','عنوان فرع الغرب','يستحق عند التسليم'])
+      assert(printed.includes(value),value);
+    assert.doesNotMatch(printed,/العنوان الجديد/);
+  });

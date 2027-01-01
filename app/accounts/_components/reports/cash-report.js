@@ -47,7 +47,7 @@ function calculate(f,postings,state,tr) {
     return n;
   };
   const blank=()=>Array(size).fill(0);
-  const amounts=new Map();
+  const amounts=new Map(),valuations=new Map();
   let opening=0,omitted=false;
   for (const line of postings) {
     const {account,credit,debit}=line;
@@ -63,8 +63,15 @@ function calculate(f,postings,state,tr) {
     if (!amounts.has(account)) amounts.set(account,blank());
     const values=amounts.get(account);
     values[i]=safe(values[i]+safe(credit-debit));
+    // A company may assign revaluation to a shared account. Exclude only
+    // the valuation legs from operating cash, preserving ordinary postings.
+    if (template?.standard && line.meta?.fxControl==='unrealized') {
+      if (!valuations.has(account)) valuations.set(account,blank());
+      const changes=valuations.get(account);
+      changes[i]=safe(changes[i]+safe(credit-debit));
+    }
   }
-  if (accumulate) for (const values of amounts.values()) {
+  if (accumulate) for (const values of [...amounts.values(),...valuations.values()]) {
     for (let i=1;i<size;i++) if (!columns[i].reset) values[i]=safe(values[i]+values[i-1]);
   }
 
@@ -79,12 +86,13 @@ function calculate(f,postings,state,tr) {
       for (let i=0;i<size;i++) values[i]=safe(values[i]+sign*item[i]);
     return values;
   }
-  const byAccount=(ids,sign)=>sum(ids.map(id=>amounts.get(id)),sign);
+  const fxAccounts=template?.standard?[...rules[0].find(r=>r.code==='CF_ADJ_FX').accounts,...valuations.keys()]:[];
+  const byAccount=(ids,sign,fx=false)=>sum(ids.map(id=>fx && valuations.has(id)?valuations.get(id):amounts.get(id)),sign);
   function breakdown(parent,ids,sign) {
     for (const id of ids) {
       const account=f.accounts.get(id);
       if (!amounts.has(id) || !account) continue;
-      rows.push(row(parent+':'+id,account.label,byAccount([id],sign),{
+      rows.push(row(parent+':'+id,account.label,byAccount([id],sign,parent==='CF_ADJ_FX'),{
         accounts:[id],number:account.number || id,name:account.name,depth:2,parent,
       }));
     }
@@ -100,8 +108,9 @@ function calculate(f,postings,state,tr) {
     const header=row(parent,title,blank(),{depth:0,isGroup:true,heading:true,calculated:true});
     rows.push(header);
     for (const spec of rules[index]) {
-      const {code,label,accounts,sign}=spec;
-      const values=spec.sum?sum(spec.sum.map(id=>byCode.get(id))):byAccount(accounts,sign);
+      const {code,label,sign}=spec;
+      const accounts=code==='CF_ADJ_FX'?fxAccounts:spec.accounts;
+      const values=spec.sum?sum(spec.sum.map(id=>byCode.get(id))):byAccount(accounts,sign,code==='CF_ADJ_FX');
       byCode.set(code,values);
       if (!spec.sum) parts.push(values);
       if (scoped && !accounts.length) continue;
@@ -116,8 +125,7 @@ function calculate(f,postings,state,tr) {
   });
   const actual=row('actual',tr('حركة النقدية في الأستاذ'),byAccount(cash,-1),{accounts:cash,summary:true});
   const indirect=onlyCash?actual.values:sum(series.map(s=>s.values));
-  const fxAccounts=template?.standard?rules[0].find(r=>r.code==='CF_ADJ_FX').accounts:[];
-  const exchange=byAccount(fxAccounts,1);
+  const exchange=byAccount(fxAccounts,1,true);
   const difference=actual.values.map((v,i)=>safe(safe(v-indirect[i])-exchange[i]));
   const partial=!!cash.length && difference.some(Boolean);
   const net=row('net',scoped && !onlyCash?tr('صافي أثر حسابات القالب'):tr('صافي التغير في النقدية'),indirect,

@@ -142,7 +142,7 @@ export function createLogin(ui) {
       <section class="login-art">
         <div class="brandmark">${I('egg')}</div>
         <h1>${tr('بيّاض')}<span>${tr('إدارة وتكاليف المزرعة')}</span></h1>
-        <p>${tr('سجّل الواقع مرة واحدة، واعرف تكلفة البيضة والطبق، من التربية إلى الإنتاج والمبيعات.')}</p>
+        <p>${tr('سجّل كل حركة مرة واحدة، واعرف تكلفة البيضة والطبق، من التربية إلى الإنتاج والمبيعات.')}</p>
       </section>
       <section class="login-form">
         <div class="login-card">

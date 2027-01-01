@@ -1,0 +1,82 @@
+.bv-chart { min-width:0; --bv-height:170px; --bv-axis:66px; }
+.bv-chart .panel-header { align-items:center; margin-bottom:8px; }
+.bv-chart .panel-header h2 { font-size:1rem; }
+.bv-chart .bv-budget { background:#39745c; }
+.bv-chart .bv-actual { background:#c29449; }
+.bv-chart .bv-visual { position:relative; padding-bottom:60px; }
+.bv-chart .bv-track { display:flex; overflow-x:auto; padding:14px 0 10px var(--bv-axis); }
+.bv-chart .bv-frame {
+  display:grid; flex:var(--bv-count) 0 calc(var(--bv-count) * 82px);
+  grid-template-columns:minmax(0,1fr);
+}
+.bv-chart :is(.bv-grid,.bv-points) { grid-area:1/1; }
+.bv-chart .bv-grid { position:relative; height:var(--bv-height); pointer-events:none; }
+.bv-chart .bv-tick { position:absolute; width:100%; border-top:1px dashed var(--line); }
+.bv-chart .bv-tick .num {
+  position:absolute; right:calc(100% + 10px); transform:translateY(-50%);
+  color:var(--muted); font-size:11px; font-weight:500;
+}
+.bv-chart .bv-frame + .bv-frame .bv-tick .num { display:none; }
+.bv-chart .bv-zero { border-top:1px solid #95b1a0; }
+.bv-chart .bv-points { display:flex; }
+.bv-chart .bv-point { flex:1; min-width:0; }
+.bv-chart .bv-hit {
+  position:relative; display:block; margin:0; text-align:center; cursor:pointer;
+  border-radius:6px; padding:0 3px;
+}
+.bv-chart .bv-hit > input {
+  position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0;
+  cursor:pointer; z-index:1;
+}
+.bv-chart .bv-hit:has(:focus-visible) { outline:2px solid var(--green); outline-offset:-2px; }
+.bv-chart .bv-hit:hover { background:#39745c0a; }
+.bv-chart .bv-pair {
+  display:flex; gap:4px; justify-content:center;
+  align-items:end; height:var(--bv-height); pointer-events:none;
+}
+.bv-chart .bv-bar { position:relative; width:min(33%,60px); border-radius:3px; }
+.bv-chart .bv-hit small {
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
+  font-size:11px; line-height:1.4; color:var(--muted);
+  overflow:hidden; overflow-wrap:anywhere; margin-top:8px;
+}
+.bv-chart .bv-hit:has(:checked) small { font-weight:750; color:var(--green); }
+.bv-chart .bv-readout,.bv-chart .bv-legend {
+  display:none; flex-wrap:wrap; justify-content:center; align-items:center;
+  gap:6px 24px; font-size:.85rem; color:var(--ink);
+}
+.bv-chart .bv-readout {
+  position:absolute; bottom:0; left:0; right:0;
+  border-radius:9px; background:var(--light); padding:10px;
+}
+[dir=rtl] .bv-chart .bv-readout { direction:rtl; }
+.bv-chart .bv-readout bdi { font-weight:650; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.bv-chart :is(.bv-readout,.bv-legend) > span { display:inline-flex; align-items:center; gap:7px; }
+.bv-chart :is(.bv-readout,.bv-legend) i { width:11px; height:11px; border-radius:3px; }
+.bv-chart .bv-readout .num { font-weight:650; }
+.bv-chart .bv-point:has(:checked) .bv-readout { display:flex; }
+@media (hover:hover) {
+  .bv-chart .bv-visual:has(.bv-hit:hover) .bv-point:not(:has(.bv-hit:hover)) .bv-readout { display:none; }
+  .bv-chart .bv-hit:hover + .bv-readout { display:flex; }
+}
+@media(max-width:950px) {
+  .bv-chart .bv-visual { padding-bottom:90px; }
+  .bv-chart .bv-readout { gap:5px 14px; font-size:.8rem; }
+  .bv-chart .bv-readout bdi { flex-basis:100%; text-align:center; }
+}
+@media(max-width:620px) {
+  .bv-chart { --bv-height:140px; }
+  .bv-chart .bv-visual { padding-bottom:132px; }
+  .bv-chart .bv-readout { flex-direction:column; align-items:stretch; }
+  .bv-chart .bv-readout .num { margin-inline-start:auto; }
+}
+@media print {
+  .bv-chart { --bv-height:116px; print-color-adjust:exact; break-inside:auto; }
+  .bv-chart .bv-visual { padding-bottom:0; }
+  .bv-chart .bv-track { display:block; padding-block:0; overflow:visible; }
+  .bv-chart .bv-frame { padding-block:12px; break-inside:avoid; }
+  .bv-chart .bv-frame + .bv-frame .bv-tick .num { display:block; }
+  .bv-chart .bv-legend { display:flex; }
+  .bv-chart .bv-readout,.bv-chart .bv-hit input { display:none !important; }
+  .bv-chart .bv-hit small { display:block; font-size:8pt; }
+}

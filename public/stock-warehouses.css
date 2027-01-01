@@ -1,0 +1,52 @@
+.wh-filters,.wh-label,.wh-row,.wh-root {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:10px;
+}
+.wh-filters { margin-block:8px 18px; }
+.wh-filters input[type=search],.wh-filters select {
+  font:inherit;
+  min-width:0;
+  min-height:40px;
+  max-width:100%;
+  border:1px solid var(--line);
+  border-radius:9px;
+  background:white;
+  color:var(--ink);
+  padding:8px 12px;
+}
+.wh-filters input[type=search] { flex:1 1 220px; }
+.wh-filters select { flex:0 1 180px; }
+.wh-filters .checkbox-row { margin:0; font-size:.88rem; }
+.wh-tree { overflow-wrap:anywhere; }
+.wh-root { background:var(--light); color:var(--green); padding:13px; border-radius:10px; font-weight:700; }
+.wh-tree summary { cursor:pointer; color:var(--green); padding:12px 10px; }
+.wh-tree summary .wh-label { display:inline-flex; max-width:92%; vertical-align:middle; }
+.wh-tree summary:hover,.wh-row:hover { background:var(--light); border-radius:9px; }
+.wh-children { border-inline-start:1px solid var(--line); margin-inline-start:15px; padding-inline-start:12px; }
+.wh-children .wh-children .wh-children .wh-children { margin:0; padding:0; border:0; }
+.wh-children>.actions { margin-block:4px 8px; }
+.wh-children>.actions:empty { display:none; }
+.wh-label bdi { padding:2px 7px; border-radius:6px; border:1px solid var(--line); color:var(--muted); font-size:.8rem; }
+.wh-row { padding:13px 10px; border-bottom:1px solid var(--line); }
+.wh-row:last-child { border-bottom:0; }
+.wh-row>div { flex:1 1 200px; }
+.wh-row>span:not(.actions),.wh-row small { font-size:.86rem; color:var(--muted); }
+.wh-row>span bdi { color:var(--green); font-weight:700; }
+.wh-row small { display:block; margin-top:6px; }
+.wh-tree .actions { display:flex; flex-wrap:wrap; gap:6px; }
+@media(max-width:700px) {
+  .wh-filters input[type=search],.wh-filters select { flex-basis:100%; }
+  .wh-children { margin-inline-start:7px; padding-inline-start:5px; }
+  .wh-row { padding-inline:6px; }
+  .wh-row .actions { width:100%; }
+  .wh-row>div { flex-basis:100%; }
+  .wh-tree .btn { max-width:100%; white-space:normal; }
+}
+@media print {
+  .wh-tree .actions,.wh-filters { display:none!important; }
+  .wh-row { break-inside:avoid; }
+}
+
+[data-stock-catalogue] { scroll-margin-top:105px; }

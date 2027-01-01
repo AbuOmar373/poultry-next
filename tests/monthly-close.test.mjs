@@ -80,7 +80,9 @@ test('تقارير الإقفال الشهري من الحركات التجري�
     assert.match(response.headers.get('cache-control'), /no-store/);
     if (response.headers.get('content-type')?.startsWith('application/pdf')) {
       assert.equal(response.status, expected);
-      assert.match(response.headers.get('content-disposition'), /attachment/);
+      const { searchParams } = url;
+      assert.equal(response.headers.get('content-disposition'),
+        `attachment; filename="bayyad-${searchParams.get('month')}-v${searchParams.get('version')}.pdf"`);
       const bytes = Buffer.from(await response.arrayBuffer());
       assert.equal(bytes.subarray(0, 5).toString(), '%PDF-');
       return bytes;

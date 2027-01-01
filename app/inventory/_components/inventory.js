@@ -1,6 +1,7 @@
 import { moneyScale } from '../../../public/base-currency.js';
 import { itemGroupCode } from '../../item-groups/_components/item-groups.js';
 import { formulaText } from '../../../public/conversion-factors.js';
+import { valuationCaption } from './stock-fields.js';
 
 export function createInventory(ui) {
   const { model } = ui;
@@ -30,7 +31,7 @@ export function createInventory(ui) {
       ) +
       panel(
         tr('أرصدة المواد'),
-        tr('المتوسط المتحرك لكل صنف على مستوى المزرعة؛ الكمية بحسب الموقع'),
+        valuationCaption(model.state, tr) || tr('المتوسط المتحرك لكل صنف على مستوى المزرعة؛ الكمية بحسب الموقع'),
         table(
           [
             tr('الصنف'),
@@ -47,7 +48,7 @@ export function createInventory(ui) {
             E(i.unit),
             Q(i.qty),
             stockUnits.equivalents(i),
-            ...(financial ? [M(i.value), i.qty ? N((i.value * 10) / i.qty, 4) : '—'] : []),
+            ...(financial ? [M(i.value), i.qty ? N((i.value / moneyScale(model.state)) / (i.qty / 1000), 4) : '—'] : []),
             Object.entries(i.locations)
               .filter(([, q]) => q)
               .map(([k, q]) => `${E(locName(k))}: ${Q(q)}`)

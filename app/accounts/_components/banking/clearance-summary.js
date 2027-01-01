@@ -1,4 +1,5 @@
-import {budgetYear} from '../../../../public/budget-period.js';
+import {fiscalPeriodAt} from '../../../../public/budget-period.js';
+import {fiscalStart} from '../../../../public/fiscal-year.js';
 import {bankField,bankMoney,bankOrder,filterAmounts,sourceKey,statusLabels} from './review.js';
 import {localAccounts} from './local-statement.js';
 import {invoiceCutoff} from '../parties/statements.js';
@@ -19,7 +20,7 @@ const invalid=tr=>tr('راجع الحساب والفترة وفلاتر الحر
 // Resolve defaults once for the header, the report and its export. An explicit
 // unknown account must not silently fall back to a different account.
 export function summaryDefaults(ctx) {
-  const {state,params:p,month}=ctx;
+  const {state,params:p}=ctx;
   const accounts=localAccounts(ctx);
   const company=state.bankDirectory?.accounts.find(a=>a.isCompanyAccount && a.isDefault && !a.disabled);
   const key=p.has('fxAccount')?'fx:'+p.get('fxAccount'):p.get('account');
@@ -28,7 +29,7 @@ export function summaryDefaults(ctx) {
     accounts.find(a=>!a.disabled) || accounts[0];
   if (selected && !key) for (const [name,value] of Object.entries(bankField(selected))) p.set(name,value);
   const limit=invoiceCutoff(ctx);
-  const first=budgetYear(state,p.get('bfTo')?.slice(0,7) || month).from+'-01';
+  const first=fiscalStart(fiscalPeriodAt(state,p.get('bfTo') || limit));
   if (!p.has('bfFrom')) p.set('bfFrom',first<state.start?state.start:first);
   if (!p.has('bfTo')) p.set('bfTo',limit);
   if (!p.has('bcView')) p.set('bcView','entries');

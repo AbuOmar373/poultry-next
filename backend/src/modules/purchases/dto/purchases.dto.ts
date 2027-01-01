@@ -1,8 +1,11 @@
 import { EventDto } from '../../../common/event.js';
 import { InvoiceEventDto } from '../../accounting/dto/invoice.dto.js';
-import type { StockUnitFields } from '../../inventory/dto/inventory.dto.js';
+import type { StockUnitFields, StockRequestLink } from '../../inventory/dto/inventory.dto.js';
 
 type PurchaseLine = StockUnitFields & {
+  tracking?: InvoiceEventDto['tracking'];
+  priceList?: string;
+  priceRevision?: string;
   center?: string;
   book?: string;
   project?: string;
@@ -11,7 +14,7 @@ type PurchaseLine = StockUnitFields & {
   item: string;
   location: string;
   qty: string | number;
-  price: string | number;
+  price?: string | number;
   freight?: string | number;
   listRate?: string;
   discountRate?: string;
@@ -23,6 +26,7 @@ type PurchaseLine = StockUnitFields & {
 };
 
 export class PurchaseDto extends InvoiceEventDto {
+  stockRequest?: StockRequestLink;
   // An existing supplier can be selected from a payable or an advance.
   party?: string;
   partyRef?: string;

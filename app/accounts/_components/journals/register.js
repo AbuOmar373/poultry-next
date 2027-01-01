@@ -1,5 +1,6 @@
 import { baseCurrency, currencyPrecision, moneyScale } from '../../../../public/base-currency.js';
-import { budgetYear } from '../../../../public/budget-period.js';
+import { fiscalPeriodAt } from '../../../../public/budget-period.js';
+import { fiscalStart, fiscalMonthEnd } from '../../../../public/fiscal-year.js';
 import { matchesSearch } from '../../../../public/search-text.js';
 import { bankMovements, cashMovementKey } from '../../../../public/bank-fx.js';
 import { lineScope } from '../../../../public/accounting-dimensions.js';
@@ -43,10 +44,10 @@ function typeOf(event,ref,lines) {
   if (event?.type?.startsWith('open_')) return 'opening';
   if (event?.type==='fx_revalue') return 'revaluation';
   if (['credit_note','debit_note'].includes(event?.type)) return event.type;
-  if (!event && ref.startsWith('DEP-') && lines.some(l=>l.account==='139')) return 'depreciation';
+  if (!event && ref.startsWith('DEP-')) return 'depreciation';
   if (!event && ref.startsWith('AC-')) {
-    if (lines.some(l=>l.account==='AC2')) return 'deferred_revenue';
-    if (lines.some(l=>l.account==='AC1')) return 'deferred_expense';
+    if (lines.some(l=>l.account==='AC2' || l.account==='AC4')) return 'deferred_revenue';
+    if (lines.some(l=>l.account==='AC1' || l.account==='AC3')) return 'deferred_expense';
   }
   return 'automatic';
 }
@@ -161,7 +162,8 @@ export function journalRegister(ctx) {
   const all = journalRows(ctx);
   const status = params.get('status') || '';
   const period = params.get('period') || 'all';
-  const from = period==='year'?budgetYear(state,month).from:period==='month'?month:'';
+  const cutoff=[ctx.today?.() || '2099-12-31',fiscalMonthEnd(month)].sort()[0];
+  const from=period==='year'?fiscalStart(fiscalPeriodAt(state,cutoff)):period==='month'?month+'-01':'';
   const custom = dimensionReport(state,params,tr);
   const account = params.get('account') || '', center = params.get('center') || '';
   const centers = center && centerScope(state,center);
@@ -169,7 +171,7 @@ export function journalRegister(ctx) {
   const factor = moneyScale(state);
   const rows = [];
   for (const r of all) {
-    if (!applies(r,status) || from && (r.date.slice(0,7)<from || r.date.slice(0,7)>month)) continue;
+    if (!applies(r,status) || from && (r.date<from || r.date>cutoff)) continue;
     if (s.voucherType && r.voucherType!==s.voucherType || s.start && r.date<s.start || s.end && r.date>s.end) continue;
     if (s.onlyStarred && !s.stars.includes(r.ref) || s.assignee && s.assignee!==r.organization?.assignee) continue;
     const included = scoped ? r.lines.filter(l=>custom.matches(l) && (!centers || centers.has(l.center)) &&

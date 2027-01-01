@@ -25,6 +25,17 @@ function context(query='') {
     sales:salesPreferences(),params:new URLSearchParams(query)};
 }
 
+test('يقتصر سجل السنة على مستندات الفترة حتى اليوم عند تغيّر السنة داخل الشهر',()=>{
+  const ctx=context('period=year');
+  ctx.state.professional=[{kind:'fiscal-year',from:'2025-01',to:'2025-01',startDate:'2025-01-03',endDate:'2025-01-07'}];
+  ctx.today=()=> '2025-01-04';
+  const report=salesRegister(ctx);
+  assert.deepEqual(report.rows.map(r=>r.ref),['DN','CN']);
+  assert.equal(report.totals.net,-1000);
+  ctx.today=()=> '2025-01-08';
+  assert.deepEqual(salesRegister(ctx).rows.map(r=>r.ref),['VOID']);
+});
+
 test('لا تغيّر ضريبة صنف جديدة إجمالي فاتورة ملغاة قديمة في سجل المبيعات',()=>{
   const ctx=context('status=cancelled');
   const [event]=ctx.state.cancelledSales;

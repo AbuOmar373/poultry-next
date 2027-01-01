@@ -3,6 +3,8 @@ import { EventDto } from '../../../common/event.js';
 export class CostCenterDto extends EventDto {
   name!: string;
   parentCenter?: string;
+  centerNumber?: string;
+  disabled?: boolean;
   isGroup?: boolean;
 }
 

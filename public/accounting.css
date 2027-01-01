@@ -1,4 +1,5 @@
 /* Accounting uses the shared farm palette, controls and table styles. */
+.toast.warning { background: #805010; color: white; }
 .acc-nav-label {
   color: #e7c98f;
   font-weight: 700;
@@ -229,6 +230,7 @@
   .acc-tax-copy + .callout, .accounting .acc-pending { display: none !important; }
   .acc-tax-copy img, .acc-tax-parties { break-inside: avoid; }
   body:has(.accounting), body:has(.acc-invoice) { background: #fff; color: black; }
+  body:has(.accounting) > .toast,
   #app:has(.accounting) :is(.sidebar,.app-controls,.footer,.acc-crumbs,.toast),
   .workspace:has(.accounting) > :not(.accounting),
   .accounting .btn:not([data-action=detail]), .accounting .page-head .actions,

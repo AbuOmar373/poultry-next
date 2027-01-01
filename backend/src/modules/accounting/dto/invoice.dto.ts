@@ -1,6 +1,9 @@
 import { StockEventDto } from '../../inventory/dto/inventory.dto.js';
 
 export abstract class InvoiceEventDto extends StockEventDto {
+  priceList?: string;
+  priceRevision?: string;
+  branch?: string;
   taxCategory?: string;
   withholdingCategory?: string;
   withholdingGroup?: string;

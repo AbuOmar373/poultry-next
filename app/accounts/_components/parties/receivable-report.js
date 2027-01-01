@@ -1,3 +1,4 @@
+import {advanceControls} from '../../../../public/company-accounts.js';
 import {baseCurrency,currencyPrecision} from '../../../../public/base-currency.js';
 import {ageingSide,ageingRanges,receivableSelections,defaultAges} from '../../../../public/receivable-filters.js';
 import {ledgerDate,ledgerSelections} from '../../../../public/ledger-filters.js';
@@ -25,6 +26,7 @@ function add(a,b) {
 function ledgerBalances(f,state,postings,control) {
   const balances=new Map();
   const original=f.flags.has('currency');
+  const advanceAccounts=advanceControls(state,f.payable);
   const advances=!f.account && f.flags.has('advances');
   const advanceSource=f.payable && (advances || f.employees) && payableAdvanceSources(state,f.date);
   const assetBills=new Map(),edits=new Map();
@@ -38,9 +40,9 @@ function ledgerBalances(f,state,postings,control) {
   for (const line of postings) {
     const {account,meta,debit,credit,cancelled}=line;
     if (cancelled) continue;
-    const advance=account==='AD1' && advanceSource && advanceSource(line);
+    const advance=advanceAccounts.has(account) && advanceSource && advanceSource(line);
     const employee=advance?.employee;
-    if (!control.has(account) && !(f.employees && employee) && !(advances && account===(f.payable?'AD1':'AD2'))) continue;
+    if (!control.has(account) && !(f.employees && employee) && !(advances && advanceAccounts.has(account))) continue;
     const currency=original && meta.transactionCurrency || f.base;
     const amount=original && meta.transactionCurrency?meta.transactionDebit-meta.transactionCredit:debit-credit;
     const asset=assetBills.get(edits.get(line.ref));
@@ -196,7 +198,8 @@ export function receivableReport(ctx,statement={}) {
   const book=params.get('book') || '';
   const status=params.get('status') || '';
   const base=baseCurrency(state);
-  const accounts=(state.chartOfAccounts ?? []).filter(a=>!a.isGroup && (payable?
+  const deposits=advanceControls(state,payable);
+  const accounts=(state.chartOfAccounts ?? []).filter(a=>!a.isGroup && !deposits.has(a.code) && (payable?
     ['211','212'].includes(a.code) || a.accountType==='Payable':a.code==='112' || a.accountType==='Receivable'));
   const books=(state.setup ?? []).filter(t=>t.type==='finance_book');
   const extra={};

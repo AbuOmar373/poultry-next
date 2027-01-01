@@ -61,6 +61,74 @@ itemBrowserTest('منتج بند البيع يحدّد المستودع والق
     assert.equal(await field('item_2').inputValue(), 'FEED');
   });
 
+itemBrowserTest('تحتفظ مسودة البيع بتغليف كل بند وتخصم المواد من مستودعاتها عند الاعتماد فقط',
+  'si-packaging-browser', async ({page,origin,post,submit})=>{
+    const state = async () => (await page.request.get(origin + '/api/state')).json();
+    const {start:date} = await state();
+    await post('locations',{code:'PACK',name:'مستودع التعبئة'});
+    for (const value of [
+      {code:'BOX',name:'كرتون فارغ',group:'packing',unit:'كرتون'},
+      {code:'P02',name:'طبق بديل',group:'packing',unit:'طبق'},
+      {code:'TESTPACK',name:'بيض مشترى',group:'other',unit:'حبة',
+        uoms:[{unit:'طبق',factor:'12'},{unit:'كرتون',factor:'96'}],
+        salePackaging:{trayUnit:'طبق',trayItem:'P01',cartonUnit:'كرتون',cartonItem:'BOX'}},
+    ]) await post('master',{kind:'item',value});
+    for (const [item,location,qty] of [
+      ['TESTPACK','MAIN','300'],['P01','MAIN','40'],['BOX','MAIN','8'],['P02','PACK','10'],
+    ]) await post('event',{event:{type:'open_stock',ref:'OPEN-'+item,date,item,location,qty,amount:qty}});
+    const before = await state();
+    await page.goto(origin+'/accounts/sales-invoices?desk=professional',{waitUntil:'domcontentloaded'});
+    await page.locator('.si-desk [data-action=acc-lines-sale]').first().click();
+    const form = page.locator('#acc-lines-sale');
+    const field = name => form.locator('[name='+name+']');
+    const pack = (id,key) => form.locator(`[data-invoice-row="${id}"] [data-packaging-field="${key}"]`);
+    await field('ref').fill('PACK-SI');
+    await field('party').fill('عميل');
+    await field('item_1').selectOption('TESTPACK');
+    await field('uom_1').selectOption('كرتون');
+    assert.equal(await field('qty_1').getAttribute('step'),'1');
+    await field('qty_1').fill('1.5');
+    assert(await field('qty_1').evaluate(input=>input.validity.stepMismatch));
+    await field('qty_1').fill('2');
+    await field('price_1').fill('60');
+    await field('taxRate_1').fill('0');
+    assert.equal(await pack(1,'trayItem').inputValue(),'P01');
+    assert.equal(await pack(1,'cartonItem').inputValue(),'BOX');
+    assert.equal(await pack(1,'location').inputValue(),'MAIN');
+    await form.locator('[data-copy-line]').click();
+    assert.equal(await pack(2,'cartonItem').inputValue(),'BOX');
+    await field('uom_2').selectOption('طبق');
+    assert(await pack(2,'cartonItem').isHidden());
+    await pack(2,'location').selectOption('PACK');
+    await pack(2,'trayItem').selectOption('P02');
+    await field('qty_2').fill('3');
+    await field('uom_2').selectOption('حبة');
+    assert(await pack(2,'trayItem').isHidden());
+    await field('uom_2').selectOption('طبق');
+    assert.equal(await pack(2,'trayItem').inputValue(),'P02');
+    assert.equal(await pack(2,'location').inputValue(),'PACK');
+    await field('price_2').fill('8');
+    await form.locator('[data-save-draft]').click();
+    const reopen = page.locator('[data-sales-ref="PACK-SI"] [data-action=acc-lines-draft]').first();
+    await reopen.waitFor();
+    const saved = await state();
+    const expected = [{trayItem:'P01',cartonItem:'BOX',location:'MAIN'},{trayItem:'P02',location:'PACK'}];
+    assert.deepEqual(saved.salesDrafts[0].lines.map(line=>line.packaging),expected);
+    assert.deepEqual(saved.inventory,before.inventory);
+    await page.reload({waitUntil:'domcontentloaded'});
+    await reopen.click();
+    assert.equal(await pack(1,'cartonItem').inputValue(),'BOX');
+    assert.equal(await pack(2,'trayItem').inputValue(),'P02');
+    assert.equal(await pack(2,'location').inputValue(),'PACK');
+    const {event} = await submit(form,'accounting/sales-draft');
+    assert.deepEqual(event.lines.map(line=>line.packaging),expected);
+    assert(event.lines.every(line=>!line.postedPackaging));
+    const posted = await state();
+    assert.equal(posted.invoices.find(row=>row.ref===event.ref).total,14400);
+    const balance = (code,location='MAIN') => posted.inventory.find(row=>row.code===code).locations[location];
+    assert.deepEqual([balance('TESTPACK'),balance('P01'),balance('BOX'),balance('P02','PACK')],[72000,24000,6000,7000]);
+  });
+
 itemBrowserTest('مسودة بيع ناقصة ثم خصم واعتماد وتكرار وإلغاء وتعديل الفاتورة', 'si-draft-browser',
   async ({page,origin,post,submit})=>{
     const query = 'month=2025-02';

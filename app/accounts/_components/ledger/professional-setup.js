@@ -1,65 +1,15 @@
+import { postingCenterOptions } from '../../../../public/center-options.js';
 import { exchangeSettings } from '../banking/foreign-currency.js';
 import { accountGroups } from './books.js';
 import { splitEntry } from '../../../../public/center-allocation.js';
 import { dimensionEntries } from '../../../../public/accounting-dimensions.js';
-import { fiscalYearAt } from '../../../../public/fiscal-year.js';
-import { baseCurrencies, baseCurrency, currencyPrecision } from '../../../../public/base-currency.js';
+import { fiscalYear, open as openFiscal, payload as fiscalPayload } from './fiscal-years.js';
+import { companyPage, open as openCompany, payload as companyPayload } from './company.js';
 import { customDimensionPanel, dimensionPayload, openDimension } from './custom-dimensions.js';
 
 const records = (state, kind) => (state.professional ?? []).filter(row => row.kind === kind);
 const edit = (btn, tr, row) => btn(tr('تعديل'), 'acc-pconfig-' + row.kind, row.code, 'small', 'edit');
 const status = (tr, row) => row.disabled ? tr('معطّل') : tr('نشط');
-
-function companyFields(tr) {
-  return [
-    ['name', tr('الاسم القانوني'), 160], ['abbr', tr('اختصار الشركة'), 12],
-    ['registration', tr('السجل التجاري'), 50], ['taxId', tr('الرقم الضريبي'), 32],
-    ['phone', tr('الهاتف'), 30], ['email', tr('البريد الإلكتروني'), 254], ['address', tr('العنوان'), 300],
-  ];
-}
-
-function currencyNames() {
-  const names = new Intl.DisplayNames(globalThis.document?.documentElement.lang || 'ar', { type:'currency' });
-  return code => code + ' · ' + names.of(code);
-}
-
-function company({ state, tenant, isOwner, tr, E, panel, list, btn, link }) {
-  const profile = records(state, 'company')[0];
-  const details = profile ? companyFields(tr).filter(([key]) => profile[key])
-    .map(([key, label]) => [label, E(profile[key])]) : [];
-  return panel(tr('بيانات المزرعة'), tr('تُحفظ بيانات الشركة مع الفواتير الجديدة وتظهر عند طباعة النسخة الإدارية.'), list([
-    [tr('اسم المزرعة'), E(state.name)],
-    [tr('رمز المزرعة'), E(tenant)],
-    ...details,
-    [tr('تاريخ بداية التسجيل'), E(state.start)],
-    [tr('العملة الأساسية'), E(currencyNames()(baseCurrency(state)))],
-    [tr('منازل العملة العشرية'), currencyPrecision(state)],
-  ]), (isOwner ? btn(tr('تعديل'), 'acc-pconfig-company', 'company', 'primary', 'edit') +
-    btn(tr('الإعدادات العامة'), 'nav', 'settings', 'small') : '') +
-    link('settings', tr('إعدادات المحاسبة'), {}, 'btn small'));
-}
-
-function fiscalYear({ state, month, monthName, tr, E, M, panel, table, pill, link, btn }) {
-  const years = records(state, 'fiscal-year').sort((a, b) => b.from.localeCompare(a.from));
-  const year = fiscalYearAt(state, month);
-  const start = year?.from ?? month.slice(0, 4) + '-01';
-  const months = state.history.filter(row => start <= row.month && row.month <= month);
-  const from = months[0]?.month ?? month;
-  const heading = (year ? year.name + ' · ' : '') + monthName(from) + ' – ' + monthName(month);
-  return panel(tr('السنة المالية'), tr('يبدأ التقرير من أول شهر في السنة المحددة. عند تعطيل السنة يتوقف تسجيل الحركات خلالها.'),
-    table([tr('الرمز'), tr('الاسم'), tr('من شهر'), tr('إلى شهر'), tr('الحالة'), ''],
-      years.map(row => [E(row.code), E(row.name), E(monthName(row.from)), E(monthName(row.to)),
-        pill(status(tr, row), row.disabled ? 'closed' : 'open'), edit(btn, tr, row)]),
-      { empty: tr('تُستخدم السنة الميلادية عند عدم تحديد سنة مالية.'), hint: '' }),
-    btn(tr('إضافة سنة مالية'), 'acc-pconfig-fiscal-year', '', 'primary', 'plus')) +
-    panel(heading, tr('ريال'),
-    table([tr('الشهر'), tr('الحالة'), tr('الإيرادات'), tr('المصروفات'), tr('النتيجة')],
-      months.map(row => [E(monthName(row.month)), state.closedThrough >= row.month + '-01'
-        ? pill(tr('مقفل'), 'closed') : pill(tr('لم يتم الإقفال'), 'open'),
-        M(row.income), M(row.expense), M(row.result)])),
-    link('profit-and-loss', tr('الأرباح والخسائر'), { from }, 'btn small') +
-      link('period-closing', tr('إقفال الشهر'), {}, 'btn small'));
-}
 
 function dimensions({ state, tr, E, panel, table, link, btn, periodRows }) {
   const entries = periodRows(state.journal);
@@ -115,7 +65,7 @@ function categories({ state, tr, E, M, panel, table, link, btn }) {
 
 export function professionalSetup(ctx) {
   switch (ctx.params.get('section')) {
-    case 'company': return company(ctx);
+    case 'company': return companyPage(ctx);
     case 'fiscal-year': return fiscalYear(ctx);
     case 'accounting-dimension': return customDimensionPanel(ctx) + dimensions(ctx);
     case 'account-category': return categories(ctx);
@@ -124,54 +74,22 @@ export function professionalSetup(ctx) {
   }
 }
 
-function nextYear(state, month) {
-  const last = records(state, 'fiscal-year').map(row => row.to).sort().at(-1);
-  const offset = last ? Number(last.slice(5)) : 0;
-  const y = Number((last || month).slice(0, 4));
-  const date = n => new Date(Date.UTC(y, offset + n, 1)).toISOString().slice(0, 7);
-  const from = date(0), to = date(11);
-  return { from, to, code: 'FY-' + from, name: from.slice(0, 4) === to.slice(0, 4) ? from.slice(0, 4) : from + ' – ' + to };
-}
-
 export function open(ctx, action, value = '') {
-  const { state, tr, E, month, dialog, formHTML, sf, tf } = ctx;
+  const { state, tr, E, dialog, formHTML, sf, tf } = ctx;
   const kind = action.slice('acc-pconfig-'.length);
   const row = records(state, kind).find(record => record.code === value);
   if (kind === 'custom-dimension') return openDimension(ctx, action, row);
   const code = (initial = '') => ({ ...tf('code', tr('الرمز'), row?.code ?? initial), maxLength: 50, readOnly: !!row });
   const flag = (key, label, help) => sf(key, label, [['no',tr('لا')],['yes',tr('نعم')]], row?.[key] ? 'yes' : 'no', true, help);
   let title, fields, extra = '', group = '';
-  if (kind === 'company') {
-    if (!ctx.isOwner) return;
-    title = tr('الشركة');
-    fields = companyFields(tr).map(([key, label, maxLength]) => ({
-      ...tf(key, label, row?.[key] ?? (key === 'name' ? state.name : ''), ['name','abbr'].includes(key)),
-      maxLength, type: key === 'address' ? 'textarea' : key === 'email' ? 'email' : 'text', full: key === 'address',
-    }));
-    const currency = baseCurrency(state);
-    const label = currencyNames();
-    const help = state.currencyLocked
-      ? tr('العملة ثابتة لوجود حركات أو مبالغ مسجلة أو تقارير مؤرشفة.')
-      : tr('اختر العملة قبل تسجيل المبالغ. يوضح المثال دقة كل عملة. تتطلب الفوترة الإلكترونية السعودية دفاتر بعملة SAR.');
-    const choices = state.currencyLocked ? [currency] : baseCurrencies;
-    const options = choices.map(code => [code, label(code) + ' · ' + (1).toFixed(currencyPrecision(code))]);
-    fields.splice(2, 0, { ...sf('currency', tr('العملة الأساسية'), options, currency, true, help),
-      full:true, disabled:!!state.currencyLocked });
-  } else if (kind === 'fiscal-year') {
-    title = tr('السنة المالية');
-    const year = row ?? nextYear(state, month);
-    const monthField = (key, label) => ({
-      ...tf(key, label, year[key]), type: 'month', min: '2000-01', max: '2099-12',
-    });
-    fields = [code(year.code), tf('name', tr('الاسم'), year.name),
-      monthField('from', tr('من شهر')), monthField('to', tr('إلى شهر')),
-      flag('disabled', tr('تعطيل السنة المالية'), tr('يُمنع تسجيل حركات جديدة في السنة المعطّلة.'))];
-  } else if (kind === 'dimension') {
+  if (kind === 'company') return openCompany(ctx,action,value);
+  if (kind==='fiscal-year') return openFiscal(ctx,action,value);
+  if (kind === 'dimension') {
     const center = value === 'center';
     title = center ? tr('مركز تكلفة') : tr('دفتر مالي');
-    const options = state.setup.filter(r => !r.isGroup && r.type === (center ? 'cost_center' : 'finance_book'))
+    const options = center ? postingCenterOptions(state) : state.setup.filter(r => !r.isGroup && r.type === 'finance_book')
       .map(r => [r.ref, r.name + ' · ' + r.ref]);
-    if (row?.defaultRef && !options.some(([ref]) => ref === row.defaultRef)) options.push([row.defaultRef, row.defaultRef]);
+    if (!center && row?.defaultRef && !options.some(([ref]) => ref === row.defaultRef)) options.push([row.defaultRef, row.defaultRef]);
     fields = [tf('name', tr('الاسم'), row?.name ?? title),
       sf('defaultRef', tr('القيمة الافتراضية'), options, row?.defaultRef, false,
         tr('تُطبّق على الحركات الجديدة بدءًا من تاريخ التعريف.')),
@@ -194,6 +112,8 @@ export function open(ctx, action, value = '') {
 
 export function payload(form, raw) {
   const kind = form.id.slice('acc-pconfig-'.length);
+  if (kind==='company') return companyPayload(form,raw);
+  if (kind==='fiscal-year') return fiscalPayload(form,raw);
   if (kind === 'custom-dimension') return ['accounting/professional', {
     kind, code:raw.code, version:Number(form.dataset.version), values:dimensionPayload(raw),
   }];

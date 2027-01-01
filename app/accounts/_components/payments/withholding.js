@@ -84,7 +84,7 @@ export function paymentCategory(form,state,tr,party,changed,automatic=true) {
 export function applyPaymentCategory(selection,bill,amounts) {
   if (!selection) return amounts;
   const {category,context,error} = selection;
-  if (error || !amounts || bill?.account!=='211') return;
+  if (error || !amounts || (bill?.account!=='211' && (bill?.side!=='ap' || bill.account==='212'))) return;
   const {paymentAmount,value=paymentAmount} = amounts;
   const quote = paymentWithholding(category,context,bill,value);
   if (!quote || quote.tax>=value) return;

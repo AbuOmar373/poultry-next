@@ -1,0 +1,33 @@
+.md-desk { margin-block-end:16px; }
+.md-desk label,.md-card header > div { min-width:0; }
+.md-card h3 { margin:0 0 3px; }
+.md-range { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin:14px 0 8px; padding:8px 10px; background:var(--light); color:var(--green); border-radius:8px; font-size:.87rem; }
+.md-periods { display:grid; gap:0 22px; }
+.md-periods.md-calendar { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.md-period { display:grid; grid-template-columns:minmax(0,auto) minmax(20px,1fr) auto; gap:8px; align-items:center; padding-block:8px; font-size:.88rem; border-bottom:1px solid var(--line); }
+.md-period bdi { color:var(--green); font-weight:650; font-variant-numeric:tabular-nums; }
+.md-period span { overflow-wrap:anywhere; }
+.md-period progress { width:100%; height:7px; border-radius:10px; background:var(--light); border:none; appearance:none; accent-color:var(--green); }
+.md-period progress::-webkit-progress-bar { background:var(--light); border-radius:10px; }
+.md-period progress::-webkit-progress-value { background:var(--green); border-radius:10px; }
+.md-actions { margin-block:14px 0; }
+.md-actions .md-danger { color:var(--bad); }
+.md-card .md-links { border-top:1px solid var(--line); margin-top:14px; padding-top:12px; display:grid; gap:8px; font-size:.91rem; }
+.md-card .md-links .actions { margin:0; }
+.md-card .caption { margin-top:8px; }
+.md-card .acc-link { overflow-wrap:anywhere; }
+@media (max-width:800px) {
+  .md-desk .stax-filters { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .md-desk .stax-filters .actions { grid-column:1/-1; }
+}
+@media (max-width:540px) {
+  .md-periods.md-calendar { grid-template-columns:1fr; }
+  .md-periods.md-calendar .md-period { grid-template-columns:5.5em minmax(20px,1fr) auto; }
+}
+@media print {
+  .md-desk,.md-desk .stax-cards { display:block; }
+  .md-card { break-inside:avoid; margin-bottom:15px !important; }
+  .md-desk .stax-filters,.md-card .md-links,.md-card .actions { display:none !important; }
+  .accounting:has(.md-print) > :not(.md-desk),.md-desk:has(.md-print) > :not(.stax-cards),
+  .md-desk:has(.md-print) .md-card:not(.md-print) { display:none !important; }
+}

@@ -1,5 +1,6 @@
 import type { FarmUser, Mode, Translate } from '../common/context.js';
-import type { FinanceStore } from '../modules/finance-store.js';
+import type { FinanceStore, ProviderJob } from '../modules/finance-store.js';
+import type { CarrierDto, StockDocumentDto } from '../modules/inventory/dto/inventory.dto.js';
 
 export interface Session {
   token: string;
@@ -41,5 +42,9 @@ export interface FarmStore extends FinanceStore {
   editTranslations(mode: Mode, body: object, actor: string): Promise<boolean>;
   localizedData(mode: Mode, lang: string, t: Translate): Promise<{ start: string; closedThrough?: string }>;
   saveMaster(mode: Mode, kind: string, value: unknown, actor: string, lang: string, originalCode?: string): Promise<unknown>;
+  saveStockDocument(mode: Mode, body: StockDocumentDto, actor: string, lang: string): Promise<object | null>;
+  carriers: {
+    begin(mode: Mode, body: CarrierDto, actor: string): Promise<ProviderJob | null>;
+  };
   saveEvent(mode: Mode, event: object, actor: string, lang: string): Promise<{ ref: string; alreadySaved: boolean }>;
 }

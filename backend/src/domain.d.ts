@@ -70,6 +70,9 @@ declare module '*/lib/item-groups.mjs' {
 }
 
 declare module '*/lib/farm-state.mjs' {
+  export function budgetVarianceProjection(
+    data: unknown, totals: unknown, params: URLSearchParams, t: import('./common/context.js').Translate,
+  ): {from: string; to: string; journal: unknown[]; setup: unknown[]} | undefined;
   export function bankClearanceProjection(
     data: unknown, totals: unknown, t: import('./common/context.js').Translate,
   ): {clearances?: unknown[]; movements?: unknown[]; cheques?: unknown[]};

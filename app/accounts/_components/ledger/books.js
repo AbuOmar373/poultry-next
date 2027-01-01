@@ -2,9 +2,12 @@ import { currencyPrecision, currencyStep, moneyScale } from '../../../../public/
 import { allocationCells, allocationHeads } from '../banking/allocations.js';
 import { splitEntry } from '../../../../public/center-allocation.js';
 import { budgetYear } from '../../../../public/budget-period.js';
+import * as allocation from './cost-center-allocation.js';
 import * as budgetDocuments from './budget-documents.js';
-import { commitmentPanel, variancePanel } from './budget-commitments.js';
-import { annualPanel, distributionPanel } from './professional-budget.js';
+import { commitmentPanel } from './budget-commitments.js';
+import { varianceReport } from '../reports/budget-variance.js';
+import { annualPanel } from './professional-budget.js';
+import { distributionPanel } from './monthly-distribution.js';
 import { dimensionControls, dimensionReport } from './custom-dimensions.js';
 import { dimensionEntries } from '../../../../public/accounting-dimensions.js';
 import { bankMovements, cashMovementKey } from '../../../../public/bank-fx.js';
@@ -224,7 +227,7 @@ function budgetDistribution(ctx, exporting, section, edit) {
   const values = ({ income, expense }) => [income, expense, income - expense];
   if (exporting) return csv(section, heads, rows.map(row => [row.label, ...values(row).map(v => v / moneyScale(state))]));
   const total = { income: sum(rows, 'income'), expense: sum(rows, 'expense') };
-  return distributionPanel(ctx, monthly) + panel(monthly ? tr('التوزيع الشهري') : tr('توزيع مركز التكلفة'),
+  return (monthly ? distributionPanel(ctx) : allocation.render(ctx)) + panel(monthly ? tr('التوزيع الشهري') : tr('توزيع مركز التكلفة'),
     monthly ? tr('يعرض التوزيع أهداف الإيرادات والمصروفات المحفوظة لكل شهر من السنة المحددة.')
       : tr('الإيرادات والمصروفات الفعلية حسب مركز التكلفة المسجّل في قيود الشهر.'),
     table(heads, rows.map(row => [
@@ -240,10 +243,7 @@ function budget(ctx, exporting) {
   const edit = !exporting && month + '-01' > state.closedThrough ? btn(tr('تعديل الموازنة'), 'acc-budget', '', 'primary','edit') : '';
   if (focus === 'cost-center-allocation' || focus === 'monthly-distribution')
     return budgetDistribution(ctx, exporting, focus, edit);
-  if (focus==='budget-variance') {
-    const variance=variancePanel(ctx,exporting);
-    if (variance) return variance;
-  }
+  if (focus==='budget-variance') return varianceReport(ctx,exporting);
   const plan = focus === 'budget-plan';
   const heads = [tr('الحساب'), tr('المستهدف')];
   if (!plan) heads.push(tr('الفعلي'), tr('الانحراف'));
@@ -251,7 +251,7 @@ function budget(ctx, exporting) {
   if (exporting) return csv(plan ? 'budget-plan' : view, heads, rows.map(r => [r.account + ' · ' + r.name,
     ...(plan ? [r.target] : [r.target, r.actual, r.variance]).map(v => v == null ? '' : v / moneyScale(state))]));
   const groups = accountGroups(tr);
-  return (plan ? annualPanel(ctx) : '') + panel(plan ? tr('ميزانية') : focus === 'budget-variance' ? tr('انحراف الميزانية') : tr('الموازنة والانحرافات'),
+  return (plan ? annualPanel(ctx) : '') + panel(plan ? tr('ميزانية') : tr('الموازنة والانحرافات'),
     plan ? tr('اترك الحساب بلا قيمة لاستبعاده من الموازنة. الصفر هدف صريح.') :
       tr('الانحراف الموجب يعني إيرادًا أعلى أو مصروفًا أقل من المستهدف.'),
     ['income','expense'].map(k => {

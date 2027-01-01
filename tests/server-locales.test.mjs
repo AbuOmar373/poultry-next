@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { messages } from '../lib/server-messages.mjs';
+import { displayAudit, translator } from '../lib/server-locales.mjs';
 import { handle } from '../lib/server.mjs';
 import { closeDatabase } from '../lib/database.mjs';
 
@@ -17,6 +18,20 @@ test('Every server translation preserves its placeholders', () => {
       assert.deepEqual(fields(translation), fields(source), source);
     }
   }
+});
+
+test('Farm translation history hides the internal key and preserves user-defined item codes', () => {
+  const entries = ['farm', 'item'].map(kind => ({ action: 'translation', detail: kind + ' live · name · en' }));
+  for (const [lang, expected] of [
+    ['ar', 'مزرعة · الاسم · en'],
+    ['en', 'Farm · name · en'],
+    ['hi', 'फ़ार्म · नाम · en'],
+  ]) {
+    const [farm, item] = displayAudit(entries, 'live', translator(lang));
+    assert.equal(farm.detail, expected);
+    assert.match(item.detail, / live · /);
+  }
+  assert.equal(entries[0].detail, 'farm live · name · en');
 });
 
 test('API uses request language and preserves original data and accounting values', async (t) => {
@@ -55,6 +70,15 @@ test('API uses request language and preserves original data and accounting value
   await request('hi', 'setup', { username: 'owner', name: 'मालिक', password: 'Language-test-password' }, 201);
 
   await loadReferenceFarm();
+  const future = { type: 'capital', ref: 'FUTURE', date: '2099-01-01', amount: '5' };
+  for (const [lang, staleRequest, futureDate] of [
+    ['ar', 'طلب غير صالح. حدّث الصفحة وأعد المحاولة.', 'اختر تاريخ اليوم أو تاريخًا سابقًا.'],
+    ['en', 'Invalid request. Refresh the page and try again.', 'Choose today’s date or an earlier date.'],
+    ['hi', 'अनुरोध अमान्य है। पेज रीफ़्रेश करें और फिर से कोशिश करें।', 'आज की या उससे पहले की तारीख चुनें।'],
+  ]) {
+    assert.equal((await request(lang, 'state?mode=demo', undefined, 400)).error, staleRequest);
+    assert.equal((await request(lang, 'event', { event: future }, 400)).error, futureDate);
+  }
   const [ar, en, hi] = await Promise.all(['ar', 'en', 'hi'].map((language) => request(language, 'state')));
   for (const state of [ar, en, hi]) assert.equal(state.name, 'مزرعة مرجعية');
   for (const [state, bank, cash] of [[ar, 'البنك', 'الصندوق'], [en, 'Bank', 'Cash'], [hi, 'बैंक', 'नकद']]) {

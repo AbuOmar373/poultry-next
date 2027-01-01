@@ -29,6 +29,10 @@ export function createChanges(ui) {
       }
       if (el.id === 'language') return switchLanguage(el);
       if (model.page === 'accounts' && finance() && !model.loading) {
+        if (el.form?.id==='acc-bv-filters' && el.name==='bvAgainst') {
+          for (const input of el.form.querySelectorAll('[name=bvTarget]')) input.checked=false;
+          return el.form.requestSubmit();
+        }
         if (el.matches('[data-sales-all],[data-sales-pick],select[data-sales-filter]')) return ui.accounts.sales.filter(el);
         if (el.matches('[data-payment-all],[data-payment-pick],select[data-payment-filter]')) return ui.accounts.payments.filter(el);
         if (el.matches('[data-journal-all],[data-journal-pick],select[data-journal-filter]')) return ui.accounts.journals.filter(el);
@@ -67,6 +71,13 @@ export function createChanges(ui) {
           return;
         }
         const before = model.month;
+        const stockBefore = model.stockPath;
+        if (model.page === 'stock') {
+          const [path, query] = stockBefore.split('?');
+          const params = new URLSearchParams(query);
+          for (const key of ['from','to','month']) params.delete(key);
+          model.stockPath = path + (params.size ? '?' + params : '');
+        }
         const pathBefore=model.accountingPath;
         const statementPath=pathBefore?.split('?')[0];
         if (model.page==='accounts' && /^\/accounts\/(receivables|payables)(-summary)?$/.test(statementPath)) {
@@ -109,6 +120,7 @@ export function createChanges(ui) {
           await refresh();
         } catch (err) {
           model.month = before;
+          model.stockPath=stockBefore;
           model.accountingPath=pathBefore;
           draw();
           throw err;

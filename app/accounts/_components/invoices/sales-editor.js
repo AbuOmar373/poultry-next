@@ -125,7 +125,8 @@ export function editorLine(line,id,state,type='sale') {
     factor:formula ? undefined : line.expectedFactor ?? (line.eggItem ? line.pack : line.factor) ?? '1',
     ratio:line.expectedRatio ?? line.ratio,
   };
-  return {id,product:line.product ?? 'item',values:fields,unit,
+  return {id,product:line.product ?? 'item',values:fields,unit,packaging:line.packaging,tracking:line.tracking,
+    expectedBundleVersion:line.expectedBundleVersion,priceRevision:line.priceRevision ?? line.postedPrice?.revision,
     manualTax:line.manualTax || (line.taxRate && !line.taxRevision && !line.taxTemplate && !line.taxRule ? 'yes' : undefined)};
 }
 

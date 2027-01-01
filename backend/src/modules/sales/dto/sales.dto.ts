@@ -1,13 +1,20 @@
 import { InvoiceEventDto } from '../../accounting/dto/invoice.dto.js';
 import type { StockUnitFields } from '../../inventory/dto/inventory.dto.js';
 
+type Packaging = { trayItem: string; cartonItem?: string; location: string };
+
 type SaleLine = {
+  expectedBundleVersion?: number | string;
+  tracking?: InvoiceEventDto['tracking'];
+  priceList?: string;
+  priceRevision?: string;
+  packaging?: Packaging;
   center?: string;
   book?: string;
   project?: string;
   dimensions?: Record<string, string>;
   qty: string | number;
-  price: string | number;
+  price?: string | number;
   taxRate?: string | number;
   taxTemplate?: string;
   itemTaxTemplate?: string;
@@ -23,6 +30,7 @@ type SaleLine = {
 );
 
 export class SaleDto extends InvoiceEventDto {
+  expectedBundleVersion?: number | string;
   // An existing customer can be selected from a receivable or an advance.
   party?: string;
   partyRef?: string;
@@ -49,5 +57,6 @@ export class SaleDto extends InvoiceEventDto {
   eggItem?: string;
   manureItem?: string;
   eggUom?: string;
+  packaging?: Packaging;
   lines?: SaleLine[];
 }

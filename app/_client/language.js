@@ -129,6 +129,7 @@ export function createI18n(ui) {
       ['unit-conversions', tr('معاملات التحويل'), 'convert'],
       ['daily', tr('الإنتاج اليومي'), 'daily'],
       ['sales', tr('المبيعات'), 'sale'],
+      ['stock', tr('المخازن'), 'stock'],
       ['accounts', tr('المحاسبة'), 'wallet'],
       ['reports', tr('التقارير والإقفال'), 'chart'],
       ['audit', tr('السجل والتدقيق'), 'audit'],
